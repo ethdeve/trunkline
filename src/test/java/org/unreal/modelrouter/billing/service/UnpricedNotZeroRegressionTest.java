@@ -58,12 +58,15 @@ class UnpricedNotZeroRegressionTest {
     @Mock
     private BillingProvider billingProvider;
 
+    @Mock
+    private org.unreal.modelrouter.console.ConsoleExtensionStore consoleExtensionStore;
+
     private BillingService billingService;
     private TokenUsageService usageService;
 
     @BeforeEach
     void setUp() {
-        billingService = new BillingService(repo, accountRepo);
+        billingService = new BillingService(repo, accountRepo, consoleExtensionStore);
         usageService = new TokenUsageService(repo, new CommunityPriceResolver(), billingProvider);
     }
 

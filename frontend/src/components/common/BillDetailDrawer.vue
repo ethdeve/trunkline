@@ -28,7 +28,7 @@ const props = withDefaults(defineProps<{
   virtualModelOptions?: string[]
   /** 用户筛选项（仅 admin 视图） */
   userOptions?: Array<{ value: string; label: string }>
-}>(), { admin: false, virtualModelOptions: () => [], userOptions: () => [] })
+}>(), { admin: false, username: '', virtualModelOptions: () => [], userOptions: () => [] })
 
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const { t } = useI18n()
@@ -173,7 +173,7 @@ const exportCsv = () => {
     }
     return line.map(cell).join(',')
   })
-  const blob = new Blob(['\ufeff' + [header.map(cell).join(','), ...rows].join('\r\n')], {
+  const blob = new Blob(['\ufeff', [header.map(cell).join(','), ...rows].join('\r\n')], {
     type: 'text/csv;charset=utf-8'
   })
   const url = URL.createObjectURL(blob)

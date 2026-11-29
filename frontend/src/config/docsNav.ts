@@ -50,6 +50,7 @@ export const docsNavZh: DocSection[] = [
   {
     title: '团队',
     pages: [
+      { title: '平台总览', path: 'team/overview' },
       { title: '团队用量', path: 'team/usage' },
       { title: '接入管理', path: 'team/providers' },
       { title: '虚拟模型', path: 'team/model-pools' },
@@ -95,6 +96,7 @@ export const docsNavEn: DocSection[] = [
   {
     title: 'Team',
     pages: [
+      { title: 'Platform Overview', path: 'team/overview' },
       { title: 'Team Usage', path: 'team/usage' },
       { title: 'Providers', path: 'team/providers' },
       { title: 'Virtual Models', path: 'team/model-pools' },

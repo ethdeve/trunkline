@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * 控制台扩展功能的通用 JSON 存储底座。
@@ -99,6 +101,67 @@ public class ConsoleExtensionStore {
             current.put(ITEMS, items);
             return current;
         });
+    }
+
+    /**
+     * 在原子读改写锁内按 idField 定位单条记录并应用 mutator（锁内条件更新）。
+     *
+     * <p>与「{@link #list} → 业务判断 → {@link #upsert}」的读改写序列不同，本方法把
+     * 条件判断放进 {@link StoreManager#mutateConfig} 的锁内，消除 TOCTOU（典型如两个
+     * 并发审批同时读到 PENDING 而双双成功）。mutator 收到记录副本，返回改写后的副本；
+     * 返回 null 表示放弃本次改写（锁内不改数据）。mutator 内抛出的异常会向上传播，
+     * JPA 实现下整个事务回滚。</p>
+     *
+     * @return 改写后的记录副本；id 不存在或 mutator 放弃时为 null
+     */
+    public Map<String, Object> mutateById(final String configKey, final String idField, final Object id,
+                                          final UnaryOperator<Map<String, Object>> mutator) {
+        final Map<String, Object>[] out = new Map[1];
+        storeManager.mutateConfig(configKey, current -> {
+            if (current == null) return null;
+            final List<Map<String, Object>> items = listFrom(current);
+            for (int i = 0; i < items.size(); i++) {
+                if (id != null && id.equals(items.get(i).get(idField))) {
+                    final Map<String, Object> updated = mutator.apply(new LinkedHashMap<>(items.get(i)));
+                    if (updated == null) return current;
+                    final List<Map<String, Object>> rewritten = new ArrayList<>(items);
+                    rewritten.set(i, updated);
+                    current.put(ITEMS, rewritten);
+                    out[0] = new LinkedHashMap<>(updated);
+                    return current;
+                }
+            }
+            return current;
+        });
+        return out[0];
+    }
+
+    /**
+     * 在原子读改写锁内按 matchField 查找记录；命中则原样返回，未命中则由
+     * factory 生成新记录插入（锁内查建，消除「查无 → 建重」的 TOCTOU，
+     * 典型如两个并发登记同名部门生成两个不同 deptId）。
+     *
+     * @return 命中的既有记录或新插入记录的副本
+     */
+    public Map<String, Object> findOrCreate(final String configKey, final String matchField, final Object matchValue,
+                                            final Supplier<Map<String, Object>> factory) {
+        final Map<String, Object>[] out = new Map[1];
+        storeManager.mutateConfig(configKey, current -> {
+            final Map<String, Object> config = current == null ? new LinkedHashMap<>() : current;
+            final List<Map<String, Object>> items = new ArrayList<>(listFrom(config));
+            for (final Map<String, Object> item : items) {
+                if (matchValue != null && matchValue.equals(item.get(matchField))) {
+                    out[0] = new LinkedHashMap<>(item);
+                    return config;
+                }
+            }
+            final Map<String, Object> created = new LinkedHashMap<>(factory.get());
+            items.add(created);
+            config.put(ITEMS, items);
+            out[0] = new LinkedHashMap<>(created);
+            return config;
+        });
+        return out[0];
     }
 
     /** 读取一个键值型配置（顶层键）。 */

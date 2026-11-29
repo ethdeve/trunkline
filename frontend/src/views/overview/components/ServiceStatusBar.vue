@@ -1,0 +1,268 @@
+<!--
+  Copyright (c) 2026 Trunkline Team. All Rights Reserved.
+  @author Trunkline Team
+-->
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import type { ServiceStatusData, MonitoringHealth } from '@/api/overview'
+import type { ProviderCatalogItem } from '@/api/provider'
+
+const props = defineProps<{
+  data: ServiceStatusData
+}>()
+
+const router = useRouter()
+const { t } = useI18n()
+
+/** 网关健康：status UP/DOWN，details 按实际键渲染（无类型 Map，不假定固定组件名） */
+const healthLabel = computed<string>(() => {
+  const h = props.data.health
+  if (!h) return t('overview.status.detailsUnavailable')
+  return h.status === 'UP' ? t('overview.status.healthy') : t('overview.status.unhealthy')
+})
+
+const healthClass = computed<string>(() => {
+  const h = props.data.health
+  if (!h) return 'st-unknown'
+  return h.status === 'UP' ? 'st-ok' : 'st-bad'
+})
+
+/** details 摘要：只挑标量值（字符串/数字/布尔）的实际键，跳过对象/数组/null，避免空项 */
+const healthDetails = computed<{ key: string; value: string; bad: boolean }[]>(() => {
+  const h: MonitoringHealth | null = props.data.health
+  if (!h || !h.details) return []
+  return Object.entries(h.details)
+    .filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
+    .slice(0, 4)
+    .map(([key, v]) => {
+      const str = String(v)
+      const bad = /down|unhealthy|false|error/i.test(str)
+      return { key, value: str, bad }
+    })
+})
+
+/** 厂商连接：status!==ACTIVE=停用；unhealthyCount>0=连接异常（TCP 探测，非 Key 配错）；否则正常 */
+const providerStats = computed(() => {
+  const list: ProviderCatalogItem[] | null = props.data.providers
+  if (!list) return null
+  let active = 0
+  let issue = 0
+  let inactive = 0
+  list.forEach((p) => {
+    if (p.status !== 'ACTIVE') inactive++
+    else if ((p.unhealthyCount || 0) > 0) issue++
+    else active++
+  })
+  return { total: list.length, active, issue, inactive }
+})
+
+const modelStats = computed(() => {
+  const s = props.data.stats
+  if (!s) return null
+  return {
+    models: Number(s.totalModels) || 0,
+    instances: Number(s.totalInstances) || 0
+  }
+})
+
+/** 近期异常：计数用 statistics.totalEvents（不是 recentEvents.length），最新一条取 sanitizedMessage */
+const exceptionStats = computed(() => {
+  const e = props.data.exceptions
+  if (!e) return null
+  const total = Number(e.statistics?.totalEvents) || 0
+  const latest = e.recentEvents?.[0]?.sanitizedMessage || ''
+  return { total, latest: latest.length > 60 ? `${latest.slice(0, 60)}…` : latest }
+})
+
+const ledgerEnabled = computed<boolean | null>(() => props.data.quotaStatus?.enabled ?? null)
+
+function goProviders() {
+  router.push('/providers')
+}
+function goModels() {
+  router.push('/providers?tab=models')
+}
+function goExceptions() {
+  router.push('/observability?view=failed')
+}
+function goLedger() {
+  router.push('/settings/global?tab=quota')
+}
+</script>
+
+<template>
+  <div class="status-bar">
+    <!-- 1. 网关健康 -->
+    <el-card class="st-card" shadow="never" @click="goProviders">
+      <div class="st-title">{{ t('overview.status.gateway') }}</div>
+      <div class="st-main" :class="healthClass">
+        <span class="st-dot" :class="healthClass" />{{ healthLabel }}
+      </div>
+      <div class="st-sub">
+        <template v-if="healthDetails.length">
+          <span v-for="d in healthDetails" :key="d.key" :class="d.bad ? 'st-bad' : ''">
+            {{ d.key }}·{{ d.value }}
+          </span>
+        </template>
+      </div>
+    </el-card>
+
+    <!-- 2. 厂商连接 -->
+    <el-card class="st-card" shadow="never" @click="goProviders">
+      <div class="st-title">{{ t('overview.status.providers') }}</div>
+      <div class="st-main" :class="providerStats?.issue ? 'st-warn' : 'st-ok'">
+        {{ providerStats ? t('overview.status.connected', { n: providerStats.active }) : '—' }}
+      </div>
+      <div class="st-sub">
+        <span v-if="providerStats?.issue" class="st-warn">{{ t('overview.status.connectionIssue', { n: providerStats.issue }) }}</span>
+        <span v-if="providerStats?.inactive" class="st-muted">{{ t('overview.status.inactive', { n: providerStats.inactive }) }}</span>
+        <span v-if="!providerStats || providerStats.total === 0" class="st-muted">—</span>
+      </div>
+    </el-card>
+
+    <!-- 3. 模型与实例 -->
+    <el-card class="st-card" shadow="never" @click="goModels">
+      <div class="st-title">{{ t('overview.status.models') }}</div>
+      <div class="st-main">
+        {{ modelStats ? t('overview.status.modelsCount', { n: modelStats.models }) : '—' }}
+      </div>
+      <div class="st-sub">
+        {{ modelStats ? t('overview.status.instances', { n: modelStats.instances }) : '' }}
+      </div>
+    </el-card>
+
+    <!-- 4. 模型熔断（阶段 3 端点就绪后接真数据） -->
+    <el-card class="st-card" shadow="never" @click="goProviders">
+      <div class="st-title">{{ t('overview.status.circuit') }}</div>
+      <div class="st-main st-muted">—</div>
+      <div class="st-sub">{{ t('overview.status.circuitPlaceholder') }}</div>
+    </el-card>
+
+    <!-- 5. 近期异常 -->
+    <el-card class="st-card" shadow="never" @click="goExceptions">
+      <div class="st-title">{{ t('overview.status.exceptions') }}</div>
+      <div class="st-main" :class="exceptionStats?.total ? 'st-warn' : 'st-ok'">
+        {{ exceptionStats ? t('overview.status.exceptionsCount', { n: exceptionStats.total }) : '—' }}
+      </div>
+      <div class="st-sub st-clip">
+        {{ exceptionStats?.latest || (exceptionStats ? t('overview.status.noExceptions') : '') }}
+      </div>
+    </el-card>
+
+    <!-- 6. 额度账本 -->
+    <el-card class="st-card" shadow="never" @click="goLedger">
+      <div class="st-title">{{ t('overview.status.ledger') }}</div>
+      <div class="st-main" :class="ledgerEnabled === null ? 'st-unknown' : (ledgerEnabled ? 'st-ok' : 'st-warn')">
+        <span class="st-dot" :class="ledgerEnabled === null ? 'st-unknown' : (ledgerEnabled ? 'st-ok' : 'st-warn')" />
+        {{ ledgerEnabled === null ? '—' : (ledgerEnabled ? t('overview.status.ledgerOn') : t('overview.status.ledgerOff')) }}
+      </div>
+    </el-card>
+  </div>
+</template>
+
+<style scoped>
+.status-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.st-card {
+  cursor: pointer;
+  min-height: 96px;
+  transition: box-shadow 0.15s ease;
+}
+
+.st-card:hover {
+  box-shadow: var(--ja-shadow);
+}
+
+.st-title {
+  font-size: 13px;
+  color: var(--ja-text-secondary);
+  margin-bottom: 6px;
+}
+
+.st-main {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ja-text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-sub {
+  font-size: 11px;
+  color: var(--ja-text-secondary);
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.st-clip {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.st-ok {
+  color: var(--ja-success);
+}
+
+.st-dot.st-ok {
+  background: var(--ja-success);
+}
+
+.st-warn {
+  color: var(--ja-warning);
+}
+
+.st-dot.st-warn {
+  background: var(--ja-warning);
+}
+
+.st-bad {
+  color: var(--ja-danger);
+}
+
+.st-dot.st-bad {
+  background: var(--ja-danger);
+}
+
+.st-unknown {
+  color: var(--ja-text-secondary);
+}
+
+.st-dot.st-unknown {
+  background: var(--ja-text-placeholder);
+}
+
+.st-muted {
+  color: var(--ja-text-secondary);
+}
+
+@media (max-width: 1400px) {
+  .status-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .status-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

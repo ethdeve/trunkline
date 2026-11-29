@@ -136,13 +136,13 @@ const homeShortcuts = computed(() =>
   lang.value === 'en'
     ? [
         { label: 'Employees asking how to start', hint: 'Point them to Quick Start', path: 'my/quickstart' },
-        { label: 'I manage the service', hint: 'Start with Providers', path: 'team/providers' },
+        { label: 'I manage the service', hint: 'Start with Platform Overview', path: 'team/overview' },
         { label: 'I am an administrator', hint: 'Start with Accounts', path: 'system/accounts' },
         { label: 'Something is broken', hint: 'FAQ and error messages', path: 'faq' }
       ]
     : [
         { label: '员工来问怎么上手', hint: '指给他「快速上手」', path: 'my/quickstart' },
-        { label: '我管公司里的 AI 服务', hint: '从「接入管理」开始', path: 'team/providers' },
+        { label: '我管公司里的 AI 服务', hint: '从「平台总览」开始', path: 'team/overview' },
         { label: '我负责系统和账号', hint: '从「账号管理」开始', path: 'system/accounts' },
         { label: '遇到问题了', hint: '常见问题与报错排查', path: 'faq' }
       ]

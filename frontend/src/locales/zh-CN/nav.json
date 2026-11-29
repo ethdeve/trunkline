@@ -5,6 +5,10 @@
       "team": "团队",
       "system": "系统"
     },
+    "platformOverview": {
+      "title": "平台总览",
+      "subtitle": "运维和管理员的第一屏：平台正常吗、用了多少、有什么要处理"
+    },
     "myQuota": {
       "title": "我的额度",
       "subtitle": "本月花了多少、还剩多少"

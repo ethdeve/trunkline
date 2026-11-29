@@ -46,11 +46,14 @@ class BillingServicePriceSnapshotTest {
     @Mock
     private JwtAccountRepository jwtAccountRepository;
 
+    @Mock
+    private org.unreal.modelrouter.console.ConsoleExtensionStore consoleExtensionStore;
+
     private BillingService billingService;
 
     @BeforeEach
     void setUp() {
-        billingService = new BillingService(tokenUsageRepository, jwtAccountRepository);
+        billingService = new BillingService(tokenUsageRepository, jwtAccountRepository, consoleExtensionStore);
     }
 
     /**

@@ -55,29 +55,48 @@ public class PromptTemplateController {
         if (name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
         }
-        // 版本历史：同 id 覆盖前，把旧内容快照进 versions
+        // 版本历史：同 id 覆盖前，把旧内容快照进 versions。
+        // 快照与覆盖合并进 mutateById 的持锁窗口，消除「list 取旧版本 → upsert」
+        // 的 TOCTOU（两个并发保存同一 id 时旧版本互相吞）。
         final String id = str(body.get("templateId"));
         final String effectiveId = id.isBlank() ? UUID.randomUUID().toString() : id;
-        final List<Map<String, Object>> existing = store.list(KEY);
+        Map<String, Object> record = null;
+        if (!id.isBlank()) {
+            record = store.mutateById(KEY, "templateId", effectiveId,
+                    old -> mergeWithVersionSnapshot(body, name, effectiveId, old));
+        }
+        if (record == null) {
+            record = newRecord(body, name, effectiveId);
+            store.upsert(KEY, "templateId", record);
+        }
+        return ResponseEntity.ok(RouterResponse.success(store.plain(record)));
+    }
+
+    /** 新记录：不带版本历史起点（versions 空列表）。 */
+    private static Map<String, Object> newRecord(final Map<String, Object> body, final String name,
+                                                 final String effectiveId) {
         final Map<String, Object> record = new LinkedHashMap<>(body);
         record.put("templateId", effectiveId);
         record.put("name", name);
         record.put("updatedAt", java.time.Instant.now().toString());
-        if (!id.isBlank()) {
-            for (final Map<String, Object> old : existing) {
-                if (effectiveId.equals(str(old.get("templateId")))) {
-                    final List<Object> versions = new ArrayList<>(asList(old.get("versions")));
-                    final Map<String, Object> snapshot = new LinkedHashMap<>(old);
-                    snapshot.remove("versions");
-                    versions.add(0, snapshot);
-                    record.put("versions", versions);
-                    break;
-                }
-            }
-        }
         record.putIfAbsent("versions", new ArrayList<>());
-        store.upsert(KEY, "templateId", record);
-        return ResponseEntity.ok(RouterResponse.success(store.plain(record)));
+        return record;
+    }
+
+    /** 在锁内把旧内容快照进 versions 后返回合并后的新记录。 */
+    private static Map<String, Object> mergeWithVersionSnapshot(final Map<String, Object> body, final String name,
+                                                                final String effectiveId,
+                                                                final Map<String, Object> old) {
+        final Map<String, Object> record = new LinkedHashMap<>(body);
+        record.put("templateId", effectiveId);
+        record.put("name", name);
+        record.put("updatedAt", java.time.Instant.now().toString());
+        final List<Object> versions = new ArrayList<>(asList(old.get("versions")));
+        final Map<String, Object> snapshot = new LinkedHashMap<>(old);
+        snapshot.remove("versions");
+        versions.add(0, snapshot);
+        record.put("versions", versions);
+        return record;
     }
 
     @GetMapping("/{templateId}/versions")

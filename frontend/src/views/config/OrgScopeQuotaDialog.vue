@@ -156,7 +156,7 @@ const loadAmountLimit = async (): Promise<void> => {
       ? row.limitMinor / 10000
       : null
     amountAvailable.value = true
-  } catch (err: unknown) {
+  } catch {
     // 404 = 社区版无企业金额端点 → 隐藏金额输入；其他错误也按不可用降级，不阻塞窗口字段编辑
     amountAvailable.value = false
     amountLimitYuan.value = null

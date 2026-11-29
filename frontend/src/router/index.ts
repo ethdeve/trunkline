@@ -16,6 +16,7 @@ import { useTenantStore } from '@/stores/tenant'
 import { menuGroups, flattenMenuItems, ENTERPRISE_ONLY_PATHS, type LogicalRole } from '@/config/menu'
 import { i18n } from '@/i18n'
 import { probeSetupGate } from '@/api/setup'
+import { resolveLandingRoute } from '@/utils/landing'
 import ConsoleLayout from '@/layouts/ConsoleLayout.vue'
 import BlankLayout from '@/layouts/BlankLayout.vue'
 
@@ -65,8 +66,18 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: ConsoleLayout,
-    redirect: '/my-quota',
+    // 【平台总览】ops/admin 第一屏落总览，员工仍落我的额度；统一走 landing.ts 避免漂移。
+    redirect: () => resolveLandingRoute(),
     children: [
+      // 【平台总览】团队组首屏：平台正常吗、用了多少、有什么要处理（阶段 1 OSS 全量）。
+      // meta.tenantScoped=false 只是 UI 徽章开关，拦截器仍注入 X-Tenant-Id，
+      // COMPANY = 当前租户内全公司，文案禁写「跨租户/全平台」。
+      {
+        path: 'overview',
+        name: 'overview',
+        component: () => import('@/views/overview/OverviewView.vue'),
+        meta: { title: 'nav.platformOverview.title', defaultGroup: 'team', tenantScoped: false }
+      },
       // ---- 二期接入链路 ----
       {
         // 【P0-0 已下线】B 套「接入模型」(/models) —— 其「价格与额度」tab 是纯 mock：
@@ -350,8 +361,8 @@ export const routes: RouteRecordRaw[] = [
       }
     ]
   },
-  // 兜底：未匹配路由回「我的额度」
-  { path: '/:pathMatch(.*)*', redirect: '/my-quota' }
+  // 兜底：未匹配路由按角色分流（v1.2 定死，避免 admin 输错 URL 落回我的额度）
+  { path: '/:pathMatch(.*)*', redirect: () => resolveLandingRoute() }
 ]
 
 /**

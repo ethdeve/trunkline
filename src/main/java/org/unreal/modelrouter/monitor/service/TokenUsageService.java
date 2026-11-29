@@ -129,6 +129,17 @@ public class TokenUsageService {
         if (billingProvider == null) {
             return;
         }
+        // 【P1-2 估算行不计费，2026-11-29】issue #712 定案口径：估算仅配额兜底，不作对外计费依据。
+        // 阻塞路径（TokenUsageExtractor）与流式路径（StreamingRequestProcessor）的估算行
+        // 都会带 metadata {"estimated":true} 标记；计费侧读到该标记必须跳过上报，
+        // 否则响应缺 usage 时按文本估算的 token 会被扣真钱。fail-soft：metadata 非 JSON
+        // 或解析异常一律按「非估算」处理（宁多计一次可对账的真实用量，不吞真实计费）。
+        if (isEstimatedMetadata(record.getMetadata())) {
+            log.info("本笔用量为估算行（metadata.estimated=true），按口径不作对外计费依据，跳过计费上报: "
+                            + "model={}, instanceName={}, traceId={}",
+                    record.getModelName(), record.getInstanceName(), record.getTraceId());
+            return;
+        }
         if (snapshot.missing() || snapshot.priceInput() == null || snapshot.priceOutput() == null) {
             log.info("本笔用量待定价（价格缺失或快照不完整），跳过计费上报: model={}, instanceName={}",
                     record.getModelName(), record.getInstanceName());
@@ -155,6 +166,25 @@ public class TokenUsageService {
         } catch (Exception e) {
             log.warn("计费扣减失败，已降级放行: username={}, model={}, cost={}, cause={}",
                     entry.username(), entry.model(), entry.cost(), e.getMessage());
+        }
+    }
+
+    /**
+     * 【P1-2 估算行不计费，2026-11-29】判定 metadata 是否携带 {@code {"estimated":true}} 标记。
+     *
+     * <p>标记由 TokenUsageExtractor（阻塞路径）与 StreamingRequestProcessor（流式路径）写入，
+     * 落库前还会被 {@link #mergeCacheTokens} / {@link #mergePricingDetail} 合并进兄弟键，
+     * 故必须按 JSON 解析而不是字符串包含。解析异常 → false（fail-soft，按非估算放行计费）。</p>
+     */
+    static boolean isEstimatedMetadata(final String metadata) {
+        if (metadata == null || metadata.isBlank()) {
+            return false;
+        }
+        try {
+            final com.fasterxml.jackson.databind.JsonNode root = MAPPER.readTree(metadata);
+            return root != null && root.isObject() && root.path("estimated").asBoolean(false);
+        } catch (Exception e) {
+            return false;
         }
     }
 

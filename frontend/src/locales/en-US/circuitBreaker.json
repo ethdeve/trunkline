@@ -123,7 +123,14 @@
         "resetSuccess": "Reset to default config",
         "resetFailed": "Failed to reset global config"
       },
-      "advancedTitle": "Advanced (usually no change needed)"
+      "advancedTitle": "Advanced (usually no change needed)",
+      "adaptiveFieldHint": "When enabled, the gateway adjusts these thresholds automatically. Keep it on in most cases",
+      "stateSyncHint": "Keeps breaker decisions consistent across gateway replicas; not needed for single-node",
+      "cleanupHint": "Internal maintenance parameter; keep the default",
+      "retentionHint": "Longer retention costs more storage; keep the default",
+      "defaultTimeoutHint": "In milliseconds; default 60000 (60s)",
+      "defaultFailureHint": "Default 3. Raise it if your backend recovers slowly",
+      "defaultSuccessHint": "Default 2"
     }
   }
 }

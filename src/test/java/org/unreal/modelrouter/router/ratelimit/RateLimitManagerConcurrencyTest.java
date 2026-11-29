@@ -22,9 +22,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
 
 /**
  * #121: serviceLimiters 原为 EnumMap，配置重载/管理线程写入时请求线程并发读
@@ -166,12 +168,58 @@ class RateLimitManagerConcurrencyTest {
         }
     }
 
+    private static ModelRouterProperties.RateLimitConfig propsConfig() {
+        ModelRouterProperties.RateLimitConfig cfg = new ModelRouterProperties.RateLimitConfig();
+        cfg.setEnabled(true);
+        return cfg;
+    }
+
+    @Test
+    @DisplayName("updateConfiguration 失败时 globalLimiter 一并回滚（不漂到半套新配置）")
+    void updateConfigurationFailure_rollsBackGlobalLimiter() throws Exception {
+        properties.setRateLimit(propsConfig());
+        ModelRouterProperties.ServiceConfig svc = new ModelRouterProperties.ServiceConfig();
+        svc.setRateLimit(propsConfig());
+        java.util.Map<String, ModelRouterProperties.ServiceConfig> services = new java.util.HashMap<>();
+        services.put("chat", svc);
+        properties.setServices(services);
+        lenient().when(serviceTypeResolver.parseServiceType("chat"))
+                .thenReturn(ModelServiceRegistry.ServiceType.chat);
+        lenient().when(configConverterHelper.convertRateLimitConfig(
+                        any(ModelRouterProperties.RateLimitConfig.class)))
+                .thenReturn(enabledConfig());
+
+        final RateLimitManager manager =
+                new RateLimitManager(componentFactory, serviceTypeResolver, configConverterHelper, properties);
+        final Object globalBefore = globalLimiter(manager);
+        assertNotNull(globalBefore, "初始全局限流器应已创建");
+
+        // 重载中途失败：工厂已为全局重建新实例（setUp 的 thenAnswer 每次新建），
+        // 随后服务类型解析抛异常 → updateConfiguration 捕获并回滚。
+        when(serviceTypeResolver.parseServiceType("chat"))
+                .thenThrow(new IllegalStateException("reload boom"));
+
+        assertThrows(RuntimeException.class, manager::updateConfiguration);
+        assertEquals(globalBefore, globalLimiter(manager),
+                "重载失败后 globalLimiter 必须回滚到原实例，而不是半套新配置的全局限流器");
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<?, ?> serviceLimiters(final RateLimitManager manager) {
         try {
             java.lang.reflect.Field field = RateLimitManager.class.getDeclaredField("serviceLimiters");
             field.setAccessible(true);
             return (Map<?, ?>) field.get(manager);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static Object globalLimiter(final RateLimitManager manager) {
+        try {
+            java.lang.reflect.Field field = RateLimitManager.class.getDeclaredField("globalLimiter");
+            field.setAccessible(true);
+            return field.get(manager);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }

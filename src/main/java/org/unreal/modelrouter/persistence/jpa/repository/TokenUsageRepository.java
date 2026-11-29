@@ -542,6 +542,23 @@ public interface TokenUsageRepository extends JpaRepository<TokenUsageEntity, Lo
                                         @Param("tenantId") String tenantId,
                                         @Param("pseudonym") String pseudonym);
 
+    /**
+     * 【P1-4 闸门⑦合规，2026-11-29】按租户假名化用量明细的身份字段（userId / apiKeyId / clientIp）。
+     *
+     * <p>TENANT 主体的被遗忘权擦除走本方法，替代企业插件对 {@code token_usage} 表的裸 SQL
+     * UPDATE（闸门⑦：企业插件禁止裸 SQL 点名 OSS 租户表）。语义与
+     * {@link #pseudonymizeByUserIdAndTenantId} 一致：仅改身份列；amount/token/trace_id/
+     * priceSnapshot 原样保留，保证 B4 对账口径一致。</p>
+     *
+     * @param tenantId  租户隔离条件，必填
+     * @param pseudonym 假名占位值
+     */
+    @Modifying
+    @Query("UPDATE TokenUsageEntity t SET t.userId = :pseudonym, t.apiKeyId = :pseudonym, "
+            + "t.clientIp = :pseudonym WHERE t.tenantId = :tenantId")
+    int pseudonymizeByTenantId(@Param("tenantId") String tenantId,
+                               @Param("pseudonym") String pseudonym);
+
     @Query("SELECT COUNT(t) FROM TokenUsageEntity t WHERE t.userId = :userId AND t.tenantId = :tenantId")
     long countByUserIdAndTenantId(@Param("userId") String userId, @Param("tenantId") String tenantId);
 

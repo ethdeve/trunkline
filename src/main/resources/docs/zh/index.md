@@ -18,6 +18,7 @@
 
 | 我想做的事 | 去看这一页 |
 | --- | --- |
+| 先看平台是否健康、本月用了多少、有什么要处理 | [平台总览](team/overview.md) |
 | 接一家新厂商、给模型配价格 | [接入管理](team/providers.md) |
 | 给员工建一个能用的模型名 | [虚拟模型](team/model-pools.md) |
 | 选型犯难，看各模型擅长什么 | [模型能力档案](team/model-capabilities.md) |

@@ -116,27 +116,28 @@ public class ApiKeyApprovalController {
         if (!"APPROVED".equals(decision) && !"REJECTED".equals(decision)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "decision must be APPROVED or REJECTED");
         }
-        Map<String, Object> target = null;
-        for (final Map<String, Object> r : store.list(KEY)) {
-            if (requestId.equals(r.get("requestId"))) { target = new LinkedHashMap<>(r); break; }
-        }
+        // 锁内条件更新：状态机判断（PENDING → APPROVED/REJECTED）放进 mutateConfig 的
+        // 持锁窗口内，消除「list 判 PENDING → upsert」的 TOCTOU（两个并发审批同时读到
+        // PENDING 而双双成功）。mutator 返回 null 仅在 id 不存在时发生；已决策在锁内抛 409 回滚。
+        final Map<String, Object> target = store.mutateById(KEY, "requestId", requestId, item -> {
+            if (!"PENDING".equals(item.get("status"))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "request already decided");
+            }
+            item.put("status", decision);
+            item.put("decidedBy", authentication == null ? "anonymous" : authentication.getName());
+            item.put("decisionNote", body.get("decisionNote") == null ? "" : String.valueOf(body.get("decisionNote")));
+            item.put("decidedAt", java.time.Instant.now().toString());
+            // #9 数据分级出境：审批定最终密级，作为颁发 Key 时预填的信任锚。
+            // 未显式指定时沿用申请人的期望密级（默认 PUBLIC）；三档校验，非法值回落 PUBLIC。
+            if ("APPROVED".equals(decision)) {
+                final String requested = body.get("finalClassification") == null
+                        ? String.valueOf(item.getOrDefault("desiredClassification", "PUBLIC"))
+                        : String.valueOf(body.get("finalClassification"));
+                item.put("finalClassification", normalizeClassification(requested));
+            }
+            return item;
+        });
         if (target == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "request not found");
-        if (!"PENDING".equals(target.get("status"))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "request already decided");
-        }
-        target.put("status", decision);
-        target.put("decidedBy", authentication == null ? "anonymous" : authentication.getName());
-        target.put("decisionNote", body.get("decisionNote") == null ? "" : String.valueOf(body.get("decisionNote")));
-        target.put("decidedAt", java.time.Instant.now().toString());
-        // #9 数据分级出境：审批定最终密级，作为颁发 Key 时预填的信任锚。
-        // 未显式指定时沿用申请人的期望密级（默认 PUBLIC）；三档校验，非法值回落 PUBLIC。
-        if ("APPROVED".equals(decision)) {
-            final String requested = body.get("finalClassification") == null
-                    ? String.valueOf(target.getOrDefault("desiredClassification", "PUBLIC"))
-                    : String.valueOf(body.get("finalClassification"));
-            target.put("finalClassification", normalizeClassification(requested));
-        }
-        store.upsert(KEY, "requestId", target);
         final Map<String, Object> auditExtra = new LinkedHashMap<>();
         auditExtra.put("requestId", requestId);
         auditExtra.put("decision", decision);

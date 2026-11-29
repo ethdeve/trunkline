@@ -87,7 +87,11 @@ class QuotaMultiReplicaLimitTest {
     }
 
     private static ServerHttpRequest request() {
-        return MockServerHttpRequest.post("/v1/chat/completions").build();
+        // 2026-11-28 评审修复后 tryReserve 挂载失败即拒绝——裸 MockServerHttpRequest 的属性表
+        // 不可写（put 抛 UnsupportedOperationException），预留会被全量回滚误拒。
+        // 用 MockServerWebExchange 包装拿属性可写的请求（同 DistributedCasTest 修法）。
+        return org.springframework.mock.web.server.MockServerWebExchange.from(
+                MockServerHttpRequest.post("/v1/chat/completions").build()).getRequest();
     }
 
     /** 造一个独立副本：自己的账本服务（内含本地计数）+ 自己的限额判定服务（内含预留锁）。 */

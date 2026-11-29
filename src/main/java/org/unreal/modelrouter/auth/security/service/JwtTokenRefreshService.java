@@ -239,13 +239,23 @@ public class JwtTokenRefreshService {
                     return jwtTokenValidator.isTokenBlacklisted(token)
                         .map(isBlacklisted -> !isBlacklisted);
                 }))
-                .onErrorReturn(true); // 出错时默认认为有效
+                .onErrorResume(ex -> {
+                    // 出错时与 DefaultJwtTokenValidator 的黑名单降级口径保持一致：
+                    // blacklistFailClosedWhenUnavailable=true → 视为无效（fail-closed）；
+                    // false → 保持可用性优先的历史行为（issue #76/#118），不再硬编码放行。
+                    log.warn("令牌有效性检查异常，按黑名单降级口径处理: {}", ex.getMessage());
+                    return Mono.just(!securityProperties.getJwt().isBlacklistFailClosedWhenUnavailable());
+                });
         }
-        
+
         // 然后检查Redis黑名单
         return jwtTokenValidator.isTokenBlacklisted(token)
             .map(isBlacklisted -> !isBlacklisted)
-            .onErrorReturn(true); // Redis错误时默认认为有效
+            .onErrorResume(ex -> {
+                // 与上一分支同口径：降级期间按配置决定放行或拒绝，不硬编码 fail-open。
+                log.warn("Redis黑名单检查异常，按黑名单降级口径处理: {}", ex.getMessage());
+                return Mono.just(!securityProperties.getJwt().isBlacklistFailClosedWhenUnavailable());
+            });
     }
     
     /**
@@ -311,25 +321,25 @@ public class JwtTokenRefreshService {
     private void addToMemoryBlacklist(final String token) {
         try {
             // 计算令牌过期时间（简单实现：使用配置的过期时间）
-            long expirationTime = System.currentTimeMillis() 
+            long expirationTime = System.currentTimeMillis()
             + (securityProperties.getJwt().getExpirationMinutes() * 60 * 1000);
-            
-            String tokenHash = String.valueOf(token.hashCode());
+
+            String tokenHash = memoryBlacklistKey(token);
             memoryBlacklist.put(tokenHash, expirationTime);
-            
+
             log.debug("令牌已加入内存黑名单: {}", tokenHash);
-            
+
         } catch (Exception e) {
             log.warn("将令牌加入内存黑名单时发生错误", e);
         }
     }
-    
+
     /**
      * 检查令牌是否在内存黑名单中
      */
     private boolean isInMemoryBlacklist(final String token) {
         try {
-            String tokenHash = String.valueOf(token.hashCode());
+            String tokenHash = memoryBlacklistKey(token);
             Long expirationTime = memoryBlacklist.get(tokenHash);
             
             if (expirationTime == null) {
@@ -350,6 +360,17 @@ public class JwtTokenRefreshService {
         }
     }
     
+    /**
+     * 内存黑名单键：SHA-256 摘要。
+     *
+     * <p>原实现用 {@code String.hashCode()} 作键——32 位哈希空间下恶意构造
+     * 碰撞对可能让未撤销令牌被误判为已撤销（错杀），且理论上可反向利用；
+     * 改用与持久化层一致的 TokenHashUtils.hashToken（SHA-256）消除碰撞面。
+     */
+    private String memoryBlacklistKey(final String token) {
+        return TokenHashUtils.hashToken(token);
+    }
+
     /**
      * 保存令牌元数据（在令牌颁发时调用）
      * @param token JWT令牌

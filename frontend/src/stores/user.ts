@@ -162,6 +162,11 @@ export const useUserStore = defineStore('user', () => {
    * 权限码在这里只是「最低逻辑角色」的键：user=我的分组 / ops=团队策略 / admin=系统。
    * 判定完全由当前逻辑角色决定，不再读取 JWT permissions claim（社区版已移除权限码体系，
    * 后端只认角色）。未登记的码不限制（兜住未知码），拼写错误由一致性巡检脚本兜底。
+   *
+   * <b>已知权衡（测试钉死，勿改）</b>：JWT 无任何可映射逻辑角色时放行所有码
+   * （fail-open）——界面可见性只做引导，真实授权由后端 FixedRoleAccessPolicy 强制；
+   * 若改成 fail-closed，企业侧 TENANT_ADMIN 等未进 JWT_ROLE_TO_LOGICAL 映射的
+   * 角色会菜单整体消失。见 stores/user.permission.test.ts。
    */
   const hasPermission = (code: string): boolean => {
     // 二维角色地基（P0-c）：AUDITOR 是非等级角色，走独立的只读集合判定（fail-closed）。

@@ -10,5 +10,8 @@
 #   （在该文件所在目录 src/main/resources/db/migration 下执行）
 #
 # 格式：<sha256>  <相对本目录的文件路径>
-b9e41a35c2403be5509fe85ad26f4f2f26d0c9973819cd0352fa3c2aac4d906e  h2/V1__baseline.sql
-c84f040efd6640376bb312ed02610622bc3c5f9286e619b5744572d8fbc75ede  postgres/V1__baseline.sql
+# 2026-11-29：security_audit.event_type 白名单扩容（补 PRICING_RULE_CHANGED、
+# QUOTA_AMOUNT_CHANGED，修复企业计价/额度变更审计落库失败）——按零存量约定
+# 直接并入 V1 基线（原 V3__audit_event_type_whitelist.sql 已折叠删除），哈希同步更新。
+efd699e06aa9e91c470ae2120d8b6199e755778ff91c04b15772a24b0353c238  h2/V1__baseline.sql
+fb2cc28b0e35717e45db26082187fb6684ec944652dc9ed1a1fb6bc771cde401  postgres/V1__baseline.sql

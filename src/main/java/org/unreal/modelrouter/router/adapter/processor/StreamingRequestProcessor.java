@@ -795,11 +795,17 @@ public class StreamingRequestProcessor {
         long finalPromptTokens = promptTokens;
         long finalCompletionTokens = completionTokens;
         long finalTotalTokens = totalTokens;
+        // 【P1-2 估算行不计费，2026-11-29】估算行必须带 metadata {"estimated":true} 标记，
+        // 与阻塞路径（TokenUsageExtractor）一致——计费侧（TokenUsageService.registerBillingAfterCommit）
+        // 按该标记跳过上报，落实 issue #712 定案口径「估算仅配额兜底，不作对外计费依据」。
+        // 原实现流式估算行 metadata 传 null，标记缺失导致估算 token 被真实扣费。
+        String metadata = null;
 
         // 如果后端未提供 usage，则估算（估算值来自独立计数，与截断无关）
         if (totalTokens == 0 && sawContent) {
             finalCompletionTokens = estimatedCompletionTokens;
             finalTotalTokens = finalPromptTokens + finalCompletionTokens;
+            metadata = "{\"estimated\":true}";
             logger.debug("Token usage estimated: adapter={}, instance={}, prompt={}, completion={}, total={}",
                     adapterType, instanceName, finalPromptTokens, finalCompletionTokens, finalTotalTokens);
         } else if (totalTokens > 0) {
@@ -829,7 +835,7 @@ public class StreamingRequestProcessor {
                         virtualModel, // v3.5 Trunkline: 请求命中的虚拟模型（模型分组）
                         resolveCallerUser(httpRequest, apiKeyId), // v3.5 Trunkline: 调用者（团队用量按此归人）
                         apiKeyId, // issue #713: 计费归因——按 Key 统计的归属依据
-                        null, // v4.1: metadata 占位（流式原无 metadata 位，第 18 参）
+                        metadata, // issue #712: 估算行标记 {"estimated":true}（P1-2：计费侧据此跳过上报）
                         cacheHitTokens // v4.1: 缓存命中数（方法参数，第 19 参）→ 取价拆算缓存加权
                 );
 

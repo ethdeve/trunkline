@@ -164,6 +164,16 @@ export const menuGroups: MenuGroup[] = [
     icon: 'office-building',
     children: [
       {
+        // 【平台总览】运维/管理员第一屏：平台正常吗、用了多少、有什么要处理。
+        // 与团队用量同权限码 monitoring:tokenusage:read，ops/admin 均具备。
+        path: '/overview',
+        title: 'nav.platformOverview.title',
+        permission: 'monitoring:tokenusage:read',
+        roles: ['ops', 'admin'],
+        icon: 'data-board',
+        subtitle: 'nav.platformOverview.subtitle'
+      },
+      {
         path: '/team',
         title: 'nav.teamUsage.title',
         permission: 'monitoring:tokenusage:read',

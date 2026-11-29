@@ -16,7 +16,6 @@ import org.unreal.modelrouter.persistence.jpa.repository.JwtAccountRepository;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -38,6 +37,19 @@ public class SetupService {
 
     /** 远程模式只接受 PostgreSQL JDBC URL */
     private static final String POSTGRES_PREFIX = "jdbc:postgresql:";
+
+    /**
+     * 远程数据源 URL 白名单：仅接受 {@code jdbc:postgresql://host[:port][/db][?params]} 形式，
+     * host 限定字母数字/点/下划线/连字符（拒绝多主机逗号列表与 IPv6 裸写法，向导场景足够）。
+     */
+    private static final Pattern PG_URL_PATTERN =
+            Pattern.compile("^jdbc:postgresql://([A-Za-z0-9._-]+)(:\\d{1,5})?(/[A-Za-z0-9._-]+)?(\\?.*)?$");
+
+    /** 云元数据服务所在链路本地网段（169.254.0.0/16），连接测试一律拒绝（SSRF 防护）。 */
+    private static final String LINK_LOCAL_PREFIX = "169.254.";
+
+    /** GCP 元数据主机名，同样拒绝。 */
+    private static final String METADATA_HOST = "metadata.google.internal";
 
     private final SetupStateStore stateStore;
     private final JwtAccountRepository jwtAccountRepository;
@@ -95,6 +107,7 @@ public class SetupService {
         if (!url.toLowerCase().startsWith(POSTGRES_PREFIX)) {
             throw SetupException.invalid("远程数据源仅支持 PostgreSQL JDBC URL（jdbc:postgresql://...）");
         }
+        validatePostgresUrl(url);
         final String user = requireText(username, "数据库用户名");
         final String pwd = requireText(password, "数据库密码");
         testPostgresConnection(url, user, pwd);
@@ -185,6 +198,25 @@ public class SetupService {
         return value;
     }
 
+    /**
+     * 远程数据源 URL 安全校验（SSRF 防护）。
+     *
+     * <p>初始化向导端点在系统未初始化前是匿名的，连接测试可被当作内网/云元数据探测跳板：
+     * 除前缀外还必须匹配白名单形式，并拒绝云元数据所在的链路本地网段（169.254.0.0/16）。</p>
+     */
+    private static void validatePostgresUrl(final String url) {
+        final java.util.regex.Matcher matcher = PG_URL_PATTERN.matcher(url);
+        if (!matcher.matches()) {
+            throw SetupException.invalid(
+                    "远程数据源仅支持形如 jdbc:postgresql://主机[:端口]/库名 的 PostgreSQL JDBC URL");
+        }
+        final String host = matcher.group(1).toLowerCase();
+        if (host.startsWith(LINK_LOCAL_PREFIX) || METADATA_HOST.equals(host)) {
+            log.warn("初始化向导拒绝链路本地/云元数据地址: host={}", host);
+            throw SetupException.invalid("不允许连接链路本地/云元数据地址");
+        }
+    }
+
     private static void testPostgresConnection(final String url, final String username, final String password) {
         try {
             DriverManager.setLoginTimeout(5);
@@ -193,9 +225,13 @@ public class SetupService {
                     throw SetupException.invalid("PostgreSQL 连接测试失败：连接无效");
                 }
             }
-        } catch (SQLException e) {
-            log.warn("初始化向导 PostgreSQL 连接测试失败: {}", e.getMessage());
-            throw SetupException.invalid("PostgreSQL 连接测试失败：" + e.getMessage());
+        } catch (SetupException e) {
+            throw e;
+        } catch (Exception e) {
+            // 详情只进服务端日志，不回显客户端（驱动异常消息可能携带内网主机/端口/SQLState）。
+            log.warn("初始化向导 PostgreSQL 连接测试失败: url={}, error={}",
+                    SetupEnvironmentPostProcessor.maskUrl(url), e.getMessage());
+            throw SetupException.invalid("PostgreSQL 连接测试失败，请核对地址、端口、库名与凭据（详情见服务端日志）");
         }
     }
 

@@ -275,6 +275,17 @@ class JpaStoreManagerCurrentVersionSeparationTest {
                     return findFirstByConfigKeyAndIsLatestTrue((String) args[0]);
                 case "findByConfigKeyAndVersion":
                     return findByConfigKeyAndVersion((String) args[0], (Integer) args[1]);
+                case "findFirstByConfigKeyAndVersionOrderByIdDesc":
+                    // 容错查找（2026-11-28）：同 (key, version) 重复行时取 id 最大的一行
+                    return rows.stream()
+                            .filter(r -> r.getConfigKey().equals(args[0])
+                                    && r.getVersion().equals(args[1]))
+                            .max(java.util.Comparator.comparing(ConfigEntity::getId));
+                case "findAllByConfigKeyAndVersion":
+                    return rows.stream()
+                            .filter(r -> r.getConfigKey().equals(args[0])
+                                    && r.getVersion().equals(args[1]))
+                            .collect(Collectors.toList());
                 case "findAllVersionsByConfigKey":
                     return rows.stream()
                             .filter(r -> r.getConfigKey().equals(args[0]))

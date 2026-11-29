@@ -31,7 +31,11 @@ const FORBIDDEN = [
   '/v1/enterprise/security-dashboard',
   '/v1/enterprise/alert-channels',
   '/config/prompt-templates',
-  '/security/group-roles',
+  // A5 组织管理：mappings（部门→角色白名单）是企业付费业务 UI，禁止回流 OSS。
+  // 注意：/security/group-roles/departments（稳定 deptId 注册表）的 Controller 在 OSS 仓
+  // （GroupRoleMappingController）、走 config_data + StoreManager 机制，BillingService 部门维度
+  // 与 OSS 账号管理页均合法复用，故不得整前缀封禁——2026-11-28 由用户确认后精确化此处口径。
+  '/security/group-roles/mappings',
   '/auth/api-key-requests',
   '/config/data-residency',
   '/config/egress-policies'

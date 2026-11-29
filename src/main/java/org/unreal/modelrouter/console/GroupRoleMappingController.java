@@ -63,16 +63,15 @@ public class GroupRoleMappingController {
             @RequestBody final Map<String, Object> body) {
         final String name = body.get("name") == null ? "" : String.valueOf(body.get("name")).trim();
         if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
-        final List<Map<String, Object>> existing = store.list(DEPT_KEY);
-        for (final Map<String, Object> d : existing) {
-            if (name.equals(d.get("name"))) return ResponseEntity.ok(RouterResponse.success(store.plain(d)));
-        }
-        final Map<String, Object> record = new LinkedHashMap<>();
-        record.put("deptId", "DEPT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        record.put("name", name);
-        record.put("createdAt", java.time.Instant.now().toString());
-        store.upsert(DEPT_KEY, "deptId", record);
-        return ResponseEntity.ok(RouterResponse.success(store.plain(record)));
+        // 锁内查建：同部门名幂等且并发登记不会生成两个 deptId（消除 list→upsert TOCTOU）。
+        final Map<String, Object> result = store.findOrCreate(DEPT_KEY, "name", name, () -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("deptId", "DEPT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+            record.put("name", name);
+            record.put("createdAt", java.time.Instant.now().toString());
+            return record;
+        });
+        return ResponseEntity.ok(RouterResponse.success(store.plain(result)));
     }
 
     @GetMapping("/mappings")

@@ -1,0 +1,77 @@
+{
+  "overview": {
+    "title": "平台总览",
+    "subtitle": "运维和管理员的第一屏：平台正常吗、用了多少、有什么要处理",
+    "head": {
+      "calls": "本月调用",
+      "successRate": "成功率",
+      "tokens": "本月 Token",
+      "activeUsers": "本月活跃成员",
+      "vsPrevMonth": "上月 {n}",
+      "noPrev": "上月 —",
+      "noData": "用量数据暂不可用"
+    },
+    "successRateLevel": {
+      "good": "良好",
+      "fair": "正常",
+      "warn": "偏低",
+      "bad": "异常"
+    },
+    "status": {
+      "gateway": "网关健康",
+      "providers": "厂商连接",
+      "models": "模型与实例",
+      "circuit": "模型熔断",
+      "circuitPlaceholder": "熔断明细见接入管理",
+      "exceptions": "近期异常",
+      "ledger": "额度账本",
+      "ledgerOn": "已启用",
+      "ledgerOff": "未启用——设了上限也不会拦",
+      "healthy": "正常",
+      "unhealthy": "异常",
+      "unknown": "未知",
+      "connected": "已接 {n} 家",
+      "connectionIssue": "连接异常 {n} 家",
+      "inactive": "停用 {n} 家",
+      "instances": "{n} 个实例",
+      "modelsCount": "{n} 个模型",
+      "noExceptions": "近 24h 无异常",
+      "exceptionsCount": "近 24h {n} 次异常",
+      "lastException": "最近：{msg}",
+      "detailsUnavailable": "健康状态未知"
+    },
+    "todo": {
+      "title": "需要我处理的",
+      "keysExpiring": "{n} 把密钥 7 天内到期",
+      "keysUnused": "{n} 把密钥发了没人用",
+      "quotaWarn": "{name} 额度已用 {pct}%",
+      "quotaOk": "额度预警：暂无接近上限的密钥",
+      "ledgerOff": "额度账本未启用",
+      "noLimit": "未设月度上限",
+      "failed": "本月失败 {n} 次调用",
+      "deptGap": "{n} 位成员有用量但没填部门",
+      "allClear": "暂无待办"
+    },
+    "usage": {
+      "topModels": "虚拟模型用量 Top5",
+      "byType": "按用途类型分布",
+      "noUsage": "本月暂无用量数据"
+    },
+    "tech": {
+      "title": "技术指标（一般不用看）",
+      "jvm": "JVM 内存",
+      "http": "HTTP 请求",
+      "authFail": "认证失败",
+      "audit": "审计事件",
+      "unavailable": "技术指标暂不可用",
+      "heap": "堆内存 {used} / {max} MB"
+    },
+    "action": {
+      "viewUsage": "查看团队用量",
+      "debug": "去排查",
+      "fixPrice": "去补价",
+      "viewProviders": "查看接入管理",
+      "viewLedger": "去设置额度"
+    }
+  }
+}

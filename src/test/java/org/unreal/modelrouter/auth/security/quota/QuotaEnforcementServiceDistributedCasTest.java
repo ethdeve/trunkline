@@ -85,7 +85,12 @@ class QuotaEnforcementServiceDistributedCasTest {
     }
 
     private ServerHttpRequest request() {
-        return MockServerHttpRequest.post("/v1/chat/completions").build();
+        // 2026-11-28 评审修复后 tryReserve 挂载失败即拒绝——裸 MockServerHttpRequest 的属性表
+        // 不可写（put 抛 UnsupportedOperationException），预留会被全量回滚误拒。
+        // 用 MockServerWebExchange 包装拿属性可写的请求（与 StreamingRequestProcessorQuotaSettleTest
+        // 的 mutableAttributeRequest 同一模式）。
+        return org.springframework.mock.web.server.MockServerWebExchange.from(
+                MockServerHttpRequest.post("/v1/chat/completions").build()).getRequest();
     }
 
     @Test

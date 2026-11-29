@@ -235,7 +235,7 @@ public class NonStreamingRequestProcessor {
             requestBody = multipartHandler.createRequestBody(transformedRequest);
         } else {
             // 对于普通JSON请求，使用JSON body
-            requestBody = org.springframework.web.reactive.function.BodyInserters.fromValue(transformedRequest);
+            requestBody = jsonBodyInserter(transformedRequest);
         }
 
         return requestSpec
@@ -326,7 +326,7 @@ public class NonStreamingRequestProcessor {
             requestBody = multipartHandler.createRequestBody(transformedRequest);
             logger.debug("使用multipart请求体处理STT请求");
         } else {
-            requestBody = org.springframework.web.reactive.function.BodyInserters.fromValue(transformedRequest);
+            requestBody = jsonBodyInserter(transformedRequest);
         }
 
         return requestSpec
@@ -665,6 +665,20 @@ public class NonStreamingRequestProcessor {
             logger.debug("序列化请求体失败: {}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * JSON 请求体 inserter：请求体为 null 时改用 {@link org.springframework.web.reactive.function.BodyInserters#empty()}
+     * （Spring 6.2 起 {@code fromValue(null)} 直接 Assert.notNull 抛 IAE）。
+     * 无请求体的适配调用（如仅以 instance/authorization 驱动的探测类请求）不再在构造期炸掉，
+     * 让请求正常走完 mock/真实 WebClient 链路。
+     */
+    private static org.springframework.web.reactive.function.BodyInserter<?, ? super org.springframework.http.ReactiveHttpOutputMessage>
+            jsonBodyInserter(final Object transformedRequest) {
+        if (transformedRequest == null) {
+            return org.springframework.web.reactive.function.BodyInserters.empty();
+        }
+        return org.springframework.web.reactive.function.BodyInserters.fromValue(transformedRequest);
     }
 
     /**

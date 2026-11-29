@@ -137,6 +137,20 @@ public interface QuotaLedgerRepository extends JpaRepository<QuotaLedgerEntity, 
     @Query("DELETE FROM QuotaLedgerEntity q WHERE q.userId = :userId AND q.tenantId = :tenantId")
     int deleteByUserIdAndTenantId(@Param("userId") String userId, @Param("tenantId") String tenantId);
 
+    /**
+     * 【P1-4 闸门⑦合规，2026-11-29】按租户擦除配额账本行。
+     *
+     * <p>TENANT 主体的被遗忘权擦除走本方法，替代企业插件对 {@code quota_ledger} 表的
+     * 裸 SQL DELETE（闸门⑦：企业插件禁止裸 SQL 点名 OSS 租户表）。</p>
+     *
+     * @param tenantId 租户隔离条件，必填
+     * @return 删除行数
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM QuotaLedgerEntity q WHERE q.tenantId = :tenantId")
+    int deleteByTenantId(@Param("tenantId") String tenantId);
+
     @Query("SELECT COUNT(q) FROM QuotaLedgerEntity q WHERE q.userId = :userId AND q.tenantId = :tenantId")
     long countByUserIdAndTenantId(@Param("userId") String userId, @Param("tenantId") String tenantId);
 

@@ -167,6 +167,30 @@ class SetupServiceTest {
         }
 
         @Test
+        @DisplayName("远程模式拒绝云元数据/链路本地地址（SSRF 防护）")
+        void configureDatasource_remoteRejectsMetadataTargets() {
+            when(jwtAccountRepository.count()).thenReturn(0L);
+            assertThrows(SetupException.class,
+                    () -> service.configureDatasource(SetupMode.REMOTE,
+                            "jdbc:postgresql://169.254.169.254:5432/latest", "u", "p"));
+            assertThrows(SetupException.class,
+                    () -> service.configureDatasource(SetupMode.REMOTE,
+                            "jdbc:postgresql://metadata.google.internal/db", "u", "p"));
+        }
+
+        @Test
+        @DisplayName("远程模式拒绝白名单形式外的 URL（多主机/非法字符）")
+        void configureDatasource_remoteRejectsNonWhitelistedForm() {
+            when(jwtAccountRepository.count()).thenReturn(0L);
+            assertThrows(SetupException.class,
+                    () -> service.configureDatasource(SetupMode.REMOTE,
+                            "jdbc:postgresql://host1,host2/db", "u", "p"));
+            assertThrows(SetupException.class,
+                    () -> service.configureDatasource(SetupMode.REMOTE,
+                            "jdbc:postgresql://host/db;inject=1", "u", "p"));
+        }
+
+        @Test
         @DisplayName("已初始化后修改数据源返回 409")
         void configureDatasource_conflictWhenInitialized() {
             when(jwtAccountRepository.count()).thenReturn(1L);

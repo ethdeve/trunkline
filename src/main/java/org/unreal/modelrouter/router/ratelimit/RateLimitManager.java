@@ -464,6 +464,7 @@ public class RateLimitManager {
         LOGGER.info("Reloading rate limiters");
         final Map<ModelServiceRegistry.ServiceType, RateLimiter> oldSvc = serviceLimiters;
         var oldInst = new ConcurrentHashMap<>(instanceLimiters);
+        final RateLimiter oldGlobal = globalLimiter;
         // v2.7.10: clientIpRateLimiterCache has built-in cleanup, no need to backup/restore
 
         try {
@@ -475,6 +476,9 @@ public class RateLimitManager {
         } catch (Exception e) {
             serviceLimiters = oldSvc;
             instanceLimiters.putAll(oldInst);
+            // 全局限流器一并回滚：initializeRateLimiters 先重建 globalLimiter 再初始化
+            // 服务/实例级，中途失败时若不恢复，全局阈值会漂到半套新配置。
+            globalLimiter = oldGlobal;
             LOGGER.error("Reload failed, rollback. Error: {}", e.getMessage());
             throw new RuntimeException("Rate limit reload failed", e);
         }

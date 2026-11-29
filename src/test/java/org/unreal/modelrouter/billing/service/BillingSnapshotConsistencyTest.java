@@ -44,11 +44,14 @@ class BillingSnapshotConsistencyTest {
     @Mock
     private JwtAccountRepository accountRepo;
 
+    @Mock
+    private org.unreal.modelrouter.console.ConsoleExtensionStore consoleExtensionStore;
+
     private BillingService service;
 
     @BeforeEach
     void setUp() {
-        service = new BillingService(repo, accountRepo);
+        service = new BillingService(repo, accountRepo, consoleExtensionStore);
     }
 
     /** 我的账单聚合行：8 列，末两列为快照金额与有价行数。 */

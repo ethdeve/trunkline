@@ -39,10 +39,14 @@ const enterprise = useEnterpriseStore()
 
 let mod: EnterpriseModule | null = null
 let mounted = false
+/** 卸载标记：mount 的多个 await 点之间组件可能已卸载，恢复执行后必须补偿卸载 */
+let disposed = false
 
 onMounted(async () => {
   await enterprise.ensureLoaded()
+  if (disposed) return
   mod = getEnterpriseModule() ?? (await loadEnterpriseModule(enterprise.features))
+  if (disposed) return
   if (!mod || !container.value) {
     failed.value = true
     return
@@ -60,6 +64,12 @@ onMounted(async () => {
       navigate: (path: string) => router.push(path),
       initialPage: props.page
     })
+    // 卸载竞态补偿：await mount 期间组件已卸载（此时 onBeforeUnmount 因 mounted
+    // 仍为 false 而跳过了 unmount）→ 立即补调 unmount，否则子应用永久泄漏。
+    if (disposed) {
+      mod.unmount()
+      return
+    }
     mounted = true
   } catch (error) {
     console.warn('[enterprise] module mount failed', error)
@@ -76,6 +86,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  disposed = true
   if (mounted) mod?.unmount()
   mounted = false
 })

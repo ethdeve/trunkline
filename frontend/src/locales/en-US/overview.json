@@ -1,0 +1,77 @@
+{
+  "overview": {
+    "title": "Platform Overview",
+    "subtitle": "First screen for operators and admins: is the platform healthy, how much is used, what needs attention",
+    "head": {
+      "calls": "Calls This Month",
+      "successRate": "Success Rate",
+      "tokens": "Tokens This Month",
+      "activeUsers": "Active Members",
+      "vsPrevMonth": "Last month {n}",
+      "noPrev": "Last month —",
+      "noData": "Usage data unavailable"
+    },
+    "successRateLevel": {
+      "good": "Excellent",
+      "fair": "Normal",
+      "warn": "Low",
+      "bad": "Abnormal"
+    },
+    "status": {
+      "gateway": "Gateway Health",
+      "providers": "Provider Connections",
+      "models": "Models & Instances",
+      "circuit": "Model Circuit Breaker",
+      "circuitPlaceholder": "Details in provider console",
+      "exceptions": "Recent Exceptions",
+      "ledger": "Quota Ledger",
+      "ledgerOn": "Enabled",
+      "ledgerOff": "Disabled — limits won't be enforced",
+      "healthy": "Healthy",
+      "unhealthy": "Unhealthy",
+      "unknown": "Unknown",
+      "connected": "{n} connected",
+      "connectionIssue": "{n} with connection issues",
+      "inactive": "{n} disabled",
+      "instances": "{n} instances",
+      "modelsCount": "{n} models",
+      "noExceptions": "No exceptions in last 24h",
+      "exceptionsCount": "{n} exceptions in last 24h",
+      "lastException": "Latest: {msg}",
+      "detailsUnavailable": "Health status unknown"
+    },
+    "todo": {
+      "title": "Needs Your Attention",
+      "keysExpiring": "{n} keys expiring within 7 days",
+      "keysUnused": "{n} keys never used",
+      "quotaWarn": "{name} quota {pct}% used",
+      "quotaOk": "Quota alerts: no keys near limit",
+      "ledgerOff": "Quota ledger disabled",
+      "noLimit": "No monthly limit set",
+      "failed": "{n} failed calls this month",
+      "deptGap": "{n} members have usage but no department",
+      "allClear": "All clear"
+    },
+    "usage": {
+      "topModels": "Top 5 Virtual Models",
+      "byType": "By Service Type",
+      "noUsage": "No usage data this month"
+    },
+    "tech": {
+      "title": "Technical Metrics (usually skip)",
+      "jvm": "JVM Memory",
+      "http": "HTTP Requests",
+      "authFail": "Auth Failures",
+      "audit": "Audit Events",
+      "unavailable": "Technical metrics unavailable",
+      "heap": "Heap {used} / {max} MB"
+    },
+    "action": {
+      "viewUsage": "View team usage",
+      "debug": "Investigate",
+      "fixPrice": "Set price",
+      "viewProviders": "View provider console",
+      "viewLedger": "Configure quotas"
+    }
+  }
+}

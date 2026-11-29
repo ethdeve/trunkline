@@ -500,8 +500,8 @@
                                          property="v1.pg.hash" algorithm="SHA-256"/>
                                 <condition property="v1.ok">
                                     <and>
-                                        <equals arg1="${v1.h2.hash}" arg2="b9e41a35c2403be5509fe85ad26f4f2f26d0c9973819cd0352fa3c2aac4d906e"/>
-                                        <equals arg1="${v1.pg.hash}" arg2="c84f040efd6640376bb312ed02610622bc3c5f9286e619b5744572d8fbc75ede"/>
+                                        <equals arg1="${v1.h2.hash}" arg2="efd699e06aa9e91c470ae2120d8b6199e755778ff91c04b15772a24b0353c238"/>
+                                        <equals arg1="${v1.pg.hash}" arg2="fb2cc28b0e35717e45db26082187fb6684ec944652dc9ed1a1fb6bc771cde401"/>
                                     </and>
                                 </condition>
                                 <fail unless="v1.ok"

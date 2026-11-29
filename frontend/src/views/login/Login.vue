@@ -14,6 +14,7 @@ import { useLocale } from '@/composables/useLocale'
 import { useI18n } from 'vue-i18n'
 import { useEnterpriseStore } from '@/stores/enterprise'
 import request from '@/utils/request'
+import { resolveLandingRoute } from '@/utils/landing'
 
 const router = useRouter()
 const route = useRoute()
@@ -61,7 +62,9 @@ async function onSubmit() {
     // 登录页匿名预热过 features（401 空结果）；拿到新 token 后必须强制刷新，
     // 否则 enterpriseEdition 恒 false、企业专属菜单（租户管理/企业管理）整项消失。
     void enterprise.refresh()
-    router.push('/my-quota')
+    // 落地路由统一走 landing.ts：ops/admin 落平台总览，员工落我的额度。
+    // 此处 userStore.login() 已 await，JWT 角色已写入，resolveLandingRoute 判定可靠。
+    router.push(resolveLandingRoute())
   } catch (e: any) {
     errMsg.value = friendlyLoginError(e)
   } finally {
@@ -106,7 +109,8 @@ async function handleSsoCallback(code: string, state?: string) {
     userStore.startTokenRefresh()
     // 同上：SSO 回调拿到 token 后强制刷新功能位，避免匿名空缓存导致企业菜单缺失
     await enterprise.refresh()
-    await router.replace('/my-quota')
+    // SSO 回调同样按角色分流（此处 setToken 已写入 JWT 角色）。
+    await router.replace(resolveLandingRoute())
   } catch (_e: any) {
     errMsg.value = t('v.lg.ssoFailed')
   } finally {

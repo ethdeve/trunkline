@@ -18,6 +18,7 @@ These five pages are the "My Workspace" group — the pages employees can see th
 
 | What I want to do | Go to |
 | --- | --- |
+| First check platform health, monthly usage, and what needs attention | [Platform Overview](team/overview.md) |
 | Add a provider, set model prices | [Providers](team/providers.md) |
 | Create a model name employees can use | [Virtual Models](team/model-pools.md) |
 | Compare what each model is good at | [Model Capabilities](team/model-capabilities.md) |

@@ -29,7 +29,7 @@
  *   <li>最近几次使用 —— {@code GET /api/call-history/mine}（服务端按当前登录用户强制过滤）</li>
  * </ul></p>
  */
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import echarts from '@/utils/echarts'
@@ -249,6 +249,8 @@ const renderTrendChart = () => {
   if (!el) return
   const days = [...(bills.value.byDay || [])].reverse() // 按日期升序
   trendChart = trendChart || echarts.init(el)
+  // 卸载竞态防护：组件卸载后 chart 已 dispose，禁止再往已释放实例上 setOption
+  if (!trendChart.isDisposed?.()) return
   // 口径切换：企业版=每日花费（¥）；社区版=每日 Token 用量
   const metric = (d: { amount: number; totalTokens: number }): number =>
     billingEnabled.value ? Number(d.amount || 0) : Number(d.totalTokens || 0)
@@ -298,7 +300,11 @@ const shortDate = (d?: string): string => {
 
 /* ---------------- 数据加载 ---------------- */
 
+/** 请求序号守卫：只有最新一次 loadAll 的响应才允许落盘（租户快速切换时旧响应作废） */
+let loadSeq = 0
+
 const loadAll = async () => {
+  const seq = ++loadSeq
   loading.value = true
   try {
     const [y, m] = (monthValue.value || currentMonth()).split('-')
@@ -312,17 +318,21 @@ const loadAll = async () => {
 
     const [billsRes, recentRes, keysRes, callsRes] = await Promise.all(tasks)
 
+    // 竞态防护：等待期间又触发了新的加载（如切换租户），本次响应整体作废
+    if (seq !== loadSeq) return
+
     bills.value = { ...emptyBills(), ...(billsRes?.data?.data || {}) }
     recent.value = { ...emptyRecent(), ...(recentRes?.data?.data || {}) }
     myKeys.value = keysRes?.items || []
     recentCalls.value = (callsRes?.content || []).slice(0, 5)
 
     await nextTick()
+    if (seq !== loadSeq) return
     renderTrendChart()
   } catch (error: any) {
-    ElMessage.error(friendlyError(error, t('v.mq.t058')))
+    if (seq === loadSeq) ElMessage.error(friendlyError(error, t('v.mq.t058')))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -381,6 +391,13 @@ onMounted(() => {
   // 拉取企业功能位（社区版接口不可用 → 静默降级为 false，整页按 Token 口径展示）
   void enterpriseStore.ensureLoaded()
   loadAll()
+})
+
+// 卸载释放 ECharts 实例：否则每次进入页面都 new 一个实例挂在全局 ZRender 上，
+// 反复进出页面（或 keep-alive 切换）会持续泄漏 DOM 引用与事件监听
+onUnmounted(() => {
+  trendChart?.dispose()
+  trendChart = null
 })
 
 // 多租户：顶部切换租户后重新拉取配额总览（Token 用量/调用记录/我的密钥均按 X-Tenant-Id 过滤）
