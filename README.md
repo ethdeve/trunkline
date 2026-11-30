@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square" alt="Version 0.2.0">
   <img src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square" alt="Apache 2.0">
 </p>
 
@@ -49,9 +49,9 @@ Three words sum up what we aim for:
 - **Intelligent** — it picks models for you, saves money, and saves time.
 - **Secure** — permissions, masking, and audit trails come built in, so enterprises can adopt it with confidence.
 
-## Working today (v0.1.0)
+## Working today (v0.2.0)
 
-Trunkline is not a concept demo. Everything below is **already usable in version 0.1.0**:
+Trunkline is not a concept demo. Everything below is **already usable in version 0.2.0**:
 
 **One entry point for everyday calls**
 - Whether a model runs on your own machines or in the cloud, your app talks to one address. If your code already calls models the OpenAI way, just change the connection address — your existing code mostly stays as it is.
@@ -74,9 +74,14 @@ Trunkline is not a concept demo. Everything below is **already usable in version
 - The console speaks human and is split into "My workspace / Team / System": staff see their own things, operators manage the team, admins manage everything.
 - Configuration changes take effect immediately, without a restart; light/dark themes and Chinese/English are both built in.
 
+**New in 0.2.0**
+- Browse built-in capability profiles for mainstream models, filter by vendor or purpose, and override the baseline through an SPI when needed.
+- Pick a purpose in the scenario wizard to generate a model pool and routing rules, preview them, then apply and call through the generated configuration.
+- A top-level Overview page unifies platform metrics, usage trends and monthly rankings by user, department and tenant.
+
 ## What it looks like
 
-Enough talk — here is the actual 0.1.0 console.
+Enough talk — here is the actual console.
 
 **13 built-in provider templates, one click to add** (OpenAI, Google Gemini, DeepSeek, Zhipu, Moonshot and more are visible below):
 
@@ -110,14 +115,14 @@ Enough talk — here is the actual 0.1.0 console.
 
 ## Overall roadmap
 
-Here is the overall product roadmap. Many items are already available in 0.1.0 (see above); ones marked "pending" or "planned" are what later releases will add.
+Here is the overall product roadmap. Many items are already available in 0.2.0 (see above); ones marked "pending" or "planned" are what later releases will add.
 
 ### 1 · Simplicity — set up fast
 
 | Capability | What it means in practice | Where it stands |
 |------------|---------------------------|-----------------|
-| One-click virtual models | Pick a purpose (say "customer support") and the system builds the model pool and routing rules for you | Wizard exists; auto-configuration pending |
-| Capability profiles | A clear guide to what each mainstream model is good at, so you don't have to try them all | Pending |
+| One-click virtual models | Pick a purpose (say "customer support") and the system builds the model pool and routing rules for you | Available in 0.2.0 (scenario wizard) |
+| Capability profiles | A clear guide to what each mainstream model is good at, so you don't have to try them all | Available in 0.2.0 (built-in baseline + SPI override) |
 | Smarter onboarding | Paste a key and the system figures out which provider it belongs to | Pending |
 | Configuration templates | Common scenarios are pre-set — apply one with a single click | Pending |
 | Video / multimodal support | Not just text: images, audio and video too | Planned |
@@ -150,7 +155,7 @@ Here is the overall product roadmap. Many items are already available in 0.1.0 (
 | MCP / tool gateway | Bring all kinds of tool capabilities through one door | Pending |
 | Multi-language SDK / open API | Easy to connect from any programming language | Planned |
 
-> "Where it stands" reflects version 0.1.0 and will be updated as releases go out.
+> "Where it stands" reflects version 0.2.0 and will be updated as releases go out.
 
 ## How to install and get started
 

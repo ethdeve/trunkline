@@ -68,10 +68,11 @@ public enum AuditEventType {
      *
      * <p>必须与两库 db/migration 目录下 V3__audit_event_type_whitelist.sql
      * （h2 的 enum 值集 / postgres 的 check 约束）保持一致（当前 19 项）。
-     * 其余枚举值——身份生命周期、SCIM、KMS、审批以及 DATA_ERASURE——走 B1 哈希审计链
-     * （eventType 为字符串，落 canonicalJson），不写入该列。若把它们塞进该表的 IN
-     * 查询参数，H2 enum 列会报 SQL 22030 Value not permitted for column（表现为审计
-     * 查询端点 500）。</p>
+     * V1 基线保持 v0.1.0 发布时的 17 项不动，扩容由 V3 增量迁移承载，
+     * 避免存量库 Flyway checksum 失配。其余枚举值——身份生命周期、SCIM、KMS、
+     * 审批以及 DATA_ERASURE——走 B1 哈希审计链（eventType 为字符串，落
+     * canonicalJson），不写入该列。若把它们塞进该表的 IN 查询参数，H2 enum 列会报
+     * SQL 22030 Value not permitted for column（表现为审计查询端点 500）。</p>
      */
     private static final List<AuditEventType> PERSISTABLE_TYPES = List.of(
             JWT_TOKEN_ISSUED, JWT_TOKEN_REFRESHED, JWT_TOKEN_REVOKED,

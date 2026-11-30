@@ -34,8 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * 空库启动不会报错，要到真正写那一列时才炸。本测试就是这层保险的替代品。</p>
  *
  * <p><b>比较方式</b>：同一个内存库上先让 Hibernate 从**实体元数据**建表（{@code ddl-auto: create}）
- * 快照一次，再 {@code DROP ALL OBJECTS} 后用 Flyway 执行 {@code classpath:db/migration/h2} 快照一次，
- * 两次快照必须完全一致。两侧的 DDL 都出自同一版 Hibernate，因此名字（除库内对象 ID）与类型都应逐字相同。</p>
+ * 快照一次，再 {@code DROP ALL OBJECTS} 后用 Flyway 执行 {@code classpath:db/migration/h2}
+ * （发布基线 V1 + 受控增量 V2/V3）快照一次，两次快照必须完全一致。两侧的 DDL 都出自同一版
+ * Hibernate，因此名字（除库内对象 ID）与类型都应逐字相同。</p>
  *
  * <p><b>URL 参数与生产默认值一致</b>（{@code MODE=MySQL;DATABASE_TO_UPPER=FALSE}）—— 大小写与模式正是
  * 类型/命名最容易出分歧的地方，不能用测试环境的 {@code MODE=PostgreSQL} 内存库来比。</p>
@@ -82,7 +83,7 @@ class H2BaselineMatchesEntityModelTest {
 
         for (String section : fromEntityModel.keySet()) {
             assertEquals(fromEntityModel.get(section), fromBaseline.get(section),
-                    section + " 不一致：Hibernate 由实体建出的 schema 与 h2/V1__baseline.sql 有差异。"
+                    section + " 不一致：Hibernate 由实体建出的 schema 与 h2/V1+V2+V3 迁移结果有差异。"
                             + "若基线已发布请补增量脚本；未发版则直接修正 V1（两侧 db/migration 需同步）。");
         }
     }

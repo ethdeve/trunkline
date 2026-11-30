@@ -5,7 +5,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -17,28 +19,28 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Flyway 单一基线下两条路径的 schema 等价性（issue #192）。
+ * 发布基线 V1 + 受控增量 V2/V3 两路径的 schema 等价性（issue #192）。
  *
- * <p>项目尚未发布、无生产环境（2026-11-14 用户确认零存量），因此不开增量迁移：
- * {@code db/migration/{h2,postgres}} 各只剩单一 {@code V1__baseline.sql}。#653 的
- * {@code adjustment_applied} 过滤索引（原 V2）与四个成交价快照列（原 V3）已并入 V1，
- * 存量升级包 {@code db/stock-upgrade/} 也已整体删除。本测试守两件事：</p>
+ * <p>v0.1.0 于 2026-11-17 打 tag 发布，V1 从此冻结；发布前折叠进 V1 的
+ * #653 过滤索引与四个成交价快照列不可再改。本测试守两件事：</p>
  * <ol>
- *   <li>同一份 V1 基线经两条路径建立后 schema 完全一致 —— {@code fresh} 由 Flyway 从头执行 V1
- *       （历史记 {@code 1|SQL}），{@code legacy_v1} 先手工按 V1 建库再让 baseline-on-migrate 记为
- *       基线 1（历史记 {@code 1|BASELINE}，V1 不重放）；</li>
+ *   <li>同一套迁移脚本经两条路径建立后 schema 完全一致 —— {@code fresh} 由 Flyway 从头执行
+ *       V1/V2/V3（历史记 {@code 1|SQL, 2|SQL, 3|SQL}），{@code legacy_v1} 先手工按发布时 V1
+ *       建库再让 baseline-on-migrate 记为基线 1（V1 不重放，随后执行 V2/V3）；</li>
  *   <li>两条路径都有 {@code model_quota} 表（开源基础能力：厂商模型额度与限速），
- *       守住额度配置确实进了 V1 基线，且单价（商业能力）已从开源版移除。</li>
+ *       守住额度配置确实进了发布基线，且单价（商业能力）已从开源版移除。</li>
  * </ol>
  *
  * <p>与 {@code H2FlywayMigrationEquivalenceTest} 的区别：后者模拟「老库缺补丁列→靠后续迁移补回」，
- * re-baseline 后该前提已不存在，故保持 {@code @Disabled}；本测试验证的是「单一基线、无增量」场景的
+ * re-baseline 后该前提已不存在，故保持 {@code @Disabled}；本测试验证发布基线与受控增量的
  * 两路径一致性，前提仍成立，故继续保留。跨 re-baseline 老库升级仍属产品决策，另行评估。</p>
  *
  * <p>基线脚本与实体模型的一致性由 PG 启动期 {@code ddl-auto: validate} 兜底（见
@@ -48,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * CI 里由 {@code java-tests.yml} 的「校验门控测试未被跳过」一并看住。</p>
  */
 @EnabledIfEnvironmentVariable(named = "PG_TEST", matches = "true")
-@DisplayName("Flyway 单一 V1 基线两路径 schema 一致（PG_TEST=true 时执行，issue #192）")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3 两路径 schema 一致（PG_TEST=true）")
 class PostgresFlywayMigrationEquivalenceTest {
 
     private static final String URL =
@@ -108,11 +110,19 @@ class PostgresFlywayMigrationEquivalenceTest {
                         "#653 过滤索引必须由 V1 基线直接建出");
             }
 
-            // 迁移历史：单一基线 —— 空库记 1|SQL；老库记基线 1（V1 不重放），无后续增量
-            assertEquals(List.of("1|SQL|true"), history(connection, FRESH),
-                    "空库应只执行 V1（单一基线）");
-            assertEquals(List.of("1|BASELINE|true"), history(connection, LEGACY_V1),
-                    "老库应记为基线 1 且不重放 V1（单一基线，无增量可执行）");
+            // 迁移历史：空库顺序执行全部脚本；老库记为发布基线 1 且不重放 V1，再执行其余增量
+            List<String> expectedFresh = new ArrayList<>();
+            List<String> expectedLegacy = new ArrayList<>(List.of("1|BASELINE|true"));
+            for (int version : migrationVersions()) {
+                expectedFresh.add(version + "|SQL|true");
+                if (version > 1) {
+                    expectedLegacy.add(version + "|SQL|true");
+                }
+            }
+            assertEquals(expectedFresh, history(connection, FRESH),
+                    "空库应顺序执行 V1/V2/V3 全部迁移脚本");
+            assertEquals(expectedLegacy, history(connection, LEGACY_V1),
+                    "老库应记为发布基线 1 且不重放 V1，再顺序执行 V2/V3");
         }
     }
 
@@ -165,6 +175,27 @@ class PostgresFlywayMigrationEquivalenceTest {
                 .baselineOnMigrate(true)
                 .baselineVersion("1")
                 .load();
+    }
+
+    /** 从 classpath 动态推导迁移版本，避免新增增量脚本后本用例假红。 */
+    private static List<Integer> migrationVersions() {
+        try {
+            var resources = new PathMatchingResourcePatternResolver()
+                    .getResources("classpath*:db/migration/postgres/V*.sql");
+            Pattern pattern = Pattern.compile("V(\\d+)__");
+            List<Integer> versions = new ArrayList<>();
+            for (var resource : resources) {
+                Matcher matcher = pattern.matcher(String.valueOf(resource.getFilename()));
+                if (matcher.find()) {
+                    versions.add(Integer.parseInt(matcher.group(1)));
+                }
+            }
+            versions.sort(Integer::compareTo);
+            assertTrue(versions.size() >= 3, "至少应发现 V1、V2、V3 三个迁移脚本");
+            return versions;
+        } catch (IOException e) {
+            throw new IllegalStateException("扫描 postgres 迁移脚本失败", e);
+        }
     }
 
     private static String baselineScript() {

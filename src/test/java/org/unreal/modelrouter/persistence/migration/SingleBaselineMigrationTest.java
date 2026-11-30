@@ -13,6 +13,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -27,19 +28,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 基线 V1 + 受控增量 V2 守卫（2026-11-14 零存量决策，2026-11-18 增补 V2）。
+ * 发布基线 V1 + 受控增量 V2/V3 守卫（2026-11-17 v0.1.0 发布后冻结 V1）。
  *
- * <p>项目尚未发布、无生产环境，用户确认不存在任何已执行过旧 V1 的库，因此
- * #653 的过滤索引与 O1/O2 的四个成交价快照列仍直接写进 {@code V1__baseline.sql}，
- * 且不留 {@code db/stock-upgrade/} 存量升级包。</p>
+ * <p>发布前按零存量决策把旧 V2–V18 折叠进 V1；v0.1.0 已打 tag 发布，V1 从此冻结，
+ * 任何后续 schema 变更都必须走增量脚本，不能再改 V1 或同步改哈希。</p>
  *
- * <p>2026-11-18 因多租户唯一键调整引入<b>唯一允许的增量</b> V2：把
- * {@code uk_config_data_key_version} 由 (config_key, version) 扩为
- * (config_key, version, tenant_id)，使不同租户可各存一份同名同版本配置。
- * V2 不写入业务数据，只重建约束；除此之外不得再出现 V3+ 增量脚本。</p>
+ * <p>发布后受控增量：V2（2026-11-18）把 {@code uk_config_data_key_version} 由
+ * (config_key, version) 扩为 (config_key, version, tenant_id)；V3（2026-11-28）
+ * 把 {@code security_audit.event_type} 白名单由 17 项扩为 19 项。二者都不写业务数据，
+ * V1 哈希必须与 v0.1.0 发布标签一致；除此之外不得再出现 V4+ 增量脚本。</p>
  *
- * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 两条，
- * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true}。</p>
+ * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 三条，
+ * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true}。</p>
  *
  * <p>本用例替代 B4 的 {@code FlywayMigrationTest}（后者专门验存量库 V1→V4，前提已不存在）。
  * 迁移结果与实体模型的逐项一致性另由 {@code H2BaselineMatchesEntityModelTest} 与 PG 启动期
@@ -47,19 +47,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author Trunkline Team
  */
-@DisplayName("Flyway 基线 V1 + 受控增量 V2（零存量）")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3")
 class SingleBaselineMigrationTest {
 
     private static final String PARAMS = ";DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_UPPER=FALSE";
     private static final Pattern VERSION_PATTERN = Pattern.compile("V(\\d+)__");
 
     @Test
-    @DisplayName("默认扫描目录只有 V1 + V2，其他增量与存量升级包均已移除")
-    void onlyBaselineAndConfigTenantV2Exist() throws IOException {
+    @DisplayName("默认扫描目录只有 V1 + V2 + V3，其他增量与存量升级包均已移除")
+    void onlyBaselineAndControlledIncrementsExist() throws IOException {
         for (String dialect : List.of("h2", "postgres")) {
-            assertEquals(List.of(1, 2), migrationVersions(dialect),
-                    dialect + " 路径应只有 V1__baseline.sql 与 V2__config_data_tenant_unique_key.sql；"
-                            + "V2 只为多租户唯一键服务，不得再新增其他增量脚本"
+            assertEquals(List.of(1, 2, 3), migrationVersions(dialect),
+                    dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql "
+                            + "与 V3__audit_event_type_whitelist.sql；V1 哈希须与 v0.1.0 发布标签一致，"
+                            + "V2/V3 是发布后受控增量，不得再新增其他增量脚本"
                             + "（若本地构建目录有残留旧脚本，请先清理 target/classes）");
             assertNull(getClass().getResource("/db/migration/" + dialect
                             + "/V4__split_model_price_to_quota.sql"),
@@ -73,8 +74,8 @@ class SingleBaselineMigrationTest {
     }
 
     @Test
-    @DisplayName("空库顺序执行 V1+V2：快照列/过滤索引/model_quota 齐备，config_data 唯一键含 tenant_id")
-    void freshInstallRunsV1AndV2() throws SQLException {
+    @DisplayName("空库顺序执行 V1+V2+V3：快照列/过滤索引/model_quota/config_data 唯一键/审计白名单齐备")
+    void freshInstallRunsV1V2AndV3() throws SQLException {
         final String url = "jdbc:h2:mem:single_baseline_" + System.nanoTime() + PARAMS;
         Flyway.configure()
                 .dataSource(url, "sa", "")
@@ -84,8 +85,8 @@ class SingleBaselineMigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(List.of("1|SQL|true", "2|SQL|true"), history(url),
-                "零存量基线：Flyway 历史应顺序记录 V1 与 V2 各一条");
+        assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true"), history(url),
+                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2 与 V3 各一条");
         assertTrue(uniqueKeyContains(url, "UK_CONFIG_DATA_KEY_VERSION", "TENANT_ID"),
                 "V2 必须把 tenant_id 纳入 config_data 唯一键");
 
@@ -98,6 +99,9 @@ class SingleBaselineMigrationTest {
         }
         assertTrue(indexExists(url, "IDX_CB_METRICS_ADJUSTMENT_APPLIED"),
                 "#653 过滤索引必须由 V1 直接建出（原 V2 已并入）");
+        assertTrue(enumContains(url, "PRICING_RULE_CHANGED")
+                        && enumContains(url, "QUOTA_AMOUNT_CHANGED"),
+                "V3 必须把计价/额度审计事件加入 security_audit.event_type 白名单");
     }
 
     // ==================== helpers ====================
@@ -128,6 +132,21 @@ class SingleBaselineMigrationTest {
             }
         }
         return rows;
+    }
+
+    private static boolean enumContains(final String url, final String value) throws SQLException {
+        try (Connection c = DriverManager.getConnection(url, "sa", "");
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.ENUM_VALUES "
+                             + "WHERE ENUM_IDENTIFIER = (SELECT CAST(DTD_IDENTIFIER AS INT) "
+                             + "FROM INFORMATION_SCHEMA.COLUMNS "
+                             + "WHERE TABLE_NAME = 'security_audit' AND COLUMN_NAME = 'event_type') "
+                             + "AND VALUE_NAME = ?")) {
+            ps.setString(1, value);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getLong(1) > 0;
+            }
+        }
     }
 
     private static long count(final String url, final String sql, final String... args)

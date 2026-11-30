@@ -32,7 +32,8 @@ export interface MonitoringHealth {
 }
 
 /** D2 GET /api/models/stats 响应（后端返回无类型 Map，前端自建接口断言） */
-export interface ServiceStats {  totalModels: number
+export interface ServiceStats {
+  totalModels: number
   totalInstances: number
   totalServices: number
   modelsByService: Record<string, number>
