@@ -103,7 +103,7 @@ export interface MenuGroup {
 }
 
 /**
- * 菜单配置：三组（我的 / 团队 / 系统）。系统组 6 项，全量 18 项
+ * 菜单配置：四组（平台 / 我的 / 团队 / 系统）。系统组 6 项，全量 18 项
  * （含企业专属项，社区版灰态可见）。其中「审计与版本」为保留项（不改造）。
  * 「企业用量总览」不占独立菜单项——它作为「企业管理」页的用量 tab 存在，
  * 路由 /settings/enterprise/usage 保留为深链入口（非菜单路由，走 meta.permissions）。
@@ -112,6 +112,30 @@ export interface MenuGroup {
  * 可见性 = (无 permission 或拥有该权限码) 且 (无 roles 或命中其一逻辑角色)。
  */
 export const menuGroups: MenuGroup[] = [
+  {
+    // 【平台】分组（2026-11-29 方案 A）：「平台总览」独立成第一分组，置顶侧边栏。
+    // 整组仅一项且带 requireGlobalAdmin——非超管此组整体隐藏，其余角色零影响。
+    index: 'platform',
+    title: 'nav.groups.platform',
+    icon: 'data-board',
+    children: [
+      {
+        // 【平台总览】平台超管第一屏（阶段 R 可见性收紧，设计 v2.1）：平台正常吗、
+        // 全平台用了多少、有什么不对劲。数据源为跨租户全局 statistics——租户级
+        // ADMIN（{t:"t1",r:"ADMIN"}）与 ops 看到即越权泄漏面，故在 roles 之上
+        // 再按全局作用域收一层（菜单过滤 usePermission.ts:64 + 路由守卫
+        // router/index.ts:480 自动生效），ops 与租户级 ADMIN 第一屏落 /team。
+        // 与团队用量同权限码 monitoring:tokenusage:read。
+        path: '/overview',
+        title: 'nav.platformOverview.title',
+        permission: 'monitoring:tokenusage:read',
+        roles: ['ops', 'admin'],
+        requireGlobalAdmin: true,
+        icon: 'data-board',
+        subtitle: 'nav.platformOverview.subtitle'
+      }
+    ]
+  },
   {
     index: 'my',
     title: 'nav.groups.my',
@@ -164,16 +188,7 @@ export const menuGroups: MenuGroup[] = [
     icon: 'office-building',
     children: [
       {
-        // 【平台总览】运维/管理员第一屏：平台正常吗、用了多少、有什么要处理。
-        // 与团队用量同权限码 monitoring:tokenusage:read，ops/admin 均具备。
-        path: '/overview',
-        title: 'nav.platformOverview.title',
-        permission: 'monitoring:tokenusage:read',
-        roles: ['ops', 'admin'],
-        icon: 'data-board',
-        subtitle: 'nav.platformOverview.subtitle'
-      },
-      {
+        // 【平台总览】已上移为独立第一分组「平台」（见 menuGroups[0]，2026-11-29 方案 A）。
         path: '/team',
         title: 'nav.teamUsage.title',
         permission: 'monitoring:tokenusage:read',

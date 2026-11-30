@@ -52,7 +52,12 @@ public final class GlobalConfigKeys {
             // 用量仍按各自 dimension 的租户哨兵记账，配置与用量是两个维度
             "quota.scope.users",
             "quota.scope.departments",
-            "quota.scope.tenants"
+            "quota.scope.tenants",
+            // API Key 注册表：全部署唯一的凭证资产，每把 Key 自带 tenantId 归属，
+            // 列表/认证侧按 scope 与 Key.tenantId 过滤（不靠存储行隔离）。
+            // 必须落 __shared__ 单一行——若按租户分行，60s 无上下文刷新只读 default 行，
+            // 会把其它租户 Key 从全局内存缓存剔除（创建后约 60 秒即 401）。
+            "security.api-keys"
     );
 
     /**

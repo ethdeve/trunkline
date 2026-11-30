@@ -155,7 +155,13 @@ public class FixedRoleAccessPolicy {
                 AccessRule.any("/api/privacy/erasure/mine", AccessLevel.SELF),
                 AccessRule.any("/api/privacy/erasure/tenant", AccessLevel.ADMIN),
 
-                // 监控（Token 用量 / 熔断监控 / 限流监控 / 路由监控 / 指标）
+                // 监控（Token 用量 / 熔断监控 / 限流监控 / 阶段 R 总览收紧 / 路由监控 / 指标）
+                // 平台总览头部卡数据源（设计 v2.1）：跨租户全局聚合对租户级 ADMIN 是越权泄漏面，
+                // 收紧为 PLATFORM——由 FixedRoleAuthorizationManager 读 tenantRoles claim 区分
+                // 全局/租户级 ADMIN（无 claim 扁平 ADMIN 放行零回归；API-Key fail-closed）。
+                // 必须登记在下方 /api/token-usage/** 的 OPS 通配之前（首条命中优先）；
+                // 全前端现无该端点消费方（api/tokenUsage.ts 包装无调用者），收紧零回归。
+                AccessRule.get("/api/token-usage/statistics", AccessLevel.PLATFORM),
                 AccessRule.get("/api/token-usage/**", AccessLevel.OPS),
                 AccessRule.get("/api/v1/circuit-breaker-monitor/**", AccessLevel.OPS),
                 AccessRule.write("/api/v1/circuit-breaker-monitor/**", AccessLevel.OPS),

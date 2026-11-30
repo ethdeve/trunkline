@@ -8,25 +8,39 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import echarts, { type EChartsOption, type ECharts } from '@/utils/echarts'
 import { useChartTheme } from '@/composables/useChartTheme'
-import type { TeamUsageVO } from '@/api/billing'
+import type { TokenUsageStatistics } from '@/types/tokenUsage'
 
+/**
+ * 区块 D 用量速览（阶段 R 全局维度，实施方案 v2.0 十二章 R4）：
+ * byDay 趋势折线（近 30 天，双序列调用/Token）+ byModel Top5 条形 + byServiceType 饼图。
+ * byProvider 条形图列 P2 可选（评审 F6 降级），数据字段现成随时补。
+ * 折线日期轴需前端补齐连续日（byDay 只返回有数据的日期，空窗日缺行会断轴）。
+ */
 const props = defineProps<{
-  cur: TeamUsageVO | null
+  cur: TokenUsageStatistics | null
+  trend: TokenUsageStatistics | null
+  /**
+   * 渲染分段（2026-11-30 用户布局调整）：trend=仅趋势折线卡；models=仅模型 Top5+用途分布行；
+   * 缺省=全部渲染（向后兼容）。页面上趋势在排行上方、模型 Top5 段在其下方。
+   */
+  section?: 'trend' | 'models'
 }>()
 
 const router = useRouter()
 const { t } = useI18n()
 const { chartTheme } = useChartTheme()
 
+const lineRef = ref<HTMLElement | null>(null)
 const barRef = ref<HTMLElement | null>(null)
 const pieRef = ref<HTMLElement | null>(null)
+let lineChart: ECharts | null = null
 let barChart: ECharts | null = null
 let pieChart: ECharts | null = null
 
 /** 无用量时不渲染空白轴线/空心环，改显示空态文案（零样本 ≠ 全零分布） */
 const hasUsage = computed<boolean>(() =>
-  (props.cur?.requestCount ?? 0) > 0 ||
-  (props.cur?.byVirtualModel || []).some((r) => (Number(r.totalTokens) || 0) > 0)
+  (props.cur?.totalRequests ?? 0) > 0 ||
+  (props.cur?.byModel || []).some((r) => (Number(r.totalTokens) || 0) > 0)
 )
 
 /** 大数缩写（与 TeamUsageView 的 formatCompact 同口径） */
@@ -46,25 +60,77 @@ const chartSized = (el: HTMLElement, render: () => void, tries = 0): void => {
   if (tries < 5) requestAnimationFrame(() => chartSized(el, render, tries + 1))
 }
 
+/** 近 30 天连续日期键（本地时区），供补齐空窗日 */
+function last30DayKeys(): string[] {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const keys: string[] = []
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000)
+    keys.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)
+  }
+  return keys
+}
+
 function renderCharts() {
   if (!hasUsage.value) return
   const c = chartTheme.value
-  // 横条图：虚拟模型 Top5（按 totalTokens）
+
+  // 折线图：byDay 双序列（调用数左轴 / Token 右轴），空窗日补 0
+  if (lineRef.value) {
+    chartSized(lineRef.value, () => {
+      if (!lineChart) lineChart = echarts.init(lineRef.value!)
+      const dayMap = new Map<string, { req: number; tok: number }>()
+      ;(props.trend?.byDay || []).forEach((r) => {
+        const key = String(r.date || '').slice(0, 10)
+        if (key) dayMap.set(key, { req: Number(r.requestCount) || 0, tok: Number(r.totalTokens) || 0 })
+      })
+      const days = last30DayKeys()
+      const reqSeries = days.map((d) => dayMap.get(d)?.req ?? 0)
+      const tokSeries = days.map((d) => dayMap.get(d)?.tok ?? 0)
+      const option: EChartsOption = {
+        tooltip: { trigger: 'axis' },
+        legend: { bottom: 0, textStyle: { color: c.textColor } },
+        grid: { left: 8, right: 16, top: 16, bottom: 36, containLabel: true },
+        xAxis: { type: 'category', data: days, axisLabel: { color: c.textColor, formatter: (v: string) => v.slice(5) } },
+        yAxis: [
+          { type: 'value', axisLabel: { color: c.textColor, formatter: (v: number) => formatCompact(v) } },
+          { type: 'value', axisLabel: { color: c.textColor, formatter: (v: number) => formatCompact(v) }, splitLine: { show: false } }
+        ],
+        series: [
+          { name: t('overview.usage.callsSeries'), type: 'line', smooth: true, showSymbol: false, data: reqSeries, itemStyle: { color: c.primary } },
+          { name: t('overview.usage.tokensSeries'), type: 'line', smooth: true, showSymbol: false, yAxisIndex: 1, data: tokSeries, itemStyle: { color: c.success } }
+        ]
+      }
+      lineChart!.setOption(option, true)
+    })
+  }
+
+  // 条形图：模型 Top5（按 totalTokens，副标签调用数）
   if (barRef.value) {
     chartSized(barRef.value, () => {
       if (!barChart) barChart = echarts.init(barRef.value!)
-      const rows = (props.cur?.byVirtualModel || [])
+      const rows = (props.cur?.byModel || [])
+        .filter((r) => !!r.modelName)
         .slice()
         .sort((a, b) => (Number(b.totalTokens) || 0) - (Number(a.totalTokens) || 0))
         .slice(0, 5)
         .reverse()
       const option: EChartsOption = {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          formatter: (ps: any) => {
+            const p = Array.isArray(ps) ? ps[0] : ps
+            const row = rows[p.dataIndex]
+            const req = row ? Number(row.requestCount) || 0 : 0
+            return `${p.name}<br/>${t('overview.usage.requestsCount', { n: req })}`
+          }
+        },
         grid: { left: 8, right: 60, top: 8, bottom: 8, containLabel: true },
         xAxis: { type: 'value', axisLabel: { color: c.textColor, formatter: (v: number) => formatCompact(v) } },
         yAxis: {
           type: 'category',
-          data: rows.map((r) => r.label || r.virtualModel),
+          data: rows.map((r) => r.modelName),
           axisLabel: { color: c.textColor }
         },
         series: [{
@@ -82,13 +148,14 @@ function renderCharts() {
       barChart!.setOption(option, true)
     })
   }
-  // 饼图：按用途类型分布（totalTokens）
+
+  // 饼图：按服务类型分布（totalTokens）
   if (pieRef.value) {
     chartSized(pieRef.value, () => {
       if (!pieChart) pieChart = echarts.init(pieRef.value!)
       const rows = (props.cur?.byServiceType || [])
         .filter((r) => (Number(r.totalTokens) || 0) > 0)
-        .map((r) => ({ name: r.label || r.serviceType, value: Number(r.totalTokens) || 0 }))
+        .map((r) => ({ name: r.serviceType, value: Number(r.totalTokens) || 0 }))
       const option: EChartsOption = {
         tooltip: { trigger: 'item' },
         legend: { bottom: 0, textStyle: { color: c.textColor } },
@@ -107,6 +174,7 @@ function renderCharts() {
 }
 
 const onResize = () => {
+  lineChart?.resize()
   barChart?.resize()
   pieChart?.resize()
 }
@@ -116,13 +184,15 @@ onMounted(() => {
   window.addEventListener('resize', onResize)
 })
 
-watch(() => props.cur, renderCharts)
+watch(() => [props.cur, props.trend], renderCharts)
 watch(chartTheme, renderCharts)
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  lineChart?.dispose()
   barChart?.dispose()
   pieChart?.dispose()
+  lineChart = null
   barChart = null
   pieChart = null
 })
@@ -134,25 +204,38 @@ function goTeam() {
 
 <template>
   <div class="usage-charts" @click="goTeam">
-    <el-card class="chart-card" shadow="never">
-      <template #header><span class="chart-title">{{ t('overview.usage.topModels') }}</span></template>
-      <div v-if="hasUsage" ref="barRef" class="chart-box" />
+    <el-card v-if="props.section !== 'models'" class="chart-card chart-card-wide" shadow="never">
+      <template #header><span class="chart-title">{{ t('overview.usage.trend') }}</span></template>
+      <div v-if="hasUsage" ref="lineRef" class="chart-box" />
       <div v-else class="chart-empty">{{ t('overview.usage.noUsage') }}</div>
     </el-card>
-    <el-card class="chart-card" shadow="never">
-      <template #header><span class="chart-title">{{ t('overview.usage.byType') }}</span></template>
-      <div v-if="hasUsage" ref="pieRef" class="chart-box" />
-      <div v-else class="chart-empty">{{ t('overview.usage.noUsage') }}</div>
-    </el-card>
+    <div v-if="props.section !== 'trend'" class="chart-pair">
+      <el-card class="chart-card" shadow="never">
+        <template #header><span class="chart-title">{{ t('overview.usage.topModels') }}</span></template>
+        <div v-if="hasUsage" ref="barRef" class="chart-box" />
+        <div v-else class="chart-empty">{{ t('overview.usage.noUsage') }}</div>
+      </el-card>
+      <el-card class="chart-card" shadow="never">
+        <template #header><span class="chart-title">{{ t('overview.usage.byType') }}</span></template>
+        <div v-if="hasUsage" ref="pieRef" class="chart-box" />
+        <div v-else class="chart-empty">{{ t('overview.usage.noUsage') }}</div>
+      </el-card>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .usage-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.chart-pair {
   display: grid;
   grid-template-columns: 3fr 2fr;
   gap: 16px;
-  cursor: pointer;
 }
 
 .chart-card {
@@ -166,12 +249,13 @@ function goTeam() {
 
 .chart-box {
   width: 100%;
-  height: 260px;
+  height: 240px;
 }
 
 .chart-empty {
   width: 100%;
-  height: 260px;
+  /* 空态压缩高度（2026-11-30 布局降噪）：与排行卡空态视觉对齐，不占大块屏 */
+  height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -180,7 +264,7 @@ function goTeam() {
 }
 
 @media (max-width: 1000px) {
-  .usage-charts {
+  .chart-pair {
     grid-template-columns: 1fr;
   }
 }

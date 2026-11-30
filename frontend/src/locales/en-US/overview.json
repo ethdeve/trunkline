@@ -1,15 +1,16 @@
 {
   "overview": {
     "title": "Platform Overview",
-    "subtitle": "First screen for operators and admins: is the platform healthy, how much is used, what needs attention",
+    "subtitle": "Global first screen for platform admins: is the platform healthy, how much is used across it, what's wrong",
     "head": {
       "calls": "Calls This Month",
       "successRate": "Success Rate",
       "tokens": "Tokens This Month",
       "activeUsers": "Active Members",
+      "tokenMix": "Input {p} · Output {c}",
       "vsPrevMonth": "Last month {n}",
       "noPrev": "Last month —",
-      "noData": "Usage data unavailable"
+      "noData": "Data unavailable"
     },
     "successRateLevel": {
       "good": "Excellent",
@@ -22,7 +23,9 @@
       "providers": "Provider Connections",
       "models": "Models & Instances",
       "circuit": "Model Circuit Breaker",
-      "circuitPlaceholder": "Details in provider console",
+      "circuitOpen": "{n} models suspended",
+      "circuitNone": "No circuit break",
+      "circuitDetail": "Details in status monitoring",
       "exceptions": "Recent Exceptions",
       "ledger": "Quota Ledger",
       "ledgerOn": "Enabled",
@@ -35,43 +38,44 @@
       "inactive": "{n} disabled",
       "instances": "{n} instances",
       "modelsCount": "{n} models",
-      "noExceptions": "No exceptions in last 24h",
       "exceptionsCount": "{n} exceptions in last 24h",
       "lastException": "Latest: {msg}",
-      "detailsUnavailable": "Health status unknown"
+      "detailsUnavailable": "Health status unknown",
+      "exceptionsHint": "Click to view details",
+      "excTime": "Time",
+      "excCode": "Code",
+      "excType": "Type",
+      "excMessage": "Message",
+      "excCount": "Count",
+      "excEmpty": "No exceptions in the last 24h",
+      "excWindow": "24h sliding window: platform-captured server-side exceptions; events age out automatically"
     },
-    "todo": {
-      "title": "Needs Your Attention",
-      "keysExpiring": "{n} keys expiring within 7 days",
-      "keysUnused": "{n} keys never used",
-      "quotaWarn": "{name} quota {pct}% used",
-      "quotaOk": "Quota alerts: no keys near limit",
-      "ledgerOff": "Quota ledger disabled",
-      "noLimit": "No monthly limit set",
-      "failed": "{n} failed calls this month",
-      "deptGap": "{n} members have usage but no department",
-      "allClear": "All clear"
+    "check": {
+      "title": "Platform Health Check",
+      "providerIssue": "{n} providers unreachable → check provider console",
+      "healthDown": "Gateway health component down → see status monitoring",
+      "circuitOpen": "{n} models suspended after repeated errors → recover in status monitoring",
+      "exceptionSpike": "Exception spike: {n} events in last 24h (previous 24h: {prev}) → investigate in observability",
+      "globalFailed": "{n} failed calls in last 24h → see failed calls in observability",
+      "allClear": "All systems normal"
     },
     "usage": {
-      "topModels": "Top 5 Virtual Models",
+      "trend": "Usage Trend (Last 30 Days)",
+      "callsSeries": "Calls",
+      "tokensSeries": "Tokens",
+      "topModels": "Top 5 Models",
       "byType": "By Service Type",
-      "noUsage": "No usage data this month"
+      "requestsCount": "{n} requests",
+      "noUsage": "No usage data"
     },
-    "tech": {
-      "title": "Technical Metrics (usually skip)",
-      "jvm": "JVM Memory",
-      "http": "HTTP Requests",
-      "authFail": "Auth Failures",
-      "audit": "Audit Events",
-      "unavailable": "Technical metrics unavailable",
-      "heap": "Heap {used} / {max} MB"
-    },
-    "action": {
-      "viewUsage": "View team usage",
-      "debug": "Investigate",
-      "fixPrice": "Set price",
-      "viewProviders": "View provider console",
-      "viewLedger": "Configure quotas"
+    "rank": {
+      "users": "Top 5 Users by Usage (this month, platform-wide)",
+      "depts": "Usage by Department (grouped by key holder's department)",
+      "tenants": "Top 5 Tenants by Usage (by key's owning tenant, with cost)",
+      "callsN": "{n} calls",
+      "usersN": "{n} members",
+      "deptUnassigned": "Unassigned",
+      "empty": "No usage data this month"
     }
   }
 }

@@ -20,13 +20,22 @@ import org.junit.jupiter.api.Test;
 class GlobalConfigKeysTest {
 
     @Test
-    @DisplayName("console.* 扩展配置 → 全局共享")
+    @DisplayName("Key 审批单 → 全局共享（审批是平台方动作）")
     void consoleKeysAreGlobal() {
         assertTrue(GlobalConfigKeys.isGlobal("console.prompt-templates"));
         assertTrue(GlobalConfigKeys.isGlobal("console.api-key-requests"));
         assertTrue(GlobalConfigKeys.isGlobal("console.group-role-mappings"));
         assertTrue(GlobalConfigKeys.isGlobal("console.dept-registry"));
         assertTrue(GlobalConfigKeys.isGlobal("console.adapter-lifecycle"));
+    }
+
+    @Test
+    @DisplayName("API Key 注册表 → 全局共享（密钥本身带 tenantId 归属，存储行不能按租户切分）")
+    void apiKeyRegistryIsGlobal() {
+        // 回归：security.api-keys 若按租户分行，60s 无上下文刷新只读 default 行，
+        // 会把其它租户的密钥从全局内存缓存剔除（创建后约 60 秒即 401）。
+        assertTrue(GlobalConfigKeys.isGlobal("security.api-keys"),
+                "密钥注册表必须落 __shared__ 单一行；归属由 ApiKey.tenantId 承载，列表侧按 scope 过滤");
     }
 
     @Test

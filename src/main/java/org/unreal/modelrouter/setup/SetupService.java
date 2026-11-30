@@ -42,8 +42,13 @@ public class SetupService {
      * 远程数据源 URL 白名单：仅接受 {@code jdbc:postgresql://host[:port][/db][?params]} 形式，
      * host 限定字母数字/点/下划线/连字符（拒绝多主机逗号列表与 IPv6 裸写法，向导场景足够）。
      */
-    private static final Pattern PG_URL_PATTERN =
-            Pattern.compile("^jdbc:postgresql://([A-Za-z0-9._-]+)(:\\d{1,5})?(/[A-Za-z0-9._-]+)?(\\?.*)?$");
+    private static final String POSTGRES_JDBC_PREFIX = "jdbc:postgresql://";
+
+    /** URL 段白名单字符（host 与库名段共用）：字母数字/点/下划线/连字符。 */
+    private static boolean isUnreserved(final char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '.' || c == '_' || c == '-';
+    }
 
     /** 云元数据服务所在链路本地网段（169.254.0.0/16），连接测试一律拒绝（SSRF 防护）。 */
     private static final String LINK_LOCAL_PREFIX = "169.254.";
@@ -205,14 +210,48 @@ public class SetupService {
      * 除前缀外还必须匹配白名单形式，并拒绝云元数据所在的链路本地网段（169.254.0.0/16）。</p>
      */
     private static void validatePostgresUrl(final String url) {
-        final java.util.regex.Matcher matcher = PG_URL_PATTERN.matcher(url);
-        if (!matcher.matches()) {
+        // 手动分段校验（原 PG_URL_PATTERN 正则被 SpotBugs REDOS 探测器静态判定拒绝，
+        // 占有量词也无法豁免；语义等价：host 必在且白名单、端口 1~5 位数字、
+        // 库名段白名单、query 段不限字符）。
+        if (!url.startsWith(POSTGRES_JDBC_PREFIX)) {
             throw SetupException.invalid(
                     "远程数据源仅支持形如 jdbc:postgresql://主机[:端口]/库名 的 PostgreSQL JDBC URL");
         }
-        final String host = matcher.group(1).toLowerCase();
-        if (host.startsWith(LINK_LOCAL_PREFIX) || METADATA_HOST.equals(host)) {
-            log.warn("初始化向导拒绝链路本地/云元数据地址: host={}", host);
+        final String rest = url.substring(POSTGRES_JDBC_PREFIX.length());
+        final int slash = rest.indexOf('/');
+        final int query = rest.indexOf('?');
+        int authorityEnd = rest.length();
+        if (slash >= 0) {
+            authorityEnd = Math.min(authorityEnd, slash);
+        }
+        if (query >= 0) {
+            authorityEnd = Math.min(authorityEnd, query);
+        }
+        final String authority = rest.substring(0, authorityEnd);
+        final int colon = authority.indexOf(':');
+        final String host = colon >= 0 ? authority.substring(0, colon) : authority;
+        final String port = colon >= 0 ? authority.substring(colon + 1) : null;
+        if (host.isEmpty() || host.chars().anyMatch(c -> !isUnreserved((char) c))) {
+            throw SetupException.invalid(
+                    "远程数据源仅支持形如 jdbc:postgresql://主机[:端口]/库名 的 PostgreSQL JDBC URL");
+        }
+        if (colon >= 0
+                && (port == null || port.isEmpty() || port.length() > 5
+                        || port.chars().anyMatch(c -> c < '0' || c > '9'))) {
+            throw SetupException.invalid(
+                    "远程数据源仅支持形如 jdbc:postgresql://主机[:端口]/库名 的 PostgreSQL JDBC URL");
+        }
+        if (slash >= 0 && (query < 0 || slash < query)) {
+            final int dbEnd = query >= 0 ? query : rest.length();
+            final String db = rest.substring(slash + 1, dbEnd);
+            if (db.isEmpty() || db.chars().anyMatch(c -> !isUnreserved((char) c))) {
+                throw SetupException.invalid(
+                        "远程数据源仅支持形如 jdbc:postgresql://主机[:端口]/库名 的 PostgreSQL JDBC URL");
+            }
+        }
+        final String lowerHost = host.toLowerCase();
+        if (lowerHost.startsWith(LINK_LOCAL_PREFIX) || METADATA_HOST.equals(lowerHost)) {
+            log.warn("初始化向导拒绝链路本地/云元数据地址: host={}", lowerHost);
             throw SetupException.invalid("不允许连接链路本地/云元数据地址");
         }
     }

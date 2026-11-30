@@ -269,6 +269,45 @@ class FixedRoleAuthorizationManagerTest {
     }
 
     @Nested
+    @DisplayName("PLATFORM 级：平台总览数据源 statistics（阶段 R 收紧）")
+    class PlatformLevelStatistics {
+
+        private static final String STATISTICS = "/api/token-usage/statistics";
+
+        @Test
+        @DisplayName("旧格式 ADMIN（无 tenantRoles claim）→ 放行（社区版零回归）")
+        void legacyAdminGranted() {
+            assertTrue(decide(jwtWithScope(List.of("ADMIN"), null), "GET", STATISTICS).isGranted());
+        }
+
+        @Test
+        @DisplayName("全局绑定 {t:*,r:ADMIN} → 放行")
+        void globalAdminGranted() {
+            assertTrue(decide(jwtWithScope(List.of("ADMIN"),
+                    List.of(binding("*", "ADMIN"))), "GET", STATISTICS).isGranted());
+        }
+
+        @Test
+        @DisplayName("租户级 {t:t1,r:ADMIN} → 403（核心收紧点：跨租户聚合是泄漏面）")
+        void tenantAdminDenied() {
+            assertFalse(decide(jwtWithScope(
+                    List.of("ADMIN"), List.of(binding("t1", "ADMIN"))), "GET", STATISTICS).isGranted(),
+                    "租户管理员不得读跨租户统计");
+        }
+
+        @Test
+        @DisplayName("OPERATOR / USER / API-Key → 拒绝（fail-closed）")
+        void opsAndApiKeyDenied() {
+            assertFalse(decide(jwt("OPERATOR"), "GET", STATISTICS).isGranted());
+            assertFalse(decide(jwt("USER"), "GET", STATISTICS).isGranted());
+            final ApiKeyAuthentication apiKey =
+                    new ApiKeyAuthentication("key-1", "sk-key-1", List.of("chat"));
+            apiKey.setAuthenticated(true);
+            assertFalse(decide(apiKey, "GET", STATISTICS).isGranted());
+        }
+    }
+
+    @Nested
     @DisplayName("AUDIT 级：企业跨租户只读汇总，仅 ADMIN + AUDITOR")
     class AuditLevel {
 

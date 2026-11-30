@@ -217,6 +217,33 @@ class GlobalConfigVisibilityIntegrationTest {
     }
 
     @Test
+    @DisplayName("API Key 注册表落哨兵租户：prePersist 强制 __shared__，杜绝租户分行导致的缓存剔除")
+    void apiKeyRegistryWriteGoesToSharedTenant() {
+        // 回归 #租户密钥60秒失效：
+        // security.api-keys 若判为隔离键，prePersist 会把 tenant-a 建的 Key 注册表落 tenant-a 行；
+        // 而 60s 刷新线程无租户上下文只读 default 行，租户 Key 被从全局缓存剔除（401）。
+        // 注册表是平台级凭证资产（ApiKey 自带 tenantId 归属、列表侧按 scope 过滤），必须全局单行。
+        useMultiTenantContext("tenant-a");
+        final ConfigEntity entity = row("security.api-keys", "tenant-a");
+        entity.prePersist();
+        assertEquals(SHARED, entity.getTenantId(),
+                "密钥注册表必须落 __shared__ 单一行；归属在 ApiKey.tenantId 上，不靠存储行隔离");
+    }
+
+    @Test
+    @DisplayName("API Key 注册表跨租户可见：default 上下文能读到任意租户写入的密钥")
+    void apiKeyRegistryVisibleFromDefaultContext() {
+        configRepository.save(row("security.api-keys", SHARED));
+        entityManager.flush();
+        entityManager.clear();
+
+        // 模拟 60s 定时刷新：无租户上下文（default），可见集 = [default, __shared__]
+        enterTenant("default");
+        assertNotNull(configRepository.findByConfigKeyAndVersion("security.api-keys", 0).orElse(null),
+                "刷新线程必须能读到 __shared__ 行，否则跨副本/跨租户的密钥会被剔除");
+    }
+
+    @Test
     @DisplayName("判定名单自检：console.* 判全局，pool/rule 判隔离")
     void keyClassificationMatchesDesign() {
         assertEquals(true, GlobalConfigKeys.isGlobal("console.prompt-templates"));

@@ -5,16 +5,21 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { TodoItem } from '../composables/useOverviewTodo'
+import type { HealthCheckItem } from '../composables/usePlatformHealthCheck'
 
+/**
+ * 区块 C 平台体检（阶段 R 重做）：只列「现在不对劲的事」，每条 = 异常描述 + 跳哪处理。
+ * 2026-11-30 布局降噪（用户反馈「与状态条重复」）：全绿时收起为一行窄条——
+ * 体检的价值在出事时（聚合清单 + 跳转），没事时不占一整块屏。
+ */
 defineProps<{
-  todos: TodoItem[]
+  checks: HealthCheckItem[]
 }>()
 
 const router = useRouter()
 const { t } = useI18n()
 
-const iconFor: Record<TodoItem['severity'], string> = {
+const iconFor: Record<HealthCheckItem['severity'], string> = {
   danger: 'CircleCheckFilled',
   warning: 'WarningFilled',
   info: 'InfoFilled'
@@ -26,13 +31,22 @@ function go(to: string) {
 </script>
 
 <template>
-  <el-card class="todo-panel" shadow="never">
+  <!-- 全绿：一行窄条，不展开卡片 -->
+  <div v-if="!checks.length" class="todo-slim" @click="go('/settings/monitoring')">
+    <span class="clear-dot" />
+    <span class="slim-title">{{ t('overview.check.title') }}</span>
+    <span class="slim-sep">·</span>
+    <span class="slim-text">{{ t('overview.check.allClear') }}</span>
+  </div>
+
+  <!-- 有异常：完整清单卡 -->
+  <el-card v-else class="todo-panel" shadow="never">
     <template #header>
-      <span class="todo-title">{{ t('overview.todo.title') }}</span>
+      <span class="todo-title">{{ t('overview.check.title') }}</span>
     </template>
-    <ul v-if="todos.length" class="todo-list">
+    <ul class="todo-list">
       <li
-        v-for="item in todos"
+        v-for="item in checks"
         :key="item.key"
         class="todo-row"
         :class="`sev-${item.severity}`"
@@ -43,18 +57,47 @@ function go(to: string) {
         <el-icon class="todo-arrow"><ArrowRight /></el-icon>
       </li>
     </ul>
-    <div v-else class="todo-empty">{{ t('overview.todo.allClear') }}</div>
   </el-card>
 </template>
 
 <style scoped>
 .todo-panel {
-  min-height: 180px;
+  min-height: 120px;
 }
 
 .todo-title {
   font-weight: 600;
   color: var(--ja-text-primary);
+}
+
+/* 全绿窄条：贴在状态条下方，一行高度 */
+.todo-slim {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--ja-border-light);
+  border-radius: var(--ja-radius-sm, 6px);
+  background: var(--ja-bg-primary, #fff);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.todo-slim:hover {
+  background: var(--ja-primary-light-9);
+}
+
+.slim-title {
+  font-weight: 600;
+  color: var(--ja-text-primary);
+}
+
+.slim-sep {
+  color: var(--ja-text-secondary);
+}
+
+.slim-text {
+  color: var(--ja-success);
 }
 
 .todo-list {
@@ -110,9 +153,11 @@ function go(to: string) {
   color: var(--ja-info, var(--ja-text-secondary));
 }
 
-.todo-empty {
-  color: var(--ja-text-secondary);
-  padding: 24px 8px;
-  text-align: center;
+.clear-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ja-success);
+  display: inline-block;
 }
 </style>

@@ -3,11 +3,12 @@
     "groups": {
       "my": "My Workspace",
       "team": "Team",
-      "system": "System"
+      "system": "System",
+      "platform": "Platform"
     },
     "platformOverview": {
       "title": "Platform Overview",
-      "subtitle": "First screen for operators and admins: is the platform healthy, how much is used, what needs attention"
+      "subtitle": "Global first screen for platform admins: platform health, cross-tenant usage, anomalies"
     },
     "myQuota": {
       "title": "My Quota",

@@ -6,11 +6,20 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { TeamUsageVO } from '@/api/billing'
+import type { TokenUsageStatistics } from '@/types/tokenUsage'
 
+/**
+ * 区块 A 头部四卡（阶段 R 全局口径）。
+ *
+ * 口径（实施方案 v2.0 十一章，勿凭空改）：
+ * - 数据源 statistics 为跨租户全局聚合；successRate 后端已乘 100（0~100），阈值直接用
+ *   99/95/90——与旧 billing D1 的 0~1 口径不同，禁止再 ×100。
+ * - 活跃成员 = byUser 过滤空 userId 后的长度（UserStats 列表派生，非现成字段）。
+ * - 零样本（totalRequests<=0）≠ 全失败：成功率不判级显示「—」（沿用真机实测订正 9.3#1）。
+ */
 const props = defineProps<{
-  cur: TeamUsageVO | null
-  prev: TeamUsageVO | null
+  cur: TokenUsageStatistics | null
+  prev: TokenUsageStatistics | null
 }>()
 
 const router = useRouter()
@@ -24,10 +33,14 @@ function formatCompact(value?: number): string {
   return n.toLocaleString('zh-CN')
 }
 
-/** 环比：(cur - prev) / prev。上月无数据（空壳 VO requestCount=0 或 null）→ null 显示「上月 —」。 */
+/** 活跃成员：byUser 过滤空 userId 后计数（匿名/系统调用无用户上下文不占席位） */
+function activeUserCount(s: TokenUsageStatistics | null): number {
+  return (s?.byUser ?? []).filter((u) => !!u.userId && String(u.userId).trim().length > 0).length
+}
+
+/** 环比：(cur - prev) / prev。上月无数据（null 或零值）→ null 显示「上月 —」。禁止 || 0 兜底后除法。 */
 function delta(curVal: number | undefined, prevVal: number | undefined): number | null {
   const prevN = Number(prevVal) || 0
-  // 关键：禁止 || 0 兜底后除法；prev<=0 一律视为「上月无数据」
   if (prevN <= 0) return null
   const curN = Number(curVal) || 0
   return ((curN - prevN) / prevN) * 100
@@ -46,31 +59,42 @@ function deltaClass(d: number | null): string {
   return 'delta-muted'
 }
 
-/** 成功率后端 0~1，阈值直接用；数据缺失（cur=null）不显示色 */
+/** 成功率后端 0~100（TokenUsageService:376 已乘），阈值 99/95/90 直用；零样本不判级 */
 const rate = computed<number | null>(() => {
   if (!props.cur || props.cur.successRate == null) return null
   return Number(props.cur.successRate)
 })
 
 const ratePct = computed<string>(() => {
-  if (rate.value === null || !props.cur || (props.cur.requestCount ?? 0) <= 0) return '—'
-  return `${(rate.value * 100).toFixed(1)}%`
+  if (rate.value === null || !props.cur || (props.cur.totalRequests ?? 0) <= 0) return '—'
+  return `${rate.value.toFixed(1)}%`
 })
 
 const rateLevel = computed<string>(() => {
   const r = rate.value
   if (r === null) return ''
   // 本月零调用时 successRate=0 是「无样本」而非「全失败」，不判红显示异常
-  if (!props.cur || (props.cur.requestCount ?? 0) <= 0) return ''
-  if (r >= 0.99) return 'good'
-  if (r >= 0.95) return 'fair'
-  if (r >= 0.9) return 'warn'
+  if (!props.cur || (props.cur.totalRequests ?? 0) <= 0) return ''
+  if (r >= 99) return 'good'
+  if (r >= 95) return 'fair'
+  if (r >= 90) return 'warn'
   return 'bad'
 })
 
 const rateLabel = computed<string>(() => {
   const lv = rateLevel.value
   return lv ? t(`overview.successRateLevel.${lv}`) : ''
+})
+
+const curUsers = computed<number>(() => activeUserCount(props.cur))
+const prevUsers = computed<number>(() => activeUserCount(props.prev))
+
+const tokenMix = computed<string>(() => {
+  if (!props.cur) return ''
+  return t('overview.head.tokenMix', {
+    p: formatCompact(props.cur.totalPromptTokens),
+    c: formatCompact(props.cur.totalCompletionTokens)
+  })
 })
 
 function goUsage() {
@@ -85,9 +109,9 @@ function goObservability() {
   <div class="head-cards">
     <el-card class="head-card" shadow="never" @click="goUsage">
       <div class="hc-label">{{ t('overview.head.calls') }}</div>
-      <div class="hc-value">{{ props.cur ? (props.cur.requestCount ?? 0).toLocaleString('zh-CN') : '—' }}</div>
-      <div class="hc-delta" :class="deltaClass(delta(props.cur?.requestCount, props.prev?.requestCount))">
-        {{ fmtDelta(delta(props.cur?.requestCount, props.prev?.requestCount)) }}
+      <div class="hc-value">{{ props.cur ? (props.cur.totalRequests ?? 0).toLocaleString('zh-CN') : '—' }}</div>
+      <div class="hc-delta" :class="deltaClass(delta(props.cur?.totalRequests, props.prev?.totalRequests))">
+        {{ fmtDelta(delta(props.cur?.totalRequests, props.prev?.totalRequests)) }}
       </div>
     </el-card>
 
@@ -105,14 +129,15 @@ function goObservability() {
       <div class="hc-value">{{ props.cur ? formatCompact(props.cur.totalTokens) : '—' }}</div>
       <div class="hc-delta" :class="deltaClass(delta(props.cur?.totalTokens, props.prev?.totalTokens))">
         {{ fmtDelta(delta(props.cur?.totalTokens, props.prev?.totalTokens)) }}
+        <span v-if="tokenMix" class="hc-mix">{{ tokenMix }}</span>
       </div>
     </el-card>
 
     <el-card class="head-card" shadow="never" @click="goUsage">
       <div class="hc-label">{{ t('overview.head.activeUsers') }}</div>
-      <div class="hc-value">{{ props.cur ? (props.cur.userCount ?? 0).toLocaleString('zh-CN') : '—' }}</div>
-      <div class="hc-delta" :class="deltaClass(delta(props.cur?.userCount, props.prev?.userCount))">
-        {{ fmtDelta(delta(props.cur?.userCount, props.prev?.userCount)) }}
+      <div class="hc-value">{{ props.cur ? curUsers.toLocaleString('zh-CN') : '—' }}</div>
+      <div class="hc-delta" :class="deltaClass(delta(curUsers, prevUsers))">
+        {{ fmtDelta(delta(curUsers, prevUsers)) }}
       </div>
     </el-card>
   </div>
@@ -148,6 +173,15 @@ function goObservability() {
 
 .hc-delta {
   font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hc-mix {
+  color: var(--ja-text-secondary);
+  font-weight: 400;
 }
 
 .delta-up {

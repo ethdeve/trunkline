@@ -215,6 +215,33 @@ class FixedRoleAccessPolicyTest {
     }
 
     @Nested
+    @DisplayName("阶段 R：平台总览数据源收紧（statistics → PLATFORM）")
+    class OverviewStatisticsEndpoints {
+
+        @Test
+        @DisplayName("GET /api/token-usage/statistics 收紧为 PLATFORM——跨租户聚合对租户级 ADMIN 是泄漏面")
+        void statisticsIsPlatformLevel() {
+            assertEquals(AccessLevel.PLATFORM,
+                    levelOf(HttpMethod.GET, "/api/token-usage/statistics"));
+        }
+
+        @Test
+        @DisplayName("同控制器其余端点仍是 OPS——PLATFORM 精确规则不能吞掉 token-usage 通配")
+        void otherTokenUsageEndpointsStayOps() {
+            assertEquals(AccessLevel.OPS, levelOf(HttpMethod.GET, "/api/token-usage/list"));
+            assertEquals(AccessLevel.OPS, levelOf(HttpMethod.GET, "/api/token-usage/recent"));
+        }
+
+        @Test
+        @DisplayName("PLATFORM 级别高于 OPS 语义：OPS 不满足 PLATFORM（矩阵契约，主体分流归授权管理器）")
+        void platformIsAboveOps() {
+            // OPS 角色授权不满足 PLATFORM 要求（isSatisfiedBy 只按扁平角色判定），
+            // 真正的全局/租户级分流由 FixedRoleAuthorizationManagerTest 钉死
+            assertTrue(!AccessLevel.PLATFORM.isSatisfiedBy(java.util.List.of("ROLE_OPERATOR")));
+        }
+    }
+
+    @Nested
     @DisplayName("未登记端点（fail-closed 兜底语义由授权管理器执行）")
     class UnmatchedEndpoints {
 

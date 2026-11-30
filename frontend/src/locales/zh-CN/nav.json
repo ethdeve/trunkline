@@ -3,11 +3,12 @@
     "groups": {
       "my": "我的",
       "team": "团队",
-      "system": "系统"
+      "system": "系统",
+      "platform": "平台"
     },
     "platformOverview": {
       "title": "平台总览",
-      "subtitle": "运维和管理员的第一屏：平台正常吗、用了多少、有什么要处理"
+      "subtitle": "平台超管的全局第一屏：平台正常吗、全平台用了多少、有什么不对劲"
     },
     "myQuota": {
       "title": "我的额度",

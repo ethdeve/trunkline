@@ -3,11 +3,12 @@
   @author Trunkline Team
 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { ServiceStatusData, MonitoringHealth } from '@/api/overview'
 import type { ProviderCatalogItem } from '@/api/provider'
+import type { ExceptionEvent } from '@/types/exception'
 
 const props = defineProps<{
   data: ServiceStatusData
@@ -67,16 +68,47 @@ const modelStats = computed(() => {
   }
 })
 
-/** 近期异常：计数用 statistics.totalEvents（不是 recentEvents.length），最新一条取 sanitizedMessage */
+/** 近期异常：计数用 statistics.totalEvents（不是 recentEvents.length）；原文不直出 UI */
 const exceptionStats = computed(() => {
   const e = props.data.exceptions
   if (!e) return null
-  const total = Number(e.statistics?.totalEvents) || 0
-  const latest = e.recentEvents?.[0]?.sanitizedMessage || ''
-  return { total, latest: latest.length > 60 ? `${latest.slice(0, 60)}…` : latest }
+  return { total: Number(e.statistics?.totalEvents) || 0 }
 })
 
+/**
+ * 异常明细弹窗（2026-11-30 用户反馈：点「查看异常明细」跳调用观测-只看失败恒 0 条——
+ * 异常事件 ≠ 调用失败记录，两个数据源口径不同）。数据源就用 dashboard 响应自带的
+ * recentEvents（fail-soft 聚合已含），不再二次请求；明细就地弹窗展示。
+ */
+const showExceptionDialog = ref(false)
+const exceptionEvents = computed<ExceptionEvent[]>(() => props.data.exceptions?.recentEvents ?? [])
+
+function openExceptions() {
+  showExceptionDialog.value = true
+}
+
+/** 后端 ISO 时间转本地展示；解析失败原样返回 */
+function fmtEventTime(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+}
+
 const ledgerEnabled = computed<boolean | null>(() => props.data.quotaStatus?.enabled ?? null)
+
+/**
+ * 模型熔断：states 键=instanceId，值 OPEN/HALF_OPEN/CLOSED。
+ * 惰性创建语义——熔断器仅在实例被调用过才存在，从未调用的实例不在 Map 里
+ * （不是「未熔断的实例都在」），所以文案写「N 个模型被暂停」，禁写「N/M」。
+ */
+const circuitStats = computed(() => {
+  const m = props.data.circuitStates
+  if (!m) return null
+  const open = Object.entries(m)
+    .filter(([, v]) => v === 'OPEN' || v === 'HALF_OPEN')
+    .map(([k]) => k)
+  const names = open.slice(0, 3).join('、') + (open.length > 3 ? '…' : '')
+  return { count: open.length, names }
+})
 
 function goProviders() {
   router.push('/providers')
@@ -84,8 +116,8 @@ function goProviders() {
 function goModels() {
   router.push('/providers?tab=models')
 }
-function goExceptions() {
-  router.push('/observability?view=failed')
+function goMonitoring() {
+  router.push('/settings/monitoring')
 }
 function goLedger() {
   router.push('/settings/global?tab=quota')
@@ -133,21 +165,27 @@ function goLedger() {
       </div>
     </el-card>
 
-    <!-- 4. 模型熔断（阶段 3 端点就绪后接真数据） -->
-    <el-card class="st-card" shadow="never" @click="goProviders">
+    <!-- 4. 模型熔断（阶段 R 接真数据：circuit-breaker/states，跳状态监控） -->
+    <el-card class="st-card" shadow="never" @click="goMonitoring">
       <div class="st-title">{{ t('overview.status.circuit') }}</div>
-      <div class="st-main st-muted">—</div>
-      <div class="st-sub">{{ t('overview.status.circuitPlaceholder') }}</div>
+      <div v-if="circuitStats === null" class="st-main st-muted">—</div>
+      <div v-else-if="circuitStats.count > 0" class="st-main st-bad">
+        {{ t('overview.status.circuitOpen', { n: circuitStats.count }) }}
+      </div>
+      <div v-else class="st-main st-ok">
+        <span class="st-dot st-ok" />{{ t('overview.status.circuitNone') }}
+      </div>
+      <div class="st-sub st-clip">{{ circuitStats?.names || t('overview.status.circuitDetail') }}</div>
     </el-card>
 
-    <!-- 5. 近期异常 -->
-    <el-card class="st-card" shadow="never" @click="goExceptions">
+    <!-- 5. 近期异常（点击就地弹窗展示异常事件明细，数据源=异常事件库 recentEvents） -->
+    <el-card class="st-card" shadow="never" @click="openExceptions">
       <div class="st-title">{{ t('overview.status.exceptions') }}</div>
       <div class="st-main" :class="exceptionStats?.total ? 'st-warn' : 'st-ok'">
         {{ exceptionStats ? t('overview.status.exceptionsCount', { n: exceptionStats.total }) : '—' }}
       </div>
       <div class="st-sub st-clip">
-        {{ exceptionStats?.latest || (exceptionStats ? t('overview.status.noExceptions') : '') }}
+        {{ exceptionStats ? t('overview.status.exceptionsHint') : '' }}
       </div>
     </el-card>
 
@@ -160,6 +198,42 @@ function goLedger() {
       </div>
     </el-card>
   </div>
+
+  <!-- 异常事件明细弹窗 -->
+  <el-dialog
+    v-model="showExceptionDialog"
+    :title="t('overview.status.exceptions')"
+    width="760px"
+    append-to-body
+  >
+    <el-table
+      v-if="exceptionEvents.length"
+      :data="exceptionEvents"
+      size="small"
+      max-height="420"
+    >
+      <el-table-column :label="t('overview.status.excTime')" width="150">
+        <template #default="{ row }">{{ fmtEventTime(row.occurredAt) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('overview.status.excCode')" width="150">
+        <template #default="{ row }">
+          <span>{{ row.errorCode }}</span>
+          <span v-if="row.httpStatus" class="exc-http">HTTP {{ row.httpStatus }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('overview.status.excType')" width="200" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.exceptionType }}</template>
+      </el-table-column>
+      <el-table-column :label="t('overview.status.excMessage')" min-width="240" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.sanitizedMessage || row.exceptionMessage }}</template>
+      </el-table-column>
+      <el-table-column :label="t('overview.status.excCount')" width="70" align="right">
+        <template #default="{ row }">×{{ row.occurrenceCount }}</template>
+      </el-table-column>
+    </el-table>
+    <div v-else class="exc-empty">{{ t('overview.status.excEmpty') }}</div>
+    <div class="exc-window">{{ t('overview.status.excWindow') }}</div>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -251,6 +325,24 @@ function goLedger() {
 }
 
 .st-muted {
+  color: var(--ja-text-secondary);
+}
+
+.exc-http {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--ja-text-secondary);
+}
+
+.exc-empty {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--ja-text-secondary);
+}
+
+.exc-window {
+  margin-top: 10px;
+  font-size: 11px;
   color: var(--ja-text-secondary);
 }
 
