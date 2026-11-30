@@ -83,6 +83,13 @@ const exceptionStats = computed(() => {
 const showExceptionDialog = ref(false)
 const exceptionEvents = computed<ExceptionEvent[]>(() => props.data.exceptions?.recentEvents ?? [])
 
+/**
+ * 后端 ExceptionManagementController#getRecentExceptionEvents(5) 的上限：
+ * 弹窗只拿得到最近 5 条，总数请读卡片（statistics.totalEvents）。
+ * 改这个常量时必须同步改后端取数上限，否则说明与实际行为不符。
+ */
+const RECENT_EVENT_LIMIT = 5
+
 function openExceptions() {
   showExceptionDialog.value = true
 }
@@ -233,6 +240,7 @@ function goLedger() {
     </el-table>
     <div v-else class="exc-empty">{{ t('overview.status.excEmpty') }}</div>
     <div class="exc-window">{{ t('overview.status.excWindow') }}</div>
+    <div class="exc-window">{{ t('overview.status.excLimit', { n: RECENT_EVENT_LIMIT }) }}</div>
   </el-dialog>
 </template>
 

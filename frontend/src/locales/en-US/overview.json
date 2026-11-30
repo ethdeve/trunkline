@@ -48,7 +48,8 @@
       "excMessage": "Message",
       "excCount": "Count",
       "excEmpty": "No exceptions in the last 24h",
-      "excWindow": "24h sliding window: platform-captured server-side exceptions; events age out automatically"
+      "excWindow": "24h sliding window: platform-captured server-side exceptions; events age out automatically",
+      "excLimit": "Showing only the latest {n} events (newest first); see the status card for the total count"
     },
     "check": {
       "title": "Platform Health Check",
