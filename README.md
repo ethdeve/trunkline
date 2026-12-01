@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <strong>Simple, easy-to-use, secure, and trustworthy intelligent routing model gateway - Enterprise-grade intelligent routing model gateway｜Unified management of on-premise and cloud large models, OpenAI-compatible protocol, zero-code business switching for models</strong>
+  <strong>Simple, easy-to-use, secure, and trustworthy intelligent routing model gateway｜Unified management of on-premise and cloud large models, OpenAI-compatible protocol, zero-code business switching for models</strong>
 </p>
 
 <p align="center">
-    *Keywords: Model Gateway, AI Gateway, LLM Gateway, Large Model Routing, OpenAI Compatible, Fault Degradation, Load Distribution, Desensitization Audit, Enterprise AI Governance, Multi-Model Aggregation, Large Model Proxy, AI Traffic Governance*
+    *Keywords: Model Gateway, AI Gateway, LLM Gateway, Large Model Routing, OpenAI Compatible, Fault Degradation, Load Distribution, Desensitization Audit, AI Governance, Multi-Model Aggregation, Large Model Proxy, AI Traffic Governance*
 </p>
 
 <p align="center">
@@ -172,12 +172,12 @@ Windows, macOS and Linux all have ready-to-run packages. **The runtime is bundle
 
 | Your computer | Download this file | How to open it |
 |---------------|--------------------|----------------|
-| Windows (most desktops / laptops, x64) | `Trunkline-0.1.0-win-x64-portable.zip` | Unzip, double-click `Trunkline.exe` |
-| Windows (Snapdragon Copilot+ PCs, Surface ARM models) | `Trunkline-0.1.0-win-arm64-portable.zip` | Unzip, double-click `启动.bat` |
-| Mac (Apple silicon M1/M2/M3/M4) | `Trunkline-0.1.0-macos-arm64.tar.gz` | Unzip, double-click `start.command` |
-| Mac (Intel) | `Trunkline-0.1.0-macos-x64.tar.gz` | Unzip, double-click `start.command` |
-| Linux (x64) | `Trunkline-0.1.0-linux-x64.tar.gz` | Unzip, run `./start.sh` |
-| Linux (ARM / aarch64) | `Trunkline-0.1.0-linux-aarch64.tar.gz` | Unzip, run `./start.sh` |
+| Windows (most desktops / laptops, x64) | `Trunkline-0.2.0-win-x64-portable.zip` | Unzip, double-click `Trunkline.exe` |
+| Windows (Snapdragon Copilot+ PCs, Surface ARM models) | `Trunkline-0.2.0-win-arm64-portable.zip` | Unzip, double-click `启动.bat` |
+| Mac (Apple silicon M1/M2/M3/M4) | `Trunkline-0.2.0-macos-arm64.tar.gz` | Unzip, double-click `start.command` |
+| Mac (Intel) | `Trunkline-0.2.0-macos-x64.tar.gz` | Unzip, double-click `start.command` |
+| Linux (x64) | `Trunkline-0.2.0-linux-x64.tar.gz` | Unzip, run `./start.sh` |
+| Linux (ARM / aarch64) | `Trunkline-0.2.0-linux-aarch64.tar.gz` | Unzip, run `./start.sh` |
 
 > **Not sure which one you have?** On Windows, open Settings → System → About and check "System type"; on a Mac, click the Apple icon → About This Mac — Apple silicon models list an M-series chip.
 
@@ -203,15 +203,15 @@ This section is for operators and developers who want to run Trunkline on a serv
 docker run -d --name trunkline -p 8080:8080 \
   -v trunkline-data:/app/data \
   -e JWT_SECRET="replace-with-your-own-32-char-secret" \
-  ghcr.io/wjy2027/trunkline:0.1.0
+  ghcr.io/wjy2027/trunkline:0.2.0
 ```
 
-> The official image `ghcr.io/wjy2027/trunkline` ships with v0.1.0. Before it is published, use the jar option or build it yourself: `docker build --build-arg VERSION=0.1.0 -f Dockerfile.optimized -t trunkline:0.1.0 .`
+> The official image `ghcr.io/wjy2027/trunkline:0.2.0` is published to GHCR (also tagged `latest`, multi-arch: linux/amd64 + linux/arm64). You can also build it yourself: `docker build --build-arg VERSION=0.2.0 -f Dockerfile.optimized -t trunkline:0.2.0 .`
 
 **jar (server already has Java 17+)**
 
 ```bash
-java -jar trunkline-0.1.0.jar
+java -jar trunkline-0.2.0.jar
 ```
 
 **Build from source**
@@ -220,7 +220,7 @@ With **Java 17 or newer**, clone the repo and run:
 
 ```bash
 ./mvnw clean package -DskipTests
-java -jar target/trunkline-0.1.0.jar
+java -jar target/trunkline-0.2.0.jar
 ```
 
 ### First launch: three steps

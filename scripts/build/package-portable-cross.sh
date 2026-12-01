@@ -7,10 +7,10 @@
 #   --os      目标操作系统：linux / mac
 #   --arch    linux: x64 | aarch64 ; mac: arm64(Apple Silicon) | x64(Intel)
 #   --jre     该平台官方 Temurin JRE 21 的 tar.gz（从 api.adoptium.net 下载）
-#   --skip-build  复用 target/trunkline-0.1.0.jar，不重新构建
+#   --skip-build  复用 target/trunkline-<pom 版本>.jar，不重新构建
 #
-# 产物：target/dist-linux/Trunkline-0.1.0-linux-<arch>.tar.gz
-#       target/dist-mac/Trunkline-0.1.0-macos-<arch>.tar.gz
+# 产物：target/dist-linux/Trunkline-<pom 版本>-linux-<arch>.tar.gz
+#       target/dist-mac/Trunkline-<pom 版本>-macos-<arch>.tar.gz
 #
 # 【为什么不用 jlink 交叉生成】
 #   jlink 产出的 runtime 二进制跟随「构建机 JDK」架构，无法在另一平台运行；

@@ -3,10 +3,10 @@
 # Trunkline 桌面便携版打包脚本 — Linux（tar.gz，内置 JRE，解压即用）
 #
 # 用法：./scripts/build/package-desktop-linux.sh [--skip-build] [--arch x64|aarch64]
-#   --skip-build  复用 target/trunkline-0.1.0.jar，不重新构建（打包流程调试用）
+#   --skip-build  复用 target/trunkline-<pom 版本>.jar，不重新构建（打包流程调试用）
 #   --arch        目标架构；默认取当前机器 uname -m
 #
-# 产物：target/dist-linux/Trunkline-0.1.0-linux-<arch>.tar.gz
+# 产物：target/dist-linux/Trunkline-<pom 版本>-linux-<arch>.tar.gz
 #
 # 设计说明：
 #   - 内置 jlink runtime（宽模块集）+ 极简 start.sh，无需用户安装 JDK。

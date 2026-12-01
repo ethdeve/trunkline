@@ -201,6 +201,7 @@ $RECYCLE.BIN/
 # 结尾是 -bak 而非 .bak，不会被上面的 *.bak 命中，需显式声明
 .packager-runtime-bak/
 .build-stash/
+.build-stash-done-*/
 build-stash/
 
 # Archive files (usually downloaded dependencies)

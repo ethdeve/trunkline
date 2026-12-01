@@ -3,11 +3,11 @@
 # Trunkline 桌面便携版打包脚本 — macOS（dmg + tar.gz，内置 JRE，双击即用）
 #
 # 用法：./scripts/build/package-desktop-mac.sh [--skip-build] [--arch arm64|x64]
-#   --skip-build  复用 target/trunkline-0.1.0.jar，不重新构建
+#   --skip-build  复用 target/trunkline-<pom 版本>.jar，不重新构建
 #   --arch        目标架构 arm64(Apple Silicon) / x64(Intel)；默认取当前机器
 #
-# 产物：target/dist-mac/Trunkline-0.1.0-macos-<arch>.dmg
-#       target/dist-mac/Trunkline-0.1.0-macos-<arch>.tar.gz
+# 产物：target/dist-mac/Trunkline-<pom 版本>-macos-<arch>.dmg
+#       target/dist-mac/Trunkline-<pom 版本>-macos-<arch>.tar.gz
 #
 # 【为什么不是双击 .app】
 #   macOS Finder 双击 .app 时进程 cwd 是 /（根目录，普通用户不可写），

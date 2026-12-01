@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <strong>简单易用、安全可信的智能路由模型网关-企业级智能路由模型网关｜统一纳管私有&云端大模型，OpenAI兼容协议，业务零改码切换模型</strong>
+  <strong>简单易用、安全可信的智能路由模型网关｜统一纳管私有&云端大模型，OpenAI兼容协议，业务零改码切换模型</strong>
 </p>
 
 <p align="center">
-    *关键词：模型网关, AI网关, LLM网关, 大模型路由, OpenAI兼容, 故障降级, 负载分流, 脱敏审计, 企业AI治理, 多模型聚合, 大模型代理, AI流量治理**
+    *关键词：模型网关, AI网关, LLM网关, 大模型路由, OpenAI兼容, 故障降级, 负载分流, 脱敏审计, AI治理, 多模型聚合, 大模型代理, AI流量治理**
 </p>
 
 <p align="center">
@@ -172,12 +172,12 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 
 | 您的电脑 | 下载这个文件 | 怎么打开 |
 |---------|-------------|---------|
-| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.1.0-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
-| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.1.0-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
-| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.1.0-macos-arm64.tar.gz` | 解压后双击 `start.command` |
-| Mac（Intel 芯片） | `Trunkline-0.1.0-macos-x64.tar.gz` | 解压后双击 `start.command` |
-| Linux（x64） | `Trunkline-0.1.0-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
-| Linux（ARM / aarch64） | `Trunkline-0.1.0-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
+| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.2.0-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
+| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.2.0-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
+| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.2.0-macos-arm64.tar.gz` | 解压后双击 `start.command` |
+| Mac（Intel 芯片） | `Trunkline-0.2.0-macos-x64.tar.gz` | 解压后双击 `start.command` |
+| Linux（x64） | `Trunkline-0.2.0-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
+| Linux（ARM / aarch64） | `Trunkline-0.2.0-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
 
 > **不知道自己电脑是哪种？** Windows 打开「设置 → 系统 → 关于」看"系统类型"；Mac 点左上角苹果图标 →「关于本机」，Apple 芯片会写明是 M 系列。
 
@@ -203,15 +203,15 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 docker run -d --name trunkline -p 8080:8080 \
   -v trunkline-data:/app/data \
   -e JWT_SECRET="换成您自己的至少32位随机密钥" \
-  ghcr.io/wjy2027/trunkline:0.1.0
+  ghcr.io/wjy2027/trunkline:0.2.0
 ```
 
-> 官方镜像 `ghcr.io/wjy2027/trunkline` 随 v0.1.0 发布。镜像发布前，可先用 jar 方式，或自行构建：`docker build --build-arg VERSION=0.1.0 -f Dockerfile.optimized -t trunkline:0.1.0 .`
+> 官方镜像 `ghcr.io/wjy2027/trunkline:0.2.0` 已发布到 GHCR（同时打 `latest` 标签，支持 linux/amd64 与 linux/arm64 双架构）。也可自行构建：`docker build --build-arg VERSION=0.2.0 -f Dockerfile.optimized -t trunkline:0.2.0 .`
 
 **jar 包（服务器已装 Java 17 及以上）**
 
 ```bash
-java -jar trunkline-0.1.0.jar
+java -jar trunkline-0.2.0.jar
 ```
 
 **从源码构建**
@@ -220,7 +220,7 @@ java -jar trunkline-0.1.0.jar
 
 ```bash
 ./mvnw clean package -DskipTests
-java -jar target/trunkline-0.1.0.jar
+java -jar target/trunkline-0.2.0.jar
 ```
 
 ### 第一次打开，照着做三步

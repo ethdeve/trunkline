@@ -4,7 +4,7 @@
 #
 # 用法：python scripts/build/package-portable-windows-arm64.py --jre <win-aarch64-jre.zip>
 #
-# 产物：target/dist-win-arm64/Trunkline-0.1.0-win-arm64-portable.zip
+# 产物：target/dist-win-arm64/Trunkline-<pom 版本>-win-arm64-portable.zip
 #
 # 【为什么不是 Trunkline.exe】
 #   jpackage 不支持交叉编译：本机 x64 JDK 只能生成 x64 启动器（PE Machine 0x8664），

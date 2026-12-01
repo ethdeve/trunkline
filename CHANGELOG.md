@@ -10,13 +10,13 @@ This project follows Semantic Versioning. Only released capabilities are recorde
 
 - **Model capability profiles**: a built-in baseline for mainstream models ships with the server. Browse profiles in the console and filter by vendor or purpose; deployments can override or extend the baseline through a provider SPI without touching community code.
 - **One-click virtual models**: the scenario wizard turns a purpose (for example, customer support) into a model pool and routing rules. Preview the generated configuration, apply it, and use the result for real calls.
-- **Platform overview**: a new top-level Overview page brings together platform metrics, 30-day trends, model top-5 and monthly usage rankings by user, department and tenant (tenant amounts in the Enterprise Edition). Service status and platform health checks moved to the bottom of the page, and the exception card now opens a detail dialog backed by real exception events.
+- **Platform overview**: a new top-level Overview page brings together platform metrics, 30-day trends, model top-5 and monthly usage rankings by user, department and tenant. Service status and platform health checks moved to the bottom of the page, and the exception card now opens a detail dialog backed by real exception events.
 - **Tenant-safe API keys**: platform credentials live in one shared configuration row while tenant ownership stays on each key, so tenant keys no longer disappear after the 60-second cache refresh. Cross-tenant access stays filtered in the application layer.
 
 ### Under the hood
 
 - Capability and scenario data are bundled as JSON in the jar; no new business table. The V1 baseline keeps its v0.1.0 checksum, and only `V3__audit_event_type_whitelist.sql` is added as an incremental migration to fix the audit event whitelist.
-- Compatibility extensions use default SPI methods; the enterprise SPI version remains v3.
+- Compatibility extensions use default SPI methods; the SPI version remains v3.
 - Pre-release checks: 4,883 backend tests passed in the last full run, with frontend type-check, lint and unit tests green.
 
 ## v0.1.0 — First public release (2026-11-17)
@@ -53,7 +53,6 @@ This release is forked from the open-source project JAiRouter, with the followin
 
 ### Under the hood
 
-- More accurate metering: every call's token usage is fully recorded; unpriced models are flagged separately instead of being counted as zero. Unit prices, bills, and billing are available in the Enterprise Edition.
+- More accurate metering: every call's token usage is fully recorded; unpriced models are flagged separately instead of being counted as zero.
 - More robust deployment: a single, checksum-verified database baseline, with more reliable cross-replica event notifications and isolation checks.
 - Quality you can count on: all 4,733 backend tests pass, with both frontend and backend covered by continuous integration.
-- The open-source edition keeps only free, foundational capabilities; enterprise features (such as unit-price management, billing, SSO, multi-tenancy, and audit evidence) are provided separately in the commercial edition.

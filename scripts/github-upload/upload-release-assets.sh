@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# 通过 GitHub REST API 上传 6 个安装包到 v0.1.0 Release
-# 用法： bash trunkline-my-doc/product/upload-release-assets.sh
-# token 通过环境变量 GITHUB_TOKEN 或 GITHUB_TOKEN_FILE 提供（脚本内也会读取 _TOKEN_PLACEHOLDER）
+# 通过 GitHub REST API 上传 6 个安装包到指定 Release
+# 用法： bash scripts/github-upload/upload-release-assets.sh [版本号，如 0.2.0]
+#   版本号省略时从 pom.xml 顶层 <version> 读取；TAG 自动拼成 v<版本>。
+# token 通过环境变量 GITHUB_TOKEN 或同目录 token.txt 提供（脚本内也会读取 _TOKEN_PLACEHOLDER）
 # 走 api.github.com / uploads.github.com，绕开网页上传报错。
 
 set -euo pipefail
 
 REPO="wjy2027/trunkline"
-TAG="v0.1.0"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+APP_VERSION="${1:-$(sed -n 's/^    <version>\([^<]*\)<\/version>[[:space:]]*$/\1/p' "$PROJECT_ROOT/pom.xml" | head -n1)}"
+TAG="v${APP_VERSION}"
 API="https://api.github.com"
 UPLOAD="https://uploads.github.com"
 
 # ===== token：优先环境变量，其次同目录 token.txt，最后占位符 =====
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -n "${GITHUB_TOKEN:-}" ]; then
   TOKEN="$GITHUB_TOKEN"
 elif [ -f "$SCRIPT_DIR/token.txt" ]; then
@@ -66,14 +69,14 @@ if isinstance(d,list):
   echo "    发布成功，release id=$REL_ID"
 fi
 
-cd "D:/wdx/wjy/trunkline"
+cd "$PROJECT_ROOT"
 FILES=(
-  "target/dist-installer/Trunkline-0.1.0-win-x64-portable.zip"
-  "target/dist-win-arm64/Trunkline-0.1.0-win-arm64-portable.zip"
-  "target/dist-linux/Trunkline-0.1.0-linux-x64.tar.gz"
-  "target/dist-linux/Trunkline-0.1.0-linux-aarch64.tar.gz"
-  "target/dist-mac/Trunkline-0.1.0-macos-arm64.tar.gz"
-  "target/dist-mac/Trunkline-0.1.0-macos-x64.tar.gz"
+  "target/dist-installer/Trunkline-${APP_VERSION}-win-x64-portable.zip"
+  "target/dist-win-arm64/Trunkline-${APP_VERSION}-win-arm64-portable.zip"
+  "target/dist-linux/Trunkline-${APP_VERSION}-linux-x64.tar.gz"
+  "target/dist-linux/Trunkline-${APP_VERSION}-linux-aarch64.tar.gz"
+  "target/dist-mac/Trunkline-${APP_VERSION}-macos-arm64.tar.gz"
+  "target/dist-mac/Trunkline-${APP_VERSION}-macos-x64.tar.gz"
 )
 
 for f in "${FILES[@]}"; do

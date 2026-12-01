@@ -14,7 +14,7 @@
       7. 测试产生 data/logs 必须移出交付目录，不能发给用户。
 
 .PARAMETER SkipBuild
-    复用现有 target/trunkline-0.1.0.jar，不重新 clean package（调试打包流程用）。
+    复用现有 target/trunkline-<pom 版本>.jar，不重新 clean package（调试打包流程用）。
 
 .PARAMETER JavaHome
     JDK 目录（需含 bin\jlink.exe 与 bin\jpackage.exe）。默认自动探测 GraalVM 21 / JAVA_HOME。
@@ -146,7 +146,7 @@ Ok "app-image 就绪"
 $readme = @'
 ========================================
   Trunkline 智能路由模型网关 · 本地版
-  版本：0.1.0  |  适用：Windows 10 / 11（64 位）
+  版本：__APP_VERSION__  |  适用：Windows 10 / 11（64 位）
 ========================================
 
 【三步开始使用】
@@ -183,6 +183,7 @@ Q：提示 8080 被占用？      A：关闭占用 8080 的程序后重试。
 - 请勿把本文件夹或 data 目录上传到公开网络。
 - 首次初始化请设置足够复杂的管理员密码并妥善保管。
 '@
+$readme = $readme.Replace('__APP_VERSION__', $APP_VERSION)
 $readmePath = Join-Path $APP_DIR "使用说明.txt"
 [System.IO.File]::WriteAllText($readmePath, $readme, [System.Text.UTF8Encoding]::new($false))
 
