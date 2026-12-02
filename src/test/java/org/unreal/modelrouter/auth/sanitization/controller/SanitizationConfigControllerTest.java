@@ -31,6 +31,7 @@ class SanitizationConfigControllerTest {
     private SecurityProperties securityProperties;
     private SanitizationService sanitizationService;
     private DefaultSanitizationService defaultSanitizationService;
+    private org.unreal.modelrouter.auth.security.config.SecurityConfigurationManager securityConfigurationManager;
     private SanitizationConfigController controller;
 
     @BeforeEach
@@ -38,6 +39,8 @@ class SanitizationConfigControllerTest {
         securityProperties = new SecurityProperties();
         sanitizationService = mock(SanitizationService.class);
         defaultSanitizationService = mock(DefaultSanitizationService.class);
+        securityConfigurationManager =
+                mock(org.unreal.modelrouter.auth.security.config.SecurityConfigurationManager.class);
         when(defaultSanitizationService.rebuildRulesFromProperties()).thenReturn(Mono.empty());
         when(sanitizationService.getAllRules()).thenReturn(Mono.just(List.of(
                 SanitizationRule.builder()
@@ -52,7 +55,8 @@ class SanitizationConfigControllerTest {
         )));
         when(sanitizationService.sanitizeForStorage(anyString(), anyString()))
                 .thenAnswer(inv -> Mono.just(inv.getArgument(0, String.class).replaceAll("\\d{11}", "***********")));
-        controller = new SanitizationConfigController(securityProperties, sanitizationService, defaultSanitizationService);
+        controller = new SanitizationConfigController(securityProperties, sanitizationService,
+                defaultSanitizationService, securityConfigurationManager);
     }
 
     @Test
@@ -84,6 +88,8 @@ class SanitizationConfigControllerTest {
         SanitizationConfig.RequestSanitization updated = securityProperties.getSanitization().getRequest();
         assertTrue(updated.isEnabled());
         assertEquals(List.of("\\d{11}"), updated.getPiiPatterns());
+        // P19：热更必须落库（security-config 版本线），否则跨副本不同步、重启丢失
+        org.mockito.Mockito.verify(securityConfigurationManager).persistSanitizationRuntime();
     }
 
     @Test

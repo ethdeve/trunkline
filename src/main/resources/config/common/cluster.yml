@@ -28,6 +28,20 @@ trunkline:
     events:
       enabled: ${TRUNKLINE_CLUSTER_EVENTS:false}
 
+    # P19 配置修改热生效（跨副本）。
+    #
+    # 原理：每个副本记录各版本线（主配置/API Key/池/熔断/限速）已应用的版本号，1s tick
+    # 按 poll-interval-ms 节流检查，变大即刷新本副本；写入方在事务提交后广播 config.changed
+    # 事件加速（需上方 events.enabled=true，否则只有轮询兜底）。
+    #
+    # - enabled 默认 true：单副本下只是每 5 秒比较整数，开销可忽略；
+    # - poll-interval-ms 钳制 1000~600000，可在运行期热改（间隔判断在每 tick 内）；
+    # - event-bus-enabled 仅当 events.enabled=true 时真正跨副本。
+    config-sync:
+      enabled: ${TRUNKLINE_CONFIG_SYNC:true}
+      poll-interval-ms: ${TRUNKLINE_CONFIG_SYNC_POLL_MS:5000}
+      event-bus-enabled: ${TRUNKLINE_CONFIG_SYNC_EVENTS:true}
+
     shared-state-check:
       # 是否启用自检
       enabled: true

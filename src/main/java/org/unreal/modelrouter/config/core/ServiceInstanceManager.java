@@ -66,6 +66,14 @@ public class ServiceInstanceManager {
     /** 2026-10-26: 删除前依赖检测（模型分组 / 密钥白名单引用检查） */
     private final DependencyCheckService dependencyCheckService;
 
+    /** P19：跨副本配置变更广播（afterCommit），可选注入兼容单测构造器。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.unreal.modelrouter.config.cluster.ConfigChangePublisher configChangePublisher;
+
+    /** P19 方案 A：熔断/限速的版本号走统一计数器（删除场景也能正确递增）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.unreal.modelrouter.persistence.store.ConfigVersionAllocator versionAllocator;
+
     public ServiceInstanceManager(
             final ServiceInstanceRepository serviceInstanceRepository,
             final InstanceRateLimitRepository rateLimitRepository,
@@ -339,7 +347,9 @@ public class ServiceInstanceManager {
             entity.setWeight(request.getWeight());
         }
         if (request.getStatus() != null) {
-            entity.setStatus(request.getStatus().toUpperCase());
+            // F5 状态口径统一：管理面兼容 ENABLED/enabled，但库内只存 ACTIVE/INACTIVE/ERROR 规范值
+            final String normalized = request.getStatus().trim().toUpperCase();
+            entity.setStatus("ENABLED".equals(normalized) ? "ACTIVE" : normalized);
         }
         if (request.getAdapter() != null) {
             entity.setAdapter(request.getAdapter());
@@ -742,10 +752,13 @@ public class ServiceInstanceManager {
             entity.setClientIpEnable(dto.getClientIpEnable());
         }
 
+        // P19：同事务内递增版本（计数器为跨副本信号源，实体列供诊断/fallback）
+        bumpVersion("instance_rate_limit", entity);
         InstanceRateLimitEntity saved = rateLimitRepository.save(entity);
         log.info("Saved rate limit config for instance: {}", instanceId);
         // 2026-11-22 整改：落库后同步注册到运行时限流管理器（修复「配置只落库、不注册」断链）
         applyInstanceRateLimit(instanceId, saved);
+        publishConfigChanged("rate-limit");
         return convertRateLimitToDTO(saved);
     }
 
@@ -754,9 +767,11 @@ public class ServiceInstanceManager {
      */
     @Transactional
     public void deleteRateLimitConfig(final Long instanceId) {
+        bumpVersion("instance_rate_limit", null);
         rateLimitRepository.deleteByInstanceId(instanceId);
         // 2026-11-22 整改：对称移除运行时限流桶，回落为不限流
         removeInstanceRateLimit(instanceId);
+        publishConfigChanged("rate-limit");
         log.info("Deleted rate limit config for instance: {}", instanceId);
     }
 
@@ -806,13 +821,15 @@ public class ServiceInstanceManager {
             entity.setSuccessThreshold(dto.getSuccessThreshold());
         }
 
+        bumpVersion("instance_circuit_breaker", entity);
         InstanceCircuitBreakerEntity saved = circuitBreakerRepository.save(entity);
         log.info("Saved circuit breaker config for instance: {}", instanceId);
 
         // 注入实例级配置到运行时熔断器（修复「配置→生效」断链），并重置内存状态使其按新阈值重新累积
         serviceInstanceRepository.findById(instanceId).ifPresent(inst -> {
             // 使用 inst.getInstanceId()（UUID）而不是数据库 ID
-            final String circuitBreakerKey = inst.getInstanceId() != null ? inst.getInstanceId() : String.valueOf(instanceId);
+            final String circuitBreakerKey = inst.getInstanceId() != null
+                    ? inst.getInstanceId() : String.valueOf(instanceId);
             final String instUrl = inst.getBaseUrl() != null
                     ? inst.getBaseUrl() + (inst.getPath() != null ? inst.getPath() : "") : null;
             circuitBreakerManager.applyInstanceConfig(
@@ -826,6 +843,7 @@ public class ServiceInstanceManager {
                     instanceId, circuitBreakerKey, instUrl);
         });
 
+        publishConfigChanged("circuit-breaker");
         return convertCircuitBreakerToDTO(saved);
     }
 
@@ -834,14 +852,17 @@ public class ServiceInstanceManager {
      */
     @Transactional
     public void deleteCircuitBreakerConfig(final Long instanceId) {
+        bumpVersion("instance_circuit_breaker", null);
         circuitBreakerRepository.deleteByInstanceId(instanceId);
         // 同步清除运行时实例级配置，回落全局默认阈值
         serviceInstanceRepository.findById(instanceId).ifPresent(inst -> {
-            final String circuitBreakerKey = inst.getInstanceId() != null ? inst.getInstanceId() : String.valueOf(instanceId);
+            final String circuitBreakerKey = inst.getInstanceId() != null
+                    ? inst.getInstanceId() : String.valueOf(instanceId);
             final String instUrl = inst.getBaseUrl() != null
                     ? inst.getBaseUrl() + (inst.getPath() != null ? inst.getPath() : "") : null;
             circuitBreakerManager.clearInstanceConfig(circuitBreakerKey, instUrl);
         });
+        publishConfigChanged("circuit-breaker");
         log.info("Deleted circuit breaker config for instance: {}", instanceId);
     }
 
@@ -1191,5 +1212,25 @@ public class ServiceInstanceManager {
         
         result.put("services", servicesMap);
         return result;
+    }
+
+    /** P19：同事务内递增熔断/限速版本线，并同步实体 version 列（供诊断与 fallback）。 */
+    private void bumpVersion(final String key, final Object entity) {
+        if (versionAllocator == null) {
+            return;
+        }
+        final int next = versionAllocator.allocate(key);
+        if (entity instanceof InstanceRateLimitEntity rateLimit) {
+            rateLimit.setVersion(next);
+        } else if (entity instanceof InstanceCircuitBreakerEntity breaker) {
+            breaker.setVersion(next);
+        }
+    }
+
+    /** P19：事务提交后广播配置变更（无 publisher 的单测桩下静默跳过）。 */
+    private void publishConfigChanged(final String reason) {
+        if (configChangePublisher != null) {
+            configChangePublisher.publishConfigChanged(reason);
+        }
     }
 }

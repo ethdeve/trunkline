@@ -46,6 +46,13 @@ public class InstanceCircuitBreakerEntity {
     @Column(name = "success_threshold")
     private Integer successThreshold = 2;
 
+    /**
+     * P19 V4 加列：跨副本版本线（同事务 +1），供 ClusterConfigSyncService 比较重载。
+     */
+    @Column(name = "version", nullable = false)
+    @Builder.Default
+    private Integer version = 0;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

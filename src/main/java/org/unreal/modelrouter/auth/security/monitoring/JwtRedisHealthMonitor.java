@@ -16,11 +16,23 @@ import java.util.Map;
 /**
  * JWT Redis健康监控器
  * 监控JWT相关的Redis服务健康状态
+ *
+ * <p><b>装配条件（F1，多副本启动修复）</b>：本类强依赖 {@link JwtBlacklistCacheManager}
+ * （装配条件 {@code trunkline.security.jwt.blacklist.redis.enabled=true}）与
+ * {@code RedisJwtHealthChecker}（装配条件 {@code trunkline.security.jwt.persistence.redis.enabled=true}）。
+ * 仅开 persistence 而漏开 blacklist 时，{@code JwtBlacklistCacheManager} bean 缺失 → 启动即挂；
+ * 因此本监控器要求<b>两个开关同时为 true</b>，与依赖 bean 同进退。
+ * 探测层 fail-open：不开监控不影响主流程，只是少了 JWT Redis 健康端点。
  */
 @Slf4j
 @Component("jwtRedisHealthIndicator")
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "trunkline.security.jwt.persistence.redis.enabled", havingValue = "true")
+@ConditionalOnProperty(
+        name = {
+                "trunkline.security.jwt.persistence.redis.enabled",
+                "trunkline.security.jwt.blacklist.redis.enabled"
+        },
+        havingValue = "true")
 public class JwtRedisHealthMonitor implements HealthIndicator {
     
     private final ReactiveRedisTemplate<String, String> redisTemplate;

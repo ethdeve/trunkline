@@ -168,6 +168,14 @@ public class SecurityConfigMergeService {
             String key = entry.getKey();
             Object overrideValue = entry.getValue();
 
+            // 脱敏段（sanitization）：控制台写入的永远是完整快照，整体替换。
+            // 不能走下方 List 合并——deep merge 对 List 是「并集去重」，会把
+            // 控制台刚删除的敏感词/PII 模式从 YAML 基线里「复活」回来。
+            if ("sanitization".equals(key) && overrideValue instanceof Map) {
+                result.put(key, overrideValue);
+                continue;
+            }
+
             if (result.containsKey(key)) {
                 Object baseValue = result.get(key);
 

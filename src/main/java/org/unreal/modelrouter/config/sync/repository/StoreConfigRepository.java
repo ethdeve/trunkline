@@ -4,8 +4,12 @@ import org.unreal.modelrouter.config.core.ConfigMergeService;
 import org.unreal.modelrouter.persistence.store.ConfigKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
 import org.unreal.modelrouter.config.core.dto.ServiceConfiguration;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 
 import java.util.HashMap;
@@ -34,6 +38,17 @@ public class StoreConfigRepository {
 
     private final StoreManager storeManager;
     private final ConfigMergeService configMergeService;
+
+    /**
+     * P19 盲区整改（2026-12-02）：本仓库的 4 个写点此前只覆盖 v0 当前行，
+     * 不产生版本信号也不广播，跨副本无法感知（清点附件 ①）。可选注入与
+     * PoolPersistenceService 同模式：组件缺位时退化为旧行为（单副本无感）。
+     */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
 
     public StoreConfigRepository(final StoreManager storeManager,
                                  final ConfigMergeService configMergeService) {
@@ -108,6 +123,7 @@ public class StoreConfigRepository {
      * @param serviceType 服务类型
      * @param config 服务配置
      */
+    @Transactional
     public void save(final String serviceType, final ServiceConfiguration config) {
         logger.info("保存服务配置：serviceType={}", serviceType);
 
@@ -122,7 +138,7 @@ public class StoreConfigRepository {
             // 添加版本元数据
             addMetadata(currentConfig, "save", "保存服务配置：" + serviceType, serviceType);
 
-            storeManager.saveConfig(CONFIG_KEY, currentConfig);
+            persistWithVersionSignal(currentConfig);
             logger.info("服务配置保存成功：serviceType={}", serviceType);
 
         } catch (Exception e) {
@@ -136,6 +152,7 @@ public class StoreConfigRepository {
      *
      * @param serviceType 服务类型
      */
+    @Transactional
     public void delete(final String serviceType) {
         logger.info("删除服务配置：serviceType={}", serviceType);
 
@@ -154,7 +171,7 @@ public class StoreConfigRepository {
             // 添加版本元数据
             addMetadata(currentConfig, "delete", "删除服务配置：" + serviceType, serviceType);
 
-            storeManager.saveConfig(CONFIG_KEY, currentConfig);
+            persistWithVersionSignal(currentConfig);
             logger.info("服务配置删除成功：serviceType={}", serviceType);
 
         } catch (Exception e) {
@@ -183,12 +200,11 @@ public class StoreConfigRepository {
     }
 
     /**
-     * 保存配置 Map
-     *
-     * @param config 配置 Map
+     * 保存配置 Map（主配置整体覆盖写，与 {@link ConfigMergeService#resetToYamlConfig} 等调用方共用）。
      */
+    @Transactional
     public void saveConfigMap(final Map<String, Object> config) {
-        storeManager.saveConfig(CONFIG_KEY, config);
+        persistWithVersionSignal(config);
     }
 
     /**
@@ -226,6 +242,7 @@ public class StoreConfigRepository {
      * @param rateLimitMap 限流配置 Map
      */
     @SuppressWarnings("unchecked")
+    @Transactional
     public void saveRateLimitRaw(final String serviceType, final Map<String, Object> rateLimitMap) {
         logger.info("保存服务限流配置：serviceType={}", serviceType);
         try {
@@ -237,7 +254,7 @@ public class StoreConfigRepository {
 
             addMetadata(currentConfig, "save", "保存服务限流配置：" + serviceType, serviceType);
 
-            storeManager.saveConfig(CONFIG_KEY, currentConfig);
+            persistWithVersionSignal(currentConfig);
             logger.info("服务限流配置保存成功：serviceType={}", serviceType);
         } catch (Exception e) {
             logger.error("保存服务限流配置失败：serviceType={}, error={}", serviceType, e.getMessage(), e);
@@ -246,6 +263,22 @@ public class StoreConfigRepository {
     }
 
     // ==================== 辅助方法 ====================
+
+    /**
+     * P19 范式的统一持久化出口：版本快照（计数器分配版本号）+ v0 当前行覆盖 + 事务提交后广播。
+     * 计数器/事件组件缺位（单副本或测试桩）时退化为仅写 v0 的旧行为。
+     * 主配置 key 与 {@code ConfigVersionManager} 共用同一版本线，同步服务按既有主配置分支刷新。
+     */
+    private void persistWithVersionSignal(final Map<String, Object> config) {
+        if (versionAllocator != null) {
+            final int next = versionAllocator.allocate(CONFIG_KEY);
+            storeManager.saveConfigVersion(CONFIG_KEY, config, next);
+        }
+        storeManager.saveConfig(CONFIG_KEY, config);
+        if (configChangePublisher != null) {
+            configChangePublisher.publishConfigChanged("service-config");
+        }
+    }
 
     /**
      * 获取当前配置

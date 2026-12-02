@@ -3,7 +3,9 @@ package org.unreal.modelrouter.auth.sanitization.impl;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.unreal.modelrouter.auth.security.config.SecurityConfigurationChangeEvent;
 import org.unreal.modelrouter.common.exception.SanitizationException;
 import org.unreal.modelrouter.auth.sanitization.SanitizationRuleEngine;
 import org.unreal.modelrouter.auth.sanitization.SanitizationService;
@@ -237,6 +239,23 @@ public class DefaultSanitizationService implements SanitizationService {
         });
     }
     
+    /**
+     * 安全配置变更事件监听（P19 安全配置版本线，跨副本同步侧）。
+     *
+     * <p>{@code reloadRuntimeFromSharedStore}（ClusterConfigSyncService 检测到
+     * 其它副本改了安全配置后调用）刷新 SecurityProperties 后，本监听器重建规则，
+     * 与写入副本控制台 PUT 后的 rebuildRulesFromProperties 行为保持一致。</p>
+     */
+    @EventListener
+    public void onSecurityConfigurationChange(final SecurityConfigurationChangeEvent event) {
+        final String type = event.getConfigType();
+        if ("config-reload".equals(type) || "sanitization-rules".equals(type)) {
+            rebuildRulesFromProperties().subscribe(
+                    unused -> log.debug("安全配置变更后已重建脱敏规则"),
+                    error -> log.error("安全配置变更后重建脱敏规则失败", error));
+        }
+    }
+
     /**
      * 执行脱敏处理
      */

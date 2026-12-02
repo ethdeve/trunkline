@@ -35,11 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>发布后受控增量：V2（2026-11-18）把 {@code uk_config_data_key_version} 由
  * (config_key, version) 扩为 (config_key, version, tenant_id)；V3（2026-11-28）
- * 把 {@code security_audit.event_type} 白名单由 17 项扩为 19 项。二者都不写业务数据，
- * V1 哈希必须与 v0.1.0 发布标签一致；除此之外不得再出现 V4+ 增量脚本。</p>
+ * 把 {@code security_audit.event_type} 白名单由 17 项扩为 19 项；V4（2026-12-02，P19）
+ * 建 {@code config_version_counter} 计数器表、给熔断/限速两表加 {@code version} 列、存量初始化。
+ * V1 哈希必须与 v0.1.0 发布标签一致；除此之外不得再出现 V5+ 增量脚本。</p>
  *
- * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 三条，
- * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true}。</p>
+ * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 四条，
+ * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true, 4|SQL|true}。</p>
  *
  * <p>本用例替代 B4 的 {@code FlywayMigrationTest}（后者专门验存量库 V1→V4，前提已不存在）。
  * 迁移结果与实体模型的逐项一致性另由 {@code H2BaselineMatchesEntityModelTest} 与 PG 启动期
@@ -47,21 +48,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author Trunkline Team
  */
-@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4")
 class SingleBaselineMigrationTest {
 
     private static final String PARAMS = ";DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_UPPER=FALSE";
     private static final Pattern VERSION_PATTERN = Pattern.compile("V(\\d+)__");
 
     @Test
-    @DisplayName("默认扫描目录只有 V1 + V2 + V3，其他增量与存量升级包均已移除")
+    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4，其他增量与存量升级包均已移除")
     void onlyBaselineAndControlledIncrementsExist() throws IOException {
         for (String dialect : List.of("h2", "postgres")) {
-            assertEquals(List.of(1, 2, 3), migrationVersions(dialect),
-                    dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql "
-                            + "与 V3__audit_event_type_whitelist.sql；V1 哈希须与 v0.1.0 发布标签一致，"
-                            + "V2/V3 是发布后受控增量，不得再新增其他增量脚本"
-                            + "（若本地构建目录有残留旧脚本，请先清理 target/classes）");
+            assertEquals(List.of(1, 2, 3, 4), migrationVersions(dialect),
+                    dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql、"
+                            + "V3__audit_event_type_whitelist.sql 与 V4__p19_config_version.sql；"
+                            + "V1 哈希须与 v0.1.0 发布标签一致，V2/V3/V4 是发布后受控增量，"
+                            + "不得再新增其他增量脚本（若本地构建目录有残留旧脚本，请先清理 target/classes）");
             assertNull(getClass().getResource("/db/migration/" + dialect
                             + "/V4__split_model_price_to_quota.sql"),
                     "存量升级脚本不得进入默认扫描目录");
@@ -74,8 +75,8 @@ class SingleBaselineMigrationTest {
     }
 
     @Test
-    @DisplayName("空库顺序执行 V1+V2+V3：快照列/过滤索引/model_quota/config_data 唯一键/审计白名单齐备")
-    void freshInstallRunsV1V2AndV3() throws SQLException {
+    @DisplayName("空库顺序执行 V1+V2+V3+V4：快照列/过滤索引/model_quota/config_data 唯一键/审计白名单/版本计数器齐备")
+    void freshInstallRunsV1V2V3AndV4() throws SQLException {
         final String url = "jdbc:h2:mem:single_baseline_" + System.nanoTime() + PARAMS;
         Flyway.configure()
                 .dataSource(url, "sa", "")
@@ -85,7 +86,7 @@ class SingleBaselineMigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true"), history(url),
+        assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true", "4|SQL|true"), history(url),
                 "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2 与 V3 各一条");
         assertTrue(uniqueKeyContains(url, "UK_CONFIG_DATA_KEY_VERSION", "TENANT_ID"),
                 "V2 必须把 tenant_id 纳入 config_data 唯一键");
@@ -102,6 +103,12 @@ class SingleBaselineMigrationTest {
         assertTrue(enumContains(url, "PRICING_RULE_CHANGED")
                         && enumContains(url, "QUOTA_AMOUNT_CHANGED"),
                 "V3 必须把计价/额度审计事件加入 security_audit.event_type 白名单");
+        // V4（P19 方案 A）：计数器表 + 熔断/限速版本列
+        assertTrue(tableExists(url, "CONFIG_VERSION_COUNTER"),
+                "V4 必须建 config_version_counter 计数器表（版本分配与快照清理解耦）");
+        assertTrue(columnExists(url, "INSTANCE_CIRCUIT_BREAKER", "VERSION")
+                        && columnExists(url, "INSTANCE_RATE_LIMIT", "VERSION"),
+                "V4 必须给熔断/限速两表加 version 列，否则无法纳入跨副本版本比较");
     }
 
     // ==================== helpers ====================

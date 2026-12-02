@@ -3,6 +3,7 @@ package org.unreal.modelrouter.router.model;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.router.checker.ServiceStateManager;
 import org.unreal.modelrouter.router.circuitbreaker.CircuitBreakerManager;
 import org.unreal.modelrouter.router.model.ModelRouterProperties.ModelInstance;
@@ -106,13 +107,11 @@ public class SelectInstanceOptimizer {
     }
 
     /**
-     * 创建状态过滤器:status 必须为 active
+     * 创建状态过滤器（F5）：active/enabled（大小写不敏感）均视为启用，
+     * 与管理面落库口径一致；统一判定见 {@link ModelInstanceConfiguration#isActiveStatus(String)}。
      */
     private Predicate<ModelInstance> createStatusFilter() {
-        return instance -> {
-            String status = instance.getStatus();
-            return status != null && "active".equalsIgnoreCase(status);
-        };
+        return instance -> ModelInstanceConfiguration.isActiveStatus(instance.getStatus());
     }
 
     /**

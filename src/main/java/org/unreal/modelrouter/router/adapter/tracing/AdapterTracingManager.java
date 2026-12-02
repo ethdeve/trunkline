@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.router.model.ModelRouterProperties;
 import org.unreal.modelrouter.router.model.ModelServiceRegistry;
 import org.unreal.modelrouter.monitor.tracing.TracingContext;
@@ -169,7 +170,7 @@ public class AdapterTracingManager {
         
         // 实例健康状态（通过 status 字段推断）
         if (instance.getStatus() != null) {
-            boolean isHealthy = "active".equals(instance.getStatus());
+            boolean isHealthy = ModelInstanceConfiguration.isActiveStatus(instance.getStatus());
             span.setAttribute("adapter.instance.healthy", isHealthy);
         }
         

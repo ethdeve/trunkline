@@ -2,12 +2,18 @@ package org.unreal.modelrouter.auth.security.config;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.unreal.modelrouter.auth.security.config.properties.ApiKey;
 import org.unreal.modelrouter.auth.security.config.properties.JwtConfig;
+import org.unreal.modelrouter.auth.security.config.properties.SanitizationConfig;
 import org.unreal.modelrouter.auth.security.config.properties.SecurityProperties;
 import org.unreal.modelrouter.auth.security.model.SanitizationRule;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 import reactor.core.publisher.Mono;
 
@@ -33,6 +39,22 @@ public class SecurityConfigurationManager implements SecurityConfigurationServic
 
     private static final String SECURITY_CONFIG_KEY = "security-config";
 
+    /** P19 安全配置版本线：版本分配器，可选注入以兼容既有单测构造器（与 ApiKeyConfigManager 同款）。 */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    /** P19：事务模板。allocate() 要求活动事务（MANDATORY），Mono 回调里无法靠方法级 @Transactional 覆盖。 */
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    /** P19：跨副本广播入口，可选注入（无事务环境退化为立即发布，见 publishConfigChanged 契约）。 */
+    @Autowired(required = false)
+    private ConfigChangePublisher changePublisher;
+
+    /** 脱敏配置 POJO ↔ Map 转换（可选注入；手工构造的测试桩回退字段初始值）。 */
+    @Autowired(required = false)
+    private ObjectMapper objectMapper = new ObjectMapper();
+
     // ==================== 版本管理 ====================
 
     /**
@@ -57,12 +79,38 @@ public class SecurityConfigurationManager implements SecurityConfigurationServic
 
     /**
      * 保存当前安全配置为新版本
+     *
+     * <p>P19 安全配置版本线：版本号从 {@code config_version_counter} 计数器表在事务内
+     * 原子分配（多副本不撞号），快照 + v0 双写，事务提交后广播 {@code config.changed}
+     * 事件——其它副本由 {@code ClusterConfigSyncService#syncSecurityConfigs()} 轮询/
+     * 事件驱动刷新运行时配置。测试桩未注入分配器/事务模板时回退旧算法（快照 max+1），
+     * 与 ConfigVersionManager#allocateVersion 的兼容策略一致。</p>
+     *
      * @param config 配置内容
      * @return 新版本号
      */
     public int saveSecurityAsNewVersion(final Map<String, Object> config) {
-        int version = getNextSecurityVersion();
+        if (transactionTemplate != null && versionAllocator != null) {
+            final Integer version = transactionTemplate.execute(status -> persistSecurityVersion(config));
+            return version != null ? version : getCurrentSecurityVersion();
+        }
+        // 无事务环境（单测桩/无 JPA 装配）：直接走回退算法，广播退化为立即发布
+        return persistSecurityVersion(config);
+    }
+
+    /** 实际持久化：计数器分配（或回退算法）→ 快照 + v0 双写 → 广播。 */
+    private int persistSecurityVersion(final Map<String, Object> config) {
+        final int version = versionAllocator != null
+                ? versionAllocator.allocate(SECURITY_CONFIG_KEY)
+                : getNextSecurityVersion();
         storeManager.saveConfigVersion(SECURITY_CONFIG_KEY, config, version);
+        // P19 盲区整改（2026-12-02）：此前只追加快照不写 v0 当前行（双写残缺，
+        // 清点附件 ②），版本前进但运行时读的 v0 仍是旧值。补齐与
+        // ConfigVersionManager/ApiKeyConfigManager 一致的「快照 + v0」双写范式。
+        storeManager.saveConfig(SECURITY_CONFIG_KEY, new HashMap<>(config));
+        if (changePublisher != null) {
+            changePublisher.publishConfigChanged("security-config");
+        }
         log.info("已保存安全配置为新版本：{}", version);
         return version;
     }
@@ -98,7 +146,8 @@ public class SecurityConfigurationManager implements SecurityConfigurationServic
     }
 
     /**
-     * 获取下一个版本号
+     * 获取下一个版本号（P19 回退算法：仅测试桩未注入计数器分配器时使用，
+     * 生产路径一律走 {@link ConfigVersionAllocator}，见 saveSecurityAsNewVersion）。
      * @return 下一个版本号
      */
     private int getNextSecurityVersion() {
@@ -237,21 +286,48 @@ public class SecurityConfigurationManager implements SecurityConfigurationServic
     public Mono<Void> reloadConfiguration() {
         return Mono.fromRunnable(() -> {
             log.info("重新加载安全配置");
-            
             try {
-                Map<String, Object> latestConfig = configMergeService.getMergedSecurityConfig();
-                refreshSecurityRuntimeConfig(latestConfig);
-                
-                // 发布配置重新加载事件
-                publishConfigurationChangeEvent("config-reload", null, securityProperties);
-                
-                log.info("安全配置重新加载完成");
-                
+                reloadRuntimeFromSharedStore();
             } catch (Exception e) {
                 log.error("重新加载安全配置失败", e);
                 throw new RuntimeException("重新加载安全配置失败", e);
             }
         }).then();
+    }
+
+    /**
+     * 从共享库重载安全配置到本副本运行时（同步语义）。
+     *
+     * <p>P19 安全配置版本线：其它副本由 {@code ClusterConfigSyncService#syncSecurityConfigs()}
+     * 检测到版本前进后调用本方法（复用 reloadConfiguration 的合并→刷运行时→发事件链路），
+     * 与写入副本自身的行为保持一致。</p>
+     */
+    public void reloadRuntimeFromSharedStore() {
+        Map<String, Object> latestConfig = configMergeService.getMergedSecurityConfig();
+        refreshSecurityRuntimeConfig(latestConfig);
+
+        // 发布配置重新加载事件
+        publishConfigurationChangeEvent("config-reload", null, securityProperties);
+
+        log.info("安全配置重新加载完成");
+    }
+
+    /**
+     * 将当前运行时脱敏配置（SecurityProperties.sanitization）持久化为
+     * security-config 新版本。
+     *
+     * <p>控制台脱敏热更接口（SanitizationConfigController PUT）的落库入口：
+     * 写副本先改内存再调本方法，走 {@link #saveSecurityAsNewVersion} 的
+     * 「计数器分配 + 快照/v0 双写 + 事务提交后广播」链路；其它副本由
+     * ClusterConfigSyncService#syncSecurityConfigs() 检测版本前进后经
+     * {@link #reloadRuntimeFromSharedStore()} 应用回 SecurityProperties，
+     * 并由 DefaultSanitizationService 的事件监听器重建规则。</p>
+     */
+    public void persistSanitizationRuntime() {
+        final Map<String, Object> currentConfig = getCurrentPersistedSecurityConfig();
+        currentConfig.put("sanitization",
+                objectMapper.convertValue(securityProperties.getSanitization(), Map.class));
+        saveSecurityAsNewVersion(currentConfig);
     }
 
     @Override
@@ -341,7 +417,16 @@ public class SecurityConfigurationManager implements SecurityConfigurationServic
             Map<String, Object> jwtConfig = (Map<String, Object>) config.get("jwt");
             updateJwtConfigFromMap(jwtConfig);
         }
-        
+
+        // 更新脱敏配置（P19 安全配置版本线，跨副本同步侧）：控制台 PUT 落库后，
+        // 其它副本经 reloadRuntimeFromSharedStore 把快照应用回 SecurityProperties，
+        // 规则重建由 DefaultSanitizationService 的 config-reload 事件监听器完成
+        if (config.containsKey("sanitization")) {
+            Map<String, Object> sanitizationMap = (Map<String, Object>) config.get("sanitization");
+            securityProperties.setSanitization(
+                    objectMapper.convertValue(sanitizationMap, SanitizationConfig.class));
+        }
+
         // 可以继续添加其他配置的更新逻辑
     }
 

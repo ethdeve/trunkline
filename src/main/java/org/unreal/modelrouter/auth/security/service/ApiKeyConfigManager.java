@@ -1,8 +1,11 @@
 package org.unreal.modelrouter.auth.security.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import org.unreal.modelrouter.auth.security.config.properties.ApiKey;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 
 import java.util.HashMap;
@@ -20,6 +23,10 @@ public class ApiKeyConfigManager {
     private final StoreManager storeManager;
     private final String apiKeysStoreKey = "security.api-keys";
     private final String storeApiKeys = "apiKeys";
+
+    /** P19 方案 A：版本分配器，可选注入以兼容既有单测构造器。 */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
 
     public ApiKeyConfigManager(final StoreManager storeManager) {
         this.storeManager = storeManager;
@@ -88,8 +95,11 @@ public class ApiKeyConfigManager {
      *
      * <p>E1: 版本快照只追加（isLatest=false），当前值由 v0 当前行承载。</p>
      */
+    @Transactional
     public int saveNewVersion(final Map<String, Object> config) {
-        int version = getCurrentVersion() + 1;
+        int version = versionAllocator != null
+                ? versionAllocator.allocate(apiKeysStoreKey)
+                : getCurrentVersion() + 1;
         storeManager.saveConfigVersion(apiKeysStoreKey, config, version);
         // E1: 同步刷新当前行（saveConfig 只 upsert v0，不触碰快照）
         storeManager.saveConfig(apiKeysStoreKey, config);

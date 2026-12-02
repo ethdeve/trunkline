@@ -90,7 +90,11 @@ class ScheduledTaskLockAuditTest {
             Map.entry("org.unreal.modelrouter.monitor.monitoring.circuitbreaker.MetricsCacheAndRetry",
                     "指标缓存与重试，本地内存幂等"),
             Map.entry("org.unreal.modelrouter.monitor.monitoring.registry.MetricLifecycleManager",
-                    "指标生命周期本地管理，幂等")
+                    "指标生命周期本地管理，幂等"),
+            Map.entry("org.unreal.modelrouter.config.cluster.ClusterConfigSyncService",
+                    "P19 跨副本配置同步：每副本各查一次版本并幂等刷新（全量重建），重复执行无害"),
+            Map.entry("org.unreal.modelrouter.persistence.store.ConfigSnapshotCleaner",
+                    "P19 快照清理：按保留策略幂等删除旧快照，多副本重复执行无害")
     ));
 
     @Test

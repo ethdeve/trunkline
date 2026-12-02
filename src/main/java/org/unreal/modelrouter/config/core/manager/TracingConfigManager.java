@@ -3,10 +3,14 @@ package org.unreal.modelrouter.config.core.manager;
 import org.unreal.modelrouter.persistence.store.ConfigKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
 import org.unreal.modelrouter.config.core.ConfigMergeService;
 import org.unreal.modelrouter.monitor.tracing.config.SamplingConfigurationValidator;
 import org.unreal.modelrouter.monitor.tracing.config.TracingConfiguration;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 
 import java.util.ArrayList;
@@ -32,6 +36,16 @@ public class TracingConfigManager {
     private final ConfigVersionManager configVersionManager;
     private final SamplingConfigurationValidator samplingValidator;
 
+    /**
+     * P19 盲区整改（2026-12-02）：createNewVersion=false 分支此前裸写 v0 不产生
+     * 版本信号也不广播，跨副本无法感知。可选注入，组件缺位时退化旧行为。
+     */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
+
     private static final String CURRENT_KEY = ConfigKeys.CURRENT_CONFIG_KEY;
 
     public TracingConfigManager(final StoreManager storeManager,
@@ -42,6 +56,21 @@ public class TracingConfigManager {
         this.configMergeService = configMergeService;
         this.configVersionManager = configVersionManager;
         this.samplingValidator = samplingValidator;
+    }
+
+    /**
+     * P19 范式统一出口：版本快照（计数器分配）+ v0 当前行 + 事务提交后广播，
+     * 与 {@code StoreConfigRepository#persistWithVersionSignal} 同款。
+     */
+    private void persistWithVersionSignal(final Map<String, Object> config) {
+        if (versionAllocator != null) {
+            final int next = versionAllocator.allocate(CURRENT_KEY);
+            storeManager.saveConfigVersion(CURRENT_KEY, config, next);
+        }
+        storeManager.saveConfig(CURRENT_KEY, config);
+        if (configChangePublisher != null) {
+            configChangePublisher.publishConfigChanged("tracing-config");
+        }
     }
 
     /**
@@ -78,6 +107,7 @@ public class TracingConfigManager {
      * @param samplingConfig 新的采样配置
      * @param createNewVersion 是否创建新版本
      */
+    @Transactional
     public void updateTracingSamplingConfig(final Map<String, Object> samplingConfig,
                                             final boolean createNewVersion) {
         logger.info("更新追踪采样配置");
@@ -111,8 +141,8 @@ public class TracingConfigManager {
             // 保存为新版本并刷新配置
             configVersionManager.saveAsNewVersion(currentConfig);
         } else {
-            // 直接保存配置但不创建新版本
-            storeManager.saveConfig(CURRENT_KEY, currentConfig);
+            // 不建版本但同样产生版本信号 + 广播（P19 盲区整改，2026-12-02）
+            persistWithVersionSignal(currentConfig);
         }
 
         logger.info("追踪采样配置更新成功");
@@ -350,6 +380,7 @@ public class TracingConfigManager {
      * @param traceConfigMap   追踪配置 Map
      * @param createNewVersion 是否创建新版本
      */
+    @Transactional
     public void updateTraceConfig(final Map<String, Object> traceConfigMap, final boolean createNewVersion) {
         logger.info("更新追踪配置");
 
@@ -366,7 +397,7 @@ public class TracingConfigManager {
         if (createNewVersion) {
             configVersionManager.saveAsNewVersion(currentConfig);
         } else {
-            storeManager.saveConfig(CURRENT_KEY, currentConfig);
+            persistWithVersionSignal(currentConfig);
         }
 
         logger.info("追踪配置更新成功");
@@ -377,6 +408,7 @@ public class TracingConfigManager {
      *
      * @param createNewVersion 是否创建新版本
      */
+    @Transactional
     public void deleteTraceConfig(final boolean createNewVersion) {
         logger.info("删除追踪配置");
 
@@ -393,7 +425,7 @@ public class TracingConfigManager {
         if (createNewVersion) {
             configVersionManager.saveAsNewVersion(currentConfig);
         } else {
-            storeManager.saveConfig(CURRENT_KEY, currentConfig);
+            persistWithVersionSignal(currentConfig);
         }
 
         logger.info("追踪配置删除成功");

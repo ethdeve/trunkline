@@ -3,10 +3,14 @@ package org.unreal.modelrouter.config.core.manager;
 import org.unreal.modelrouter.persistence.store.ConfigKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
 import org.unreal.modelrouter.config.core.ConfigMergeService;
 import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.router.model.ModelRouterProperties;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 
 import java.util.ArrayList;
@@ -31,6 +35,16 @@ public class InstanceManager {
 
     private final StoreManager storeManager;
     private final ConfigMergeService configMergeService;
+
+    /**
+     * P19 盲区整改（2026-12-02）：私有 saveConfig 此前裸写 v0 不产生版本信号
+     * 也不广播，跨副本无法感知实例增删改。可选注入，组件缺位时退化旧行为。
+     */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
 
     private static final String CURRENT_KEY = ConfigKeys.CURRENT_CONFIG_KEY;
 
@@ -138,7 +152,8 @@ public class InstanceManager {
      * @param instanceId 实例 ID
      * @param instanceConfig 实例配置（强类型）
      */
-    public void updateServiceInstance(final String serviceType, final String instanceId, 
+    @Transactional
+    public void updateServiceInstance(final String serviceType, final String instanceId,
                                       final ModelInstanceConfiguration instanceConfig) {
         if (instanceConfig == null) {
             throw new IllegalArgumentException("实例配置不能为空");
@@ -177,6 +192,7 @@ public class InstanceManager {
     /**
      * 更新服务实例（从 ModelRouterProperties.ModelInstance 转换）
      */
+    @Transactional
     public void updateServiceInstance(final String serviceType, final String instanceId,
                                       final ModelRouterProperties.ModelInstance instanceConfig) {
         if (instanceConfig == null) {
@@ -208,6 +224,7 @@ public class InstanceManager {
      * @param serviceType 服务类型
      * @param instanceId 实例 ID
      */
+    @Transactional
     public void deleteServiceInstance(final String serviceType, final String instanceId) {
         logger.info("删除服务 {} 的实例 {}", serviceType, instanceId);
 
@@ -265,6 +282,7 @@ public class InstanceManager {
      * @param serviceType 服务类型
      * @param operations 批量操作
      */
+    @Transactional
     public void batchUpdateServiceInstances(final String serviceType, final List<InstanceOperation> operations) {
         logger.info("批量更新服务 {} 的实例，共 {} 个操作", serviceType, operations.size());
 
@@ -415,10 +433,19 @@ public class InstanceManager {
     }
 
     /**
-     * 保存配置
+     * 保存配置（P19 盲区整改，2026-12-02）：版本快照（计数器分配）+ v0 当前行
+     * + 事务提交后广播，与 {@code StoreConfigRepository#persistWithVersionSignal} 同款。
+     * 事务由调用方 public 方法提供（计数器分配为 MANDATORY 传播）。
      */
     private void saveConfig(final Map<String, Object> config) {
+        if (versionAllocator != null) {
+            final int next = versionAllocator.allocate(CURRENT_KEY);
+            storeManager.saveConfigVersion(CURRENT_KEY, config, next);
+        }
         storeManager.saveConfig(CURRENT_KEY, config);
+        if (configChangePublisher != null) {
+            configChangePublisher.publishConfigChanged("instance-config");
+        }
     }
 
     /**

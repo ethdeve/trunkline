@@ -48,7 +48,28 @@ public record ModelInstanceConfiguration(
      * 检查实例是否活跃
      */
     public boolean isActive() {
-        return "active".equals(status) || status == null;
+        return isActiveStatus(status);
+    }
+
+    /**
+     * 实例启用状态的统一判定（F5 状态口径分裂修复）。
+     *
+     * <p>历史上管理面接受 {@code ENABLED/enabled} 并原样落库（{@code ServiceInstanceManager:342}
+     * 的 {@code toUpperCase()}），而路由侧只认 {@code active}，导致按管理语义建的实例被静默过滤、
+     * 只报「Pool has no available members」。此处统一：{@code null}（默认）、{@code active}、
+     * {@code enabled} 三者（大小写不敏感）均视为启用；其余（inactive/error/disabled）视为停用。
+     * 所有运行时过滤点（SelectInstanceOptimizer / ServiceInstanceSelector / AdapterTracingManager）
+     * 共用本方法，避免口径再次漂移。</p>
+     *
+     * @param status 实例状态字符串，可为 null
+     * @return true 表示启用
+     */
+    public static boolean isActiveStatus(final String status) {
+        if (status == null) {
+            return true;
+        }
+        final String normalized = status.trim().toLowerCase();
+        return normalized.isEmpty() || "active".equals(normalized) || "enabled".equals(normalized);
     }
 
     /**

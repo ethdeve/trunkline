@@ -283,14 +283,14 @@ class ConfigurationServiceTest {
             // When
             configurationService.updateServiceConfigDto("gpustack", request);
 
-            // Then
-            verify(storeManager).saveConfig(anyString(), any());
+            // Then：P19 盲区整改（2026-12-02）删除冗余裸写 saveConfig，v0 当前行写入
+            // 职责转移到 saveAsNewVersion 内部（快照 + v0 双写），故只验证后者
             verify(configVersionManager).saveAsNewVersion(any(), anyString(), any());
             verify(eventPublisher).publishEvent(any(ConfigSyncEvent.class));
         }
 
         @Test
-        @DisplayName("issue #707: DTO 更新后本机注册表 refreshFromMergedConfig 被调用恰 1 次（saveConfig 之后）")
+        @DisplayName("issue #707: DTO 更新后本机注册表 refreshFromMergedConfig 被调用恰 1 次（版本写入之后）")
         void testUpdateServiceConfigDtoRefreshesLocalRegistry() {
             // Given
             UpdateServiceConfigRequest request = new UpdateServiceConfigRequest();
@@ -305,9 +305,10 @@ class ConfigurationServiceTest {
             // When
             configurationService.updateServiceConfigDto("gpustack", request);
 
-            // Then：修复前 refreshFromMergedConfig 调用 0 次（本机缓存不刷新，路由/查询仍返回旧值）
-            InOrder inOrder = inOrder(storeManager, modelServiceRegistry);
-            inOrder.verify(storeManager).saveConfig(anyString(), any());
+            // Then：修复前 refreshFromMergedConfig 调用 0 次（本机缓存不刷新，路由/查询仍返回旧值）。
+            // P19 盲区整改后版本写入点为 saveAsNewVersion（内部完成快照 + v0 双写）
+            InOrder inOrder = inOrder(configVersionManager, modelServiceRegistry);
+            inOrder.verify(configVersionManager).saveAsNewVersion(any(), anyString(), any());
             inOrder.verify(modelServiceRegistry, times(1)).refreshFromMergedConfig();
         }
     }

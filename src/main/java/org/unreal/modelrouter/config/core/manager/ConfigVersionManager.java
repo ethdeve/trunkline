@@ -11,7 +11,10 @@ import org.unreal.modelrouter.config.event.ConfigSyncEvent;
 import org.unreal.modelrouter.config.version.ConfigMetadata;
 import org.unreal.modelrouter.config.version.VersionInfo;
 import org.unreal.modelrouter.persistence.store.StoreManager;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
 import org.unreal.modelrouter.common.util.SecurityUtils;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -53,6 +56,17 @@ public class ConfigVersionManager {
      */
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
+
+    /**
+     * P19 版本分配器（方案 A）：可选注入以兼容既有多参数构造器单测；
+     * 生产上下文必有该 bean。为 null 时回退旧逻辑（快照 max+1），仅用于测试桩。
+     */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    /** P19：跨副本配置变更广播（afterCommit），可选注入兼容单测。 */
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
 
     // 记录最近版本创建的时间，用于检测短时间内的重复创建
     private volatile long lastVersionCreationTime = 0;
@@ -145,6 +159,7 @@ public class ConfigVersionManager {
      * @param userId      用户 ID
      * @return 新版本号
      */
+    @Transactional
     public int saveAsNewVersion(final Map<String, Object> config, final String description, final String userId) {
         versionCreationLock.lock();
         try {
@@ -180,8 +195,8 @@ public class ConfigVersionManager {
                 logger.info("创建新的配置元数据");
             }
 
-            // E1: 版本号来自持久化序列——DB 快照 max + 1（唯一约束兜底单调）
-            final int newVersion = getActualCurrentVersion() + 1;
+            // P19 方案 A：版本号来自计数器表事务内原子递增（与快照清理解耦、并发安全）
+            final int newVersion = allocateVersion();
             logger.info("生成新版本号：{}", newVersion);
 
             // 1. 追加版本快照（不可变，isLatest=false）
@@ -208,6 +223,11 @@ public class ConfigVersionManager {
             storeManager.saveConfig(CURRENT_KEY, config);
             logger.debug("当前生效配置已更新（v0 当前行）");
 
+            // P19：事务提交后广播跨副本变更信号（事件丢失由轮询兜底）
+            if (configChangePublisher != null) {
+                configChangePublisher.publishConfigChanged("main-config");
+            }
+
             logger.info("已保存配置为新版本：{}", newVersion);
             return newVersion;
         } catch (Exception e) {
@@ -225,8 +245,9 @@ public class ConfigVersionManager {
      *
      * @param version 版本号
      */
+    @Transactional
     public void applyVersion(final int version) {
-        // saveAsNewVersion 与 applyVersion 都会 getActualCurrentVersion()+1，
+        // saveAsNewVersion 与 applyVersion 都会分配新版本，
         // 并发时可能算出同一个版本号并互相覆盖快照/指针，因此复用同一把锁。
         versionCreationLock.lock();
         try {
@@ -265,7 +286,7 @@ public class ConfigVersionManager {
             }
 
             // 6. 原子性应用配置：追加新快照 + 重写当前行 + 移动指针
-            final int appliedVersion = getActualCurrentVersion() + 1;
+            final int appliedVersion = allocateVersion();
             try {
                 // 6a. E1: 目标版本内容作为新版本快照追加（历史行不被改写）
                 if (appliedVersion != version) {
@@ -400,6 +421,16 @@ public class ConfigVersionManager {
      *
      * @return 当前配置版本号，如果不存在则返回 0
      */
+    /**
+     * P19 版本分配：优先走计数器表（方案 A）；测试桩未注入分配器时回退旧逻辑（快照 max+1）。
+     */
+    private int allocateVersion() {
+        if (versionAllocator != null) {
+            return versionAllocator.allocate(CURRENT_KEY);
+        }
+        return getActualCurrentVersion() + 1;
+    }
+
     public int getActualCurrentVersion() {
         // E1: 指针语义优先（currentVersion 是基本型 int，clean() 会置 -99，
         // 用 > 0 过滤无效/未初始化指针）

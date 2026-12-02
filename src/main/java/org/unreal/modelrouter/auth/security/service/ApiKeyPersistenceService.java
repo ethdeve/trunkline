@@ -5,9 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.unreal.modelrouter.auth.security.config.properties.ApiKey;
 import org.unreal.modelrouter.auth.security.model.UsageStatistics;
 import org.unreal.modelrouter.auth.security.util.ApiKeyHashUtil;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 
 import java.util.ArrayList;
@@ -38,6 +41,13 @@ public class ApiKeyPersistenceService {
     @Autowired(required = false)
     private ApiKeyLookupIndex apiKeyLookupIndex;
 
+    /** P19：版本分配器（方案 A）与配置变更广播（afterCommit）。 */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
+
     public ApiKeyPersistenceService(final StoreManager storeManager,
                                      final ObjectMapper objectMapper) {
         this.storeManager = storeManager;
@@ -49,15 +59,23 @@ public class ApiKeyPersistenceService {
      *
      * @param apiKeyCache API Key 缓存（keyHash -> ApiKey）
      */
+    @Transactional
     public void saveApiKeysToStore(final Map<String, ApiKey> apiKeyCache) {
-        try {
-            List<ApiKey> apiKeys = new ArrayList<>(apiKeyCache.values());
-            Map<String, Object> config = new HashMap<>();
-            config.put(STORE_API_KEYS, apiKeys);
-            storeManager.saveConfig(API_KEYS_STORE_KEY, config);
-            log.debug("保存了 {} 个API Key到存储", apiKeys.size());
-        } catch (Exception e) {
-            log.error("保存API Key数据失败", e);
+        List<ApiKey> apiKeys = new ArrayList<>(apiKeyCache.values());
+        Map<String, Object> config = new HashMap<>();
+        config.put(STORE_API_KEYS, apiKeys);
+        // P19 双写：先追加快照行喂版本线，再覆盖 v0 当前行。
+        // 13 个管理面调用点全部收敛于此方法——改一处即全覆盖；高频用量回写走
+        // saveSingleApiKeyToStore(mutateConfig)，天然不追快照、不受影响。
+        if (versionAllocator != null) {
+            final int next = versionAllocator.allocate(API_KEYS_STORE_KEY);
+            storeManager.saveConfigVersion(API_KEYS_STORE_KEY, config, next);
+        }
+        storeManager.saveConfig(API_KEYS_STORE_KEY, config);
+        log.debug("保存了 {} 个API Key到存储", apiKeys.size());
+        // P19：事务提交后再广播，避免接收副本读到未提交数据
+        if (configChangePublisher != null) {
+            configChangePublisher.publishConfigChanged("api-keys");
         }
     }
 
@@ -71,6 +89,11 @@ public class ApiKeyPersistenceService {
      *
      * <p>目标 Key 必须以调用方在 per-Key 锁内冻结的 JSON 快照传入——
      * 若直接传活对象，序列化期间并发的用量写入会撕裂 JSON 或写入中间态。</p>
+     *
+     * <p><b>P19 定性（2026-12-02 清点修正）：确认无需跨副本广播。</b>
+     * 本方法仅服务用量统计高频回写（每请求计数），不是管理面配置变更；
+     * 接入 config.changed 广播会造成每请求一个事件的风暴。跨副本用量
+     * 最终一致由既有 #162 缓存刷新机制承担，不走 P19 版本信号线。</p>
      *
      * @param keyHash    目标 Key 的哈希（存储主键）
      * @param frozenJson 目标 Key 的冻结 JSON 快照

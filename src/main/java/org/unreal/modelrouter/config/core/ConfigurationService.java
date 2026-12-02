@@ -270,7 +270,9 @@ public class ConfigurationService {
                     serviceConfigUpdateService.buildServiceConfigUpdate(existingServiceConfig, request);
 
             services.put(serviceType, newConfig);
-            storeManager.saveConfig(ConfigKeys.CURRENT_CONFIG_KEY, currentConfig);
+            // P19 盲区整改（2026-12-02）：删除冗余裸写 saveConfig——下一行
+            // saveAsNewVersion 内部已写版本快照 + v0 当前行（双写），裸写不仅重复，
+            // 还留下「版本快照生成前 v0 已被改成中间态」的竞态窗口。
             configVersionManager.saveAsNewVersion(
                     currentConfig, "更新服务配置: " + serviceType, SecurityUtils.getCurrentUserId());
             instanceConfigService.refreshRuntimeConfig();

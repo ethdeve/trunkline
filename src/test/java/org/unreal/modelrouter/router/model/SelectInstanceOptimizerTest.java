@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.router.checker.ServiceStateManager;
 import org.unreal.modelrouter.router.circuitbreaker.CircuitBreakerManager;
 import org.unreal.modelrouter.router.model.ModelRouterProperties.ModelInstance;
@@ -15,6 +16,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 /**
  * SelectInstanceOptimizer.filterByTags 单元测试
@@ -42,6 +46,46 @@ class SelectInstanceOptimizerTest {
         i.setStatus("active");
         i.setTags(tags);
         return i;
+    }
+
+    @Nested
+    @DisplayName("F5 实例状态口径统一（active/enabled 均视为启用）")
+    class StatusNormalizationTests {
+
+        @Test
+        @DisplayName("F5-1: ENABLED/enabled/ACTIVE/active/null 均视为启用")
+        void enabledStatusesAreActive() {
+            assertAll(
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus("ENABLED")),
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus("enabled")),
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus("ACTIVE")),
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus("active")),
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus(null)),
+                    () -> assertTrue(ModelInstanceConfiguration.isActiveStatus("")));
+        }
+
+        @Test
+        @DisplayName("F5-2: inactive/error/disabled 视为停用")
+        void inactiveStatusesAreNotActive() {
+            assertAll(
+                    () -> assertFalse(ModelInstanceConfiguration.isActiveStatus("INACTIVE")),
+                    () -> assertFalse(ModelInstanceConfiguration.isActiveStatus("error")),
+                    () -> assertFalse(ModelInstanceConfiguration.isActiveStatus("disabled")));
+        }
+
+        @Test
+        @DisplayName("F5-3: 管理面按 ENABLED 落库的实例经状态过滤器后不被静默过滤")
+        void enabledInstancePassesAvailabilityFilter() {
+            ModelInstance enabled = instance("inst-enabled", Map.of());
+            enabled.setStatus("ENABLED");
+            when(serviceStateManager.isInstanceHealthy(anyString(), any())).thenReturn(true);
+            when(circuitBreakerManager.canExecute(anyString(), anyString())).thenReturn(true);
+
+            List<ModelInstance> result = optimizer.filterHealthyInstances(
+                    List.of(enabled), ModelServiceRegistry.ServiceType.chat);
+
+            assertEquals(1, result.size(), "ENABLED 实例应被状态过滤器保留，而非 No instances");
+        }
     }
 
     @Nested

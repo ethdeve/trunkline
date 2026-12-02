@@ -4,7 +4,11 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.unreal.modelrouter.config.cluster.ConfigChangePublisher;
+import org.unreal.modelrouter.persistence.store.ConfigVersionAllocator;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 import org.unreal.modelrouter.router.pool.model.PoolDefinition;
 
@@ -26,6 +30,13 @@ public class PoolPersistenceService {
     private final StoreManager storeManager;
     private final ObjectMapper objectMapper;
 
+    /** P19：池版本线走统一计数器，广播走 afterCommit；可选注入兼容单测构造器。 */
+    @Autowired(required = false)
+    private ConfigVersionAllocator versionAllocator;
+
+    @Autowired(required = false)
+    private ConfigChangePublisher configChangePublisher;
+
     public PoolPersistenceService(final StoreManager storeManager,
                                   final ObjectMapper objectMapper) {
         this.storeManager = storeManager;
@@ -35,15 +46,26 @@ public class PoolPersistenceService {
     /**
      * 保存全部资源池定义
      */
+    @Transactional
     public void saveAll(final List<PoolDefinition> pools) {
         try {
             Map<String, Object> configMap = new HashMap<>();
             for (PoolDefinition pool : pools) {
                 configMap.put(pool.getPoolName(), pool);
             }
+            // P19 双写：池不是 JPA 表、零迁移，但 saveConfig 只覆盖 v0 当前行不产生版本信号，
+            // 必须追加快照才能让跨副本轮询感知变化。
+            if (versionAllocator != null) {
+                final int next = versionAllocator.allocate(STORE_KEY);
+                storeManager.saveConfigVersion(STORE_KEY, configMap, next);
+            }
             storeManager.saveConfig(STORE_KEY, configMap);
             logger.debug("保存 {} 条资源池定义", pools.size());
+            if (configChangePublisher != null) {
+                configChangePublisher.publishConfigChanged("pool");
+            }
         } catch (Exception e) {
+            // 保留既有降级契约：持久化失败时仅内存模式可用（池不是 P19 明确要求修吞异常的路径）
             logger.warn("保存资源池定义失败，降级为仅内存模式: {}", e.getMessage());
         }
     }
@@ -85,7 +107,12 @@ public class PoolPersistenceService {
 
     /**
      * 保存单条资源池
+     *
+     * <p>必须加 {@code @Transactional}：本方法内部自调用 {@code saveAll} 不走 Spring 代理，
+     * 事务只能由本入口开启（多副本联测实测：否则版本分配器的 MANDATORY 传播抛
+     * 「No existing transaction」，写入被 catch 降级为仅内存模式，池永远进不了共享库）。</p>
      */
+    @Transactional
     public void save(final PoolDefinition pool) {
         List<PoolDefinition> pools = loadAll();
         pools.removeIf(p -> p.getPoolName().equals(pool.getPoolName()));
@@ -95,7 +122,10 @@ public class PoolPersistenceService {
 
     /**
      * 删除单条资源池
+     *
+     * <p>同 {@link #save}：入口必须自带事务（自调用 saveAll 不经代理）。</p>
      */
+    @Transactional
     public void remove(final String poolName) {
         List<PoolDefinition> pools = loadAll();
         if (pools.removeIf(p -> p.getPoolName().equals(poolName))) {

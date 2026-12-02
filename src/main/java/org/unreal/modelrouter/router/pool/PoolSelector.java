@@ -109,6 +109,18 @@ public class PoolSelector {
         LOGGER.info("资源池已加载 {} 个（租户 {}）", snapshot.size(), tenantId);
     }
 
+    /**
+     * P19 #9：失效全部租户的池桶，供跨副本同步线程调用。
+     *
+     * <p>后台同步线程没有 TenantContext，不能直接 reload 某个租户的桶；清空全部桶后，
+     * 各租户读路径经 {@link #currentPools()} 惰性回填时自动从共享库加载最新配置。
+     * 与 {@link #reloadPools(List)} 的「写请求只影响当前租户」语义互补。</p>
+     */
+    public void invalidateAllTenants() {
+        poolsByTenant.clear();
+        LOGGER.info("资源池租户桶已全部失效（跨副本配置变更），下次读路径将重新加载");
+    }
+
     /** 当前请求租户；无上下文时回落单租户 default（社区版行为不变）。 */
     private String currentTenantId() {
         return org.unreal.modelrouter.enterprise.config.TenantContextHolder.currentTenantId();

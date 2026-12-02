@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.unreal.modelrouter.common.exception.NoAvailableInstanceException;
+import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.router.checker.ServiceStateManager;
 import org.unreal.modelrouter.router.circuitbreaker.CircuitBreakerManager;
 import org.unreal.modelrouter.router.loadbalancer.LoadBalancer;
@@ -154,8 +155,7 @@ public class ServiceInstanceSelector {
         // 检查是否有匹配模型名的实例
         List<ModelRouterProperties.ModelInstance> modelInstances = allInstances.stream()
                 .filter(instance -> modelName.equals(instance.getName()))
-                .filter(instance -> instance.getStatus() != null
-                        && "active".equalsIgnoreCase(instance.getStatus()))
+                .filter(instance -> ModelInstanceConfiguration.isActiveStatus(instance.getStatus()))
                 .collect(Collectors.toList());
 
         if (modelInstances.isEmpty()) {

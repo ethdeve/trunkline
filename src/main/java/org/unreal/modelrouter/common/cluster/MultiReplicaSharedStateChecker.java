@@ -1,6 +1,7 @@
 package org.unreal.modelrouter.common.cluster;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationListener;
@@ -44,6 +45,10 @@ public class MultiReplicaSharedStateChecker implements ApplicationListener<Appli
 
     private final Environment environment;
 
+    /** P19 #8：事件总线实际装配判定（延迟注入，避免与 ClusterEventBus 配置循环依赖）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ObjectProvider<ClusterEventBus> eventBusProvider;
+
     /** 最近一次自检结果；未执行检查时为空评估。 */
     private volatile MultiReplicaSharedStateGate.Assessment assessment =
             new MultiReplicaSharedStateGate.Assessment(false, List.of());
@@ -83,6 +88,7 @@ public class MultiReplicaSharedStateChecker implements ApplicationListener<Appli
         }
 
         assessment = MultiReplicaSharedStateGate.assess(multiReplica, readSwitches());
+        checkConfigSyncSwitches(multiReplica, mode);
 
         if (!assessment.needsAttention()) {
             if (multiReplica) {
@@ -97,6 +103,36 @@ public class MultiReplicaSharedStateChecker implements ApplicationListener<Appli
         MultiReplicaSharedStateGate.enforce(mode, assessment);
         log.warn("{}{}", MultiReplicaSharedStateGate.describe(assessment),
                 failHealth ? "（按配置，/actuator/health 将一并报告 DOWN）" : "");
+    }
+
+    /**
+     * P19 #8：多副本下 config-sync 关闭或事件总线未跨副本装配时告警。
+     *
+     * <p>不并入 {@link MultiReplicaSharedStateGate#SHARED_STATE_SWITCHES}：那 5 项是纯配置键判定，
+     * 而 config-sync 的有效性要看 {@link ClusterEventBus#isClusterWide()} 的实际装配结果
+     * （配置写了 true 但 Redis 不可用时仍是 Local 实现）。附加告警不改变原判定。</p>
+     */
+    private void checkConfigSyncSwitches(final boolean multiReplica,
+                                         final MultiReplicaSharedStateGate.Mode mode) {
+        if (!multiReplica) {
+            return;
+        }
+        final boolean syncEnabled = environment.getProperty(
+                "trunkline.cluster.config-sync.enabled", Boolean.class, Boolean.TRUE);
+        final boolean clusterWide = eventBusProvider != null
+                && eventBusProvider.getIfAvailable() != null
+                && eventBusProvider.getIfAvailable().isClusterWide();
+        if (syncEnabled && clusterWide) {
+            return;
+        }
+        final String message = "多副本部署但配置热生效不完整：" + (syncEnabled ? "" : "config-sync.enabled=false；")
+                + (clusterWide ? "" : "事件总线未跨副本装配（trunkline.cluster.events.enabled=false 或 Redis 不可用，"
+                + "退化为轮询兜底）");
+        if (mode == MultiReplicaSharedStateGate.Mode.FAIL) {
+            log.warn("{}（mode=FAIL 但不阻断启动：config-sync 有轮询兜底，非 fail-closed 项）", message);
+        } else {
+            log.warn("{}", message);
+        }
     }
 
     private Map<String, Boolean> readSwitches() {

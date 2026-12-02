@@ -6,7 +6,9 @@ import org.mockito.Mockito;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
 import org.springframework.data.redis.core.ReactiveRedisTemplate;
+import org.unreal.modelrouter.auth.security.cache.JwtBlacklistCacheManager;
 import org.unreal.modelrouter.auth.security.config.RedisJwtCacheConfiguration;
+import org.unreal.modelrouter.auth.security.monitoring.JwtRedisHealthMonitor;
 import org.unreal.modelrouter.persistence.jpa.JpaStoreManager;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 import org.unreal.modelrouter.persistence.store.StoreManagerConfiguration;
@@ -41,6 +43,15 @@ class MultiReplicaSwitchesWiringTest {
             .withUserConfiguration(StoreManagerConfiguration.class)
             .withBean(JpaStoreManager.class, () -> Mockito.mock(JpaStoreManager.class));
 
+    /** F1：monitor 强依赖 blacklist cache + health checker，缺任一依赖开关时不得装配。 */
+    private final ApplicationContextRunner jwtMonitorRunner = new ApplicationContextRunner()
+            .withUserConfiguration(JwtRedisHealthMonitor.class)
+            .withBean("reactiveStringRedisTemplate", ReactiveRedisTemplate.class,
+                    () -> Mockito.mock(ReactiveRedisTemplate.class))
+            .withBean(JwtBlacklistCacheManager.class, () -> Mockito.mock(JwtBlacklistCacheManager.class))
+            .withBean(RedisJwtCacheConfiguration.RedisJwtHealthChecker.class,
+                    () -> Mockito.mock(RedisJwtCacheConfiguration.RedisJwtHealthChecker.class));
+
     @Test
     @DisplayName("JWT Redis 开关打开后，不再自建连接工厂与专用模板")
     void jwtRedisConfigurationCreatesNoOwnConnection() {
@@ -55,6 +66,25 @@ class MultiReplicaSwitchesWiringTest {
             assertFalse(context.containsBean("jwtReactiveRedisTemplate"),
                     "不应再注册 jwtReactiveRedisTemplate");
         });
+    }
+
+    @Test
+    @DisplayName("F1：仅开 persistence Redis 不装配 JwtRedisHealthMonitor（缺 blacklist bean 不再启动失败）")
+    void jwtMonitorSkippedWhenBlacklistRedisDisabled() {
+        jwtMonitorRunner.withPropertyValues("trunkline.security.jwt.persistence.redis.enabled=true")
+                .run(context -> assertFalse(context.containsBean("jwtRedisHealthIndicator"),
+                        "blacklist.redis.enabled 未开时 JwtBlacklistCacheManager 不存在，"
+                                + "monitor 必须同进退跳过装配，否则启动期 NoSuchBeanDefinitionException"));
+    }
+
+    @Test
+    @DisplayName("F1：persistence + blacklist Redis 双开才装配 JwtRedisHealthMonitor")
+    void jwtMonitorWiredWhenBothRedisSwitchesEnabled() {
+        jwtMonitorRunner.withPropertyValues(
+                        "trunkline.security.jwt.persistence.redis.enabled=true",
+                        "trunkline.security.jwt.blacklist.redis.enabled=true")
+                .run(context -> assertNotNull(context.getBean("jwtRedisHealthIndicator"),
+                        "两个依赖开关都开时 monitor 应正常装配"));
     }
 
     @Test

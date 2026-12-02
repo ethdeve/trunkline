@@ -55,6 +55,14 @@ public class InstanceRateLimitEntity {
     @Column(name = "client_ip_enable")
     private Boolean clientIpEnable = false;
 
+    /**
+     * P19 V4 加列：跨副本版本线。写路径在同事务内 +1，ClusterConfigSyncService 按
+     * MAX(version) 比较触发其它副本重载运行时限流桶。
+     */
+    @Column(name = "version", nullable = false)
+    @Builder.Default
+    private Integer version = 0;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

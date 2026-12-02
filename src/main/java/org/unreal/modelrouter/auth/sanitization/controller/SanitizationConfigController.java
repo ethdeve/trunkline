@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.unreal.modelrouter.auth.sanitization.SanitizationService;
 import org.unreal.modelrouter.auth.sanitization.impl.DefaultSanitizationService;
+import org.unreal.modelrouter.auth.security.config.SecurityConfigurationManager;
 import org.unreal.modelrouter.auth.security.config.properties.SanitizationConfig;
 import org.unreal.modelrouter.auth.security.config.properties.SecurityProperties;
 import org.unreal.modelrouter.auth.security.model.RuleType;
@@ -42,13 +43,16 @@ public class SanitizationConfigController {
     private final SecurityProperties securityProperties;
     private final SanitizationService sanitizationService;
     private final DefaultSanitizationService defaultSanitizationService;
+    private final SecurityConfigurationManager securityConfigurationManager;
 
     public SanitizationConfigController(final SecurityProperties securityProperties,
                                         final SanitizationService sanitizationService,
-                                        final DefaultSanitizationService defaultSanitizationService) {
+                                        final DefaultSanitizationService defaultSanitizationService,
+                                        final SecurityConfigurationManager securityConfigurationManager) {
         this.securityProperties = securityProperties;
         this.sanitizationService = sanitizationService;
         this.defaultSanitizationService = defaultSanitizationService;
+        this.securityConfigurationManager = securityConfigurationManager;
     }
 
     @GetMapping
@@ -83,10 +87,16 @@ public class SanitizationConfigController {
             return Mono.error(ApiException.of("INVALID_REQUEST", String.join("; ", errors)));
         }
 
-        return defaultSanitizationService.rebuildRulesFromProperties()
-                .then(sanitizationService.getAllRules().defaultIfEmpty(List.of()))
+        // P19：先落库（security-config 版本线：计数器分配 + 快照/v0 + 提交后广播），
+        // 其它副本由 ClusterConfigSyncService 同步刷新。落库失败则整个请求失败，
+        // 避免「内存改了库里没有」的静默漂移（池写入事务缺失事故的教训）。
+        // 注意 getAllRules() 返回的 Mono.just 在组装期就冻结规则快照，
+        // 必须 defer 到 rebuild 完成后再取，否则响应里的 ruleCount 是旧值。
+        return Mono.fromRunnable(() -> securityConfigurationManager.persistSanitizationRuntime())
+                .then(defaultSanitizationService.rebuildRulesFromProperties())
+                .then(Mono.defer(() -> sanitizationService.getAllRules().defaultIfEmpty(List.of())))
                 .map(rules -> {
-                    log.info("脱敏配置已热更新并重建规则");
+                    log.info("脱敏配置已热更新、持久化并重建规则");
                     return ResponseEntity.ok(RouterResponse.success(buildSnapshot(rules), "脱敏配置已更新"));
                 });
     }
