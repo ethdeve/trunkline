@@ -97,6 +97,7 @@ class ClaudeAdapterTest {
             return getAuthorizationHeader(authorization, adapterType);
         }
         public Map<String, String> getAdditionalHeadersPublic() { return getAdditionalHeaders(); }
+        public String transformStreamChunkPublic(String chunk) { return transformStreamChunk(chunk); }
     }
 
     // ========== 基本能力测试 ==========
@@ -397,6 +398,84 @@ class ClaudeAdapterTest {
             Object unknownRequest = "unknown request";
             Object result = adapter.transformRequestPublic(unknownRequest, "claude");
             assertSame(unknownRequest, result);
+        }
+    }
+
+    // ========== P18-b: Anthropic 流式事件 → OpenAI 分块转换 ==========
+
+    @Nested
+    @DisplayName("P18-b: transformStreamChunk 块转换")
+    class TransformStreamChunkTests {
+
+        @Test
+        @DisplayName("message_start → 首块（role=assistant，无正文）")
+        void shouldConvertMessageStartToRoleChunk() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"type\":\"message_start\",\"message\":{\"model\":\"claude-sonnet-4\","
+                            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("chat.completion.chunk", json.get("object").asText());
+            assertEquals("assistant", json.get("choices").get(0).get("delta").get("role").asText());
+            assertFalse(json.get("choices").get(0).get("delta").has("content"));
+        }
+
+        @Test
+        @DisplayName("content_block_delta → 正文增量分块")
+        void shouldConvertContentBlockDeltaToContentChunk() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"type\":\"content_block_delta\",\"index\":0,"
+                            + "\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("你好", json.get("choices").get(0).get("delta").get("content").asText());
+            assertTrue(json.get("choices").get(0).get("finish_reason").isNull());
+        }
+
+        @Test
+        @DisplayName("message_delta(end_turn) → finish_reason=stop")
+        void shouldConvertMessageDeltaToFinishReason() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+                            + "\"usage\":{\"output_tokens\":42}}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("stop", json.get("choices").get(0).get("finish_reason").asText());
+        }
+
+        @Test
+        @DisplayName("message_delta(max_tokens) → finish_reason=length")
+        void shouldMapMaxTokensToLength() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("length", json.get("choices").get(0).get("finish_reason").asText());
+        }
+
+        @Test
+        @DisplayName("message_stop → [DONE] 终止标记")
+        void shouldConvertMessageStopToDoneMarker() {
+            assertEquals("[DONE]", adapter.transformStreamChunkPublic("{\"type\":\"message_stop\"}"));
+        }
+
+        @Test
+        @DisplayName("ping / content_block_start / content_block_stop → null（不下发）")
+        void shouldDropNoiseEvents() {
+            assertNull(adapter.transformStreamChunkPublic("{\"type\":\"ping\"}"));
+            assertNull(adapter.transformStreamChunkPublic(
+                    "{\"type\":\"content_block_start\",\"index\":0,"
+                            + "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"));
+            assertNull(adapter.transformStreamChunkPublic("{\"type\":\"content_block_stop\",\"index\":0}"));
+        }
+
+        @Test
+        @DisplayName("非 Anthropic 事件（无 type）原样透传")
+        void shouldPassThroughNonAnthropicChunk() {
+            String openAiChunk = "{\"choices\":[{\"delta\":{\"content\":\"x\"}}]}";
+            assertEquals(openAiChunk, adapter.transformStreamChunkPublic(openAiChunk));
+        }
+
+        @Test
+        @DisplayName("非法 JSON 原样透传（不抛异常）")
+        void shouldPassThroughInvalidJson() {
+            assertEquals("not-json", adapter.transformStreamChunkPublic("not-json"));
         }
     }
 }

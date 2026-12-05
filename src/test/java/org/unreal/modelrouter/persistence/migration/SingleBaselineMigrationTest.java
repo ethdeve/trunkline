@@ -37,10 +37,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (config_key, version) 扩为 (config_key, version, tenant_id)；V3（2026-11-28）
  * 把 {@code security_audit.event_type} 白名单由 17 项扩为 19 项；V4（2026-12-02，P19）
  * 建 {@code config_version_counter} 计数器表、给熔断/限速两表加 {@code version} 列、存量初始化。
- * V1 哈希必须与 v0.1.0 发布标签一致；除此之外不得再出现 V5+ 增量脚本。</p>
+ * V1 哈希必须与 v0.1.0 发布标签一致；除此之外不得再出现 V5+ 增量脚本。
+ * V7（2026-12-04，P14 登录保护）建 security_login_guard_config 单行表并把审计白名单 19→22；
+ * V9（2026-12-04，P16）给 exception_events 补归属两列；
+ * V12（2026-12-04，P9-4）建 trace_archive 失败链路排障归档表；
+ * V13（2026-12-04，P9-3）给 config_audit_log 加 trace_id 列与索引。</p>
  *
- * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 四条，
- * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true, 4|SQL|true}。</p>
+ * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 八条，
+ * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true, 4|SQL|true, 7|SQL|true, 9|SQL|true,
+ * 12|SQL|true, 13|SQL|true}。</p>
  *
  * <p>本用例替代 B4 的 {@code FlywayMigrationTest}（后者专门验存量库 V1→V4，前提已不存在）。
  * 迁移结果与实体模型的逐项一致性另由 {@code H2BaselineMatchesEntityModelTest} 与 PG 启动期
@@ -48,20 +53,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author Trunkline Team
  */
-@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4/V7/V9/V12/V13")
 class SingleBaselineMigrationTest {
 
     private static final String PARAMS = ";DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_UPPER=FALSE";
     private static final Pattern VERSION_PATTERN = Pattern.compile("V(\\d+)__");
 
     @Test
-    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4，其他增量与存量升级包均已移除")
+    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13，其他增量与存量升级包均已移除")
     void onlyBaselineAndControlledIncrementsExist() throws IOException {
         for (String dialect : List.of("h2", "postgres")) {
-            assertEquals(List.of(1, 2, 3, 4), migrationVersions(dialect),
+            assertEquals(List.of(1, 2, 3, 4, 7, 9, 12, 13), migrationVersions(dialect),
                     dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql、"
-                            + "V3__audit_event_type_whitelist.sql 与 V4__p19_config_version.sql；"
-                            + "V1 哈希须与 v0.1.0 发布标签一致，V2/V3/V4 是发布后受控增量，"
+                            + "V3__audit_event_type_whitelist.sql、V4__p19_config_version.sql、"
+                            + "V7__login_guard_config.sql、V9__exception_ownership.sql、"
+                            + "V12__trace_archive.sql 与 V13__config_audit_trace_id.sql；"
+                            + "V1 哈希须与 v0.1.0 发布标签一致，以上增量为发布后受控增量，"
                             + "不得再新增其他增量脚本（若本地构建目录有残留旧脚本，请先清理 target/classes）");
             assertNull(getClass().getResource("/db/migration/" + dialect
                             + "/V4__split_model_price_to_quota.sql"),
@@ -75,7 +82,7 @@ class SingleBaselineMigrationTest {
     }
 
     @Test
-    @DisplayName("空库顺序执行 V1+V2+V3+V4：快照列/过滤索引/model_quota/config_data 唯一键/审计白名单/版本计数器齐备")
+    @DisplayName("空库顺序执行全部增量：基线对象 + 版本计数器 + 登录保护 + 异常归属 + 追踪归档 + 审计 trace_id 齐备")
     void freshInstallRunsV1V2V3AndV4() throws SQLException {
         final String url = "jdbc:h2:mem:single_baseline_" + System.nanoTime() + PARAMS;
         Flyway.configure()
@@ -86,8 +93,9 @@ class SingleBaselineMigrationTest {
                 .load()
                 .migrate();
 
-        assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true", "4|SQL|true"), history(url),
-                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2 与 V3 各一条");
+        assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true", "4|SQL|true",
+                "7|SQL|true", "9|SQL|true", "12|SQL|true", "13|SQL|true"), history(url),
+                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2、V3、V4、V7、V9、V12 与 V13 各一条");
         assertTrue(uniqueKeyContains(url, "UK_CONFIG_DATA_KEY_VERSION", "TENANT_ID"),
                 "V2 必须把 tenant_id 纳入 config_data 唯一键");
 
@@ -103,12 +111,40 @@ class SingleBaselineMigrationTest {
         assertTrue(enumContains(url, "PRICING_RULE_CHANGED")
                         && enumContains(url, "QUOTA_AMOUNT_CHANGED"),
                 "V3 必须把计价/额度审计事件加入 security_audit.event_type 白名单");
+        // V7（P14）：登录保护单行配置表 + 三个审计事件扩白名单（19→22）
+        assertTrue(tableExists(url, "SECURITY_LOGIN_GUARD_CONFIG"),
+                "V7 必须建 security_login_guard_config 单行配置表");
+        for (String event : List.of("BRUTE_FORCE_ATTEMPT", "LOGIN_GUARD_CONFIG_CHANGED", "LOGIN_GUARD_UNLOCKED")) {
+            assertTrue(enumContains(url, event),
+                    "V7 必须把登录保护审计事件 " + event + " 加入 security_audit.event_type 白名单");
+        }
         // V4（P19 方案 A）：计数器表 + 熔断/限速版本列
         assertTrue(tableExists(url, "CONFIG_VERSION_COUNTER"),
                 "V4 必须建 config_version_counter 计数器表（版本分配与快照清理解耦）");
         assertTrue(columnExists(url, "INSTANCE_CIRCUIT_BREAKER", "VERSION")
                         && columnExists(url, "INSTANCE_RATE_LIMIT", "VERSION"),
                 "V4 必须给熔断/限速两表加 version 列，否则无法纳入跨副本版本比较");
+        // V9（P16）：异常事件归属两列 + 两个索引
+        for (String column : List.of("USER_ID", "API_KEY_ID")) {
+            assertTrue(columnExists(url, "EXCEPTION_EVENTS", column),
+                    "V9 必须给 exception_events 加归属列 " + column);
+        }
+        assertTrue(indexExists(url, "IDX_EXCEPTION_USER") && indexExists(url, "IDX_EXCEPTION_API_KEY"),
+                "V9 必须为归属两列建索引");
+        // V12（P9-4）：失败链路排障归档表，只做 7 天留存，不得含哈希/签名字段
+        assertTrue(tableExists(url, "TRACE_ARCHIVE"), "V12 必须建 trace_archive 归档表");
+        for (String column : List.of("TRACE_ID", "CREATED_AT", "SERVICE", "OPERATION",
+                "DURATION_MS", "STATUS_CODE", "ERROR_COUNT", "SPANS_JSON")) {
+            assertTrue(columnExists(url, "TRACE_ARCHIVE", column),
+                    "V12 归档表缺列 " + column);
+        }
+        assertTrue(indexExists(url, "IDX_TRACE_ARCHIVE_CREATED_AT"),
+                "V12 必须为归档表建清理索引");
+        // V13（P9-3）：只给 config_audit_log 加 trace_id，不动 config_change_audit_log
+        assertTrue(columnExists(url, "CONFIG_AUDIT_LOG", "TRACE_ID"),
+                "V13 必须给 config_audit_log 加 trace_id");
+        assertTrue(indexExists(url, "IDX_CONFIG_AUDIT_TRACE_ID"),
+                "V13 必须为 config_audit_log.trace_id 建反查索引");
     }
 
     // ==================== helpers ====================

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -24,11 +23,11 @@ class QuotaPropertiesTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 3, 14, 13, 45, 30);
 
     @Test
-    @DisplayName("默认关闭：enabled=false / failOpen=true / 60 秒落库 / 四级窗口")
-    void defaults_shouldBeDisabledAndFourWindows() {
+    @DisplayName("默认开启：enabled=true / failOpen=true / 60 秒落库 / 四级窗口")
+    void defaults_shouldBeEnabledAndFourWindows() {
         final QuotaProperties properties = new QuotaProperties();
 
-        assertFalse(properties.isEnabled(), "默认必须关闭，保证零行为变更");
+        assertTrue(properties.isEnabled(), "默认开启，对齐上游 3.8.2 #1089（旧行为显式 enabled=false 可关）");
         assertTrue(properties.isFailOpen());
         assertEquals(60L, properties.getFlushIntervalSeconds());
         assertEquals(List.of(QuotaWindow.MINUTE, QuotaWindow.HOUR, QuotaWindow.DAY, QuotaWindow.MONTH),

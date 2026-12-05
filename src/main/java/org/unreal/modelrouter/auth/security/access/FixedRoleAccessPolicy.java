@@ -239,6 +239,12 @@ public class FixedRoleAccessPolicy {
                 AccessRule.get("/api/security/audit/extended/**", AccessLevel.OPS),
                 AccessRule.write("/api/security/audit/extended/**", AccessLevel.OPS),
 
+                // P14 登录保护（LoginGuardController）：读 OPS（运维看阈值/被锁主体）、
+                // 写与解锁 ADMIN（改安全策略、放行被锁账号属高危）。未登记则 fail-closed 仅 ADMIN，
+                // 运维看不到配置页面；也不能放宽到 OPS 写，否则运维可自行解除登录锁定。
+                AccessRule.get("/api/security/login-guard/**", AccessLevel.OPS),
+                AccessRule.write("/api/security/login-guard/**", AccessLevel.ADMIN),
+
                 // 组织角色映射（GroupRoleMappingController）：2026-11-22 整改前未登记，USER
                 // 查本部门角色在 URL 层就被 403。rolesFor 精确 SELF 在前，其余 OPS 在后。
                 AccessRule.get("/api/security/group-roles/mappings/*/roles", AccessLevel.SELF),

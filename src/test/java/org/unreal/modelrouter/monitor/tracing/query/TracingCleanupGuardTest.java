@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class TracingCleanupGuardTest {
 
     private static TraceQueryService service() {
-        return new TraceQueryService(null, null, null);
+        return new TraceQueryService(null, null, null, null, null);
     }
 
     @Test

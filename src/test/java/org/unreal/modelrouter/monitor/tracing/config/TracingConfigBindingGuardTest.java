@@ -92,11 +92,17 @@ class TracingConfigBindingGuardTest {
      * <p>{@code performance.scheduler.*} 由 {@code TracingMemoryManager} / {@code TracingPerformanceMonitor}
      * 的构造器参数 {@code @Value} 读取（#182）。它们**不能**改成字段：字段注入晚于构造器，
      * 而这两个调度器正是在构造器里创建的，用字段会静默读到默认值。</p>
+     *
+     * <p>{@code archive.*} 由独立的 {@code TracingArchiveProperties}（@ConfigurationProperties
+     * prefix=trunkline.tracing.archive）绑定，不属于本测试绑定的 {@code TracingConfiguration}；
+     * 这里显式登记，避免被误判成死键（P9-4）。</p>
      */
     private static Set<String> knownNonBindingKeys() {
         return Set.of(
                 "trunkline.tracing.performance.scheduler.thread-cap",
-                "trunkline.tracing.performance.scheduler.queue-capacity");
+                "trunkline.tracing.performance.scheduler.queue-capacity",
+                "trunkline.tracing.archive.enabled",
+                "trunkline.tracing.archive.retention-days");
     }
 
     private static Set<String> names(final UnboundConfigurationPropertiesException thrown) {

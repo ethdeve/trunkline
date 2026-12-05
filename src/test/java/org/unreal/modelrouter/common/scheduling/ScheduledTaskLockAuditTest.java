@@ -94,7 +94,10 @@ class ScheduledTaskLockAuditTest {
             Map.entry("org.unreal.modelrouter.config.cluster.ClusterConfigSyncService",
                     "P19 跨副本配置同步：每副本各查一次版本并幂等刷新（全量重建），重复执行无害"),
             Map.entry("org.unreal.modelrouter.persistence.store.ConfigSnapshotCleaner",
-                    "P19 快照清理：按保留策略幂等删除旧快照，多副本重复执行无害")
+                    "P19 快照清理：按保留策略幂等删除旧快照，多副本重复执行无害"),
+            Map.entry("org.unreal.modelrouter.monitor.tracing.query.TraceArchiveService",
+                    "P9 异常链路归档清理：仅按保留期幂等 deleteOlderThan，多副本重复执行无害；"
+                            + "归档写入由业务线程 best-effort 触发，不在此定时任务内")
     ));
 
     @Test

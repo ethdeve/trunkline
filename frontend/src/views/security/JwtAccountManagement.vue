@@ -297,8 +297,8 @@
 import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { confirmDanger } from '@/utils/dangerConfirm'
-import { getApiKeys, deleteApiKey } from '@/api/apiKey'
-import { getOrgScopeQuotas, deleteOrgScopeQuota } from '@/api/orgScopeQuota'
+import { getApiKeys } from '@/api/apiKey'
+import { getOrgScopeQuotas } from '@/api/orgScopeQuota'
 import request from '@/utils/request'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -698,7 +698,9 @@ const deleteAccount = async (account: JwtAccount) => {
   }
   const hasRelated = boundKeyIds.length > 0 || hasUserQuota
 
-  // 2) 确认弹窗：有关联数据时列明影响面，确认即级联删除
+  // 2) 确认弹窗：有关联数据时列明影响面（级联清理由后端 deleteAccount
+  //    在账号删除成功后统一执行，前端不再逐项编排，避免中途失败留下
+  //    「关联已删、账号还在」的不可逆中间态）
   if (hasRelated) {
     const parts: string[] = []
     if (boundKeyIds.length > 0) parts.push(t('accounts.messages.relatedKeys', { count: boundKeyIds.length }))
@@ -712,28 +714,6 @@ const deleteAccount = async (account: JwtAccount) => {
       type: 'error'
     })
     if (!confirmed) return
-
-    // 3) 级联清理：先删关联数据（逐项容错，单项失败不阻断其余与账号删除）
-    let cascadeFailed = false
-    for (const keyId of boundKeyIds) {
-      try {
-        await deleteApiKey(keyId)
-      } catch (error) {
-        cascadeFailed = true
-        console.error('级联删除密钥失败:', keyId, error)
-      }
-    }
-    if (hasUserQuota) {
-      try {
-        await deleteOrgScopeQuota('users', account.username)
-      } catch (error) {
-        cascadeFailed = true
-        console.error('级联删除用户额度失败:', error)
-      }
-    }
-    if (cascadeFailed) {
-      ElMessage.warning(t('accounts.messages.cascadePartialFailed'))
-    }
   } else {
     const confirmed = await confirmDanger({
       title: t('accounts.messages.deleteConfirmTitle'),

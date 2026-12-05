@@ -64,6 +64,12 @@ public final class ExceptionEventDTO {
      */
     private String traceId;
 
+    /** 触发该异常的账号（P16，上游 #1189）；API Key 调用可能只有 apiKeyId。 */
+    private String userId;
+
+    /** 触发该异常的 API Key（P16）。 */
+    private String apiKeyId;
+
     /**
      * 客户端 IP
      */

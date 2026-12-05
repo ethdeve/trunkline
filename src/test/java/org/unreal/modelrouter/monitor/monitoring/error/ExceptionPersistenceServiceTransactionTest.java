@@ -12,16 +12,19 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.unreal.modelrouter.persistence.jpa.entity.ExceptionEventEntity;
 import org.unreal.modelrouter.persistence.jpa.entity.ExceptionStatsHourlyEntity;
 import org.unreal.modelrouter.persistence.jpa.repository.ExceptionEventRepository;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -29,6 +32,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * issue #857：小时统计刷新的事务生效性。
@@ -66,6 +70,20 @@ class ExceptionPersistenceServiceTransactionTest {
                 mock(ErrorCodeResolver.class), tm);
         ReflectionTestUtils.setField(svc, "entityManager", em);
         return svc;
+    }
+
+    /**
+     * P16 归属用例专用：persistException 会真实调用 resolver 的三个方法，
+     * Mockito 对枚举返回类型默认给 null，必须显式 stub 否则 buildExceptionEventEntity 里
+     * {@code errorCategory.name()} 直接 NPE（被 persistException 吞掉后 save 不执行）。
+     */
+    private ExceptionPersistenceService newPersistService(final ExceptionEventRepository repo) {
+        ErrorCodeResolver resolver = mock(ErrorCodeResolver.class);
+        when(resolver.resolveErrorCode(any(Throwable.class))).thenReturn("E9999");
+        when(resolver.resolveErrorCategory(any(Throwable.class)))
+                .thenReturn(ErrorCodeResolver.ErrorCategory.SYSTEM);
+        when(resolver.resolveHttpStatus(any(Throwable.class))).thenReturn("500");
+        return new ExceptionPersistenceService(repo, new ObjectMapper(), resolver, txManager);
     }
 
     @SuppressWarnings("unchecked")
@@ -164,6 +182,48 @@ class ExceptionPersistenceServiceTransactionTest {
 
         verify(entityManager, never()).merge(any());
         assertFalse(txManager.committed);
+    }
+
+    @Test
+    @DisplayName("P16：persistException 将 additionalInfo 里的归属写入实体")
+    void persistExceptionMapsOwnershipAttribution() {
+        ExceptionEventRepository repo = mock(ExceptionEventRepository.class);
+        List<ExceptionEventEntity> saved = new ArrayList<>();
+        when(repo.save(any(ExceptionEventEntity.class))).thenAnswer(inv -> {
+            saved.add(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        ExceptionPersistenceService svc = newPersistService(repo);
+
+        Map<String, Object> additionalInfo = new HashMap<>();
+        additionalInfo.put("userId", "alice");
+        additionalInfo.put("apiKeyId", "key-1");
+
+        svc.persistException(new RuntimeException("boom"), "test-op",
+                null, additionalInfo, "sanitized", "stack");
+
+        assertEquals(1, saved.size());
+        assertEquals("alice", saved.get(0).getUserId());
+        assertEquals("key-1", saved.get(0).getApiKeyId());
+    }
+
+    @Test
+    @DisplayName("P16：additionalInfo 无归属时两列留空")
+    void persistExceptionWithoutOwnershipLeavesColumnsNull() {
+        ExceptionEventRepository repo = mock(ExceptionEventRepository.class);
+        List<ExceptionEventEntity> saved = new ArrayList<>();
+        when(repo.save(any(ExceptionEventEntity.class))).thenAnswer(inv -> {
+            saved.add(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        ExceptionPersistenceService svc = newPersistService(repo);
+
+        svc.persistException(new RuntimeException("boom"), "test-op",
+                null, null, "sanitized", "stack");
+
+        assertEquals(1, saved.size());
+        assertNull(saved.get(0).getUserId());
+        assertNull(saved.get(0).getApiKeyId());
     }
 
     /** 最小事务管理器：走 Spring 标准的 synchronization / 提交 / 回滚流程，无需启动 Spring 上下文 */

@@ -34,6 +34,13 @@ import java.util.concurrent.atomic.LongAdder;
  * <p><b>并发</b>：{@code requests} / {@code tokens} 用 {@link LongAdder} 无锁累加；
  * {@code pending*} 与 {@code published*} 的读写路径按上文加锁 / 单写者约束。</p>
  *
+ * <p><b>建槽不占 CHM bin 锁（2026-12 评审）</b>：基线是同步 DB 读，若放在
+ * {@code computeIfAbsent} 的 lambda 里，会持有 ConcurrentHashMap 桶锁做 I/O ——
+ * 哈希到同一桶的其它 key 首次累加被串行阻塞，DB 抖动会放大到整条配额热路径。
+ * 现在先放一个 <b>per-key 占位槽</b>（lambda 只做 {@code new}，零 I/O），
+ * 同 key 的线程在占位槽的监视器上等待，基线加载只在<b>桶锁之外</b>进行；
+ * 建槽完成后整体替换占位槽，读侧 / 结算侧看到的一直是完整槽位。</p>
+ *
  * @author JAiRouter Team
  * @modified Trunkline Team
  */
@@ -138,6 +145,9 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
     /**
      * 同步累加计数（热路径使用，避免 {@link Mono} 包装开销）。
      *
+     * <p>与 {@link #incrementLocalWithLimit} 一样在槽位监视器内执行：无锁直加会插进
+     * 限额 CAS 的「检查-写入」之间，使限额判定基于过期值而轻微超放（五轮修复）。</p>
+     *
      * @param key      计数键
      * @param requests 请求数增量
      * @param tokens   token 增量
@@ -146,13 +156,21 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
      */
     public long[] incrementLocal(final QuotaCounterKey key, final long requests, final long tokens) {
         final Slot slot = slotFor(key);
-        slot.requests.add(requests);
-        slot.tokens.add(tokens);
-        return totals(slot);
+        synchronized (slot) {
+            if (requests != 0L) {
+                slot.requests.add(requests);
+            }
+            if (tokens != 0L) {
+                slot.tokens.add(tokens);
+            }
+            return totals(slot);
+        }
     }
 
     /**
      * 同步累加已存在槽位的计数（结算语义：不新建槽位）。
+     *
+     * <p>与 {@link #incrementLocalWithLimit} 一样在槽位监视器内执行，理由同上。</p>
      *
      * @param key      计数键
      * @param requests 请求数增量
@@ -160,17 +178,19 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
      * @return 累加后的 {@code [requests, tokens]}，槽位不存在时返回 {@code null}
      */
     public long[] incrementLocalIfPresent(final QuotaCounterKey key, final long requests, final long tokens) {
-        final Slot slot = slots.get(key);
+        final Slot slot = readySlot(key);
         if (slot == null) {
             return null;
         }
-        if (requests != 0L) {
-            slot.requests.add(requests);
+        synchronized (slot) {
+            if (requests != 0L) {
+                slot.requests.add(requests);
+            }
+            if (tokens != 0L) {
+                slot.tokens.add(tokens);
+            }
+            return totals(slot);
         }
-        if (tokens != 0L) {
-            slot.tokens.add(tokens);
-        }
-        return totals(slot);
     }
 
     /**
@@ -180,7 +200,7 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
      * @return {@code [requests, tokens]}，槽位不存在时返回 {@code null}
      */
     public long[] totals(final QuotaCounterKey key) {
-        return totals(slots.get(key));
+        return totals(readySlot(key));
     }
 
     /**
@@ -192,7 +212,7 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
      *         槽位不存在或增量为 0 时返回 {@code null}
      */
     public long[] snapshotDelta(final QuotaCounterKey key) {
-        final Slot slot = slots.get(key);
+        final Slot slot = readySlot(key);
         if (slot == null) {
             return null;
         }
@@ -397,15 +417,60 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
     /**
      * 获取或创建槽位，首次创建时用基线初始化（基线异常向上抛出，不留下半个槽位）。
      *
+     * <p>两段式建槽：先在 {@code slots} 里放一个 per-key 占位槽（lambda 零 I/O，
+     * 不持 CHM 桶锁做 DB 读），基线加载在占位槽监视器内、桶锁之外进行 ——
+     * 只串行化<b>同 key</b> 的建槽，哈希同桶的其它 key 不受影响。</p>
+     *
      * @param key 计数键
      * @return 槽位
      */
     private Slot slotFor(final QuotaCounterKey key) {
-        final Slot existing = slots.get(key);
-        if (existing != null) {
-            return existing;
+        for (; ; ) {
+            final Slot existing = slots.get(key);
+            if (existing != null && !existing.initializing) {
+                return existing;
+            }
+            final Slot marker = slots.computeIfAbsent(key, k -> Slot.initializingMarker());
+            if (!marker.initializing) {
+                return marker;
+            }
+            synchronized (marker) {
+                final Slot current = slots.get(key);
+                if (current != marker) {
+                    // 建槽期间被其它线程完成或被清理移除：重来
+                    continue;
+                }
+                try {
+                    // DB 读在 CHM 桶锁之外；异常向上抛时占位槽一并移除，
+                    // 保持与原 computeIfAbsent 一致的「失败不残留」契约
+                    // （reset / deleteExpired / keys 不得看到占位槽）
+                    final Slot slot = createSlot(key);
+                    slots.put(key, slot);
+                    return slot;
+                } catch (RuntimeException e) {
+                    slots.remove(key, marker);
+                    throw e;
+                }
+            }
         }
-        return slots.computeIfAbsent(key, this::createSlot);
+    }
+
+    /**
+     * 取「已就绪」槽位（读侧 / 结算侧）：不建槽；撞上占位槽时加入该 key 的建槽等待，
+     * 建槽完成返回真槽位，建槽失败（占位槽仍在）按不存在处理。
+     *
+     * @param key 计数键
+     * @return 槽位；不存在或建槽未完成时返回 {@code null}
+     */
+    private Slot readySlot(final QuotaCounterKey key) {
+        final Slot slot = slots.get(key);
+        if (slot == null || !slot.initializing) {
+            return slot;
+        }
+        synchronized (slot) {
+            final Slot current = slots.get(key);
+            return current == slot ? null : current;
+        }
     }
 
     /**
@@ -463,6 +528,25 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
      * 计数槽位。
      */
     private static final class Slot {
+
+        /**
+         * 冷启动占位标记：true = 该槽只作为同 key 建槽的监视器存在，不承载计数、
+         * 对读侧不可见（{@link #readySlot} 会按不存在处理）。
+         */
+        private final boolean initializing;
+
+        private Slot() {
+            this(false);
+        }
+
+        private Slot(final boolean initializing) {
+            this.initializing = initializing;
+        }
+
+        /** 建 per-key 占位槽（零 I/O，仅作监视器）。 */
+        private static Slot initializingMarker() {
+            return new Slot(true);
+        }
 
         /** 本进程累计请求数 */
         private final LongAdder requests = new LongAdder();

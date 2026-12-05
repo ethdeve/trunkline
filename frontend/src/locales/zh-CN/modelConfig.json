@@ -25,6 +25,7 @@
     "fieldAlertHint": "用量达到该比例时告警",
     "savePrice": "保存价格",
     "priceSaved": "价格与计价状态已保存",
+    "saveFailed": "保存失败",
     "quotaSaved": "额度与限速已保存",
     "circuitEnabled": "熔断器已启用",
     "circuitDisabled": "熔断器已停用",

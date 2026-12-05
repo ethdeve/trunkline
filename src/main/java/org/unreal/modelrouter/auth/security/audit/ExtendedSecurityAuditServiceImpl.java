@@ -535,7 +535,18 @@ public class ExtendedSecurityAuditServiceImpl implements ExtendedSecurityAuditSe
      */
     private SecurityAuditEventEntity persist(final SecurityAuditEventEntity entity) {
         try {
-            final SecurityAuditEventEntity saved = auditRepository.save(entity);
+            final AuditEventType eventType = entity.getEventType();
+            final SecurityAuditEventEntity saved;
+            if (eventType != null && AuditEventType.isPersistable(eventType)) {
+                saved = auditRepository.save(entity);
+            } else {
+                // 身份生命周期 / SCIM / KMS / 审批 / DATA_ERASURE 等事件按设计只进 B1 哈希链，
+                // 不写 security_audit——该列 H2 enum / PG CHECK 仅含 PERSISTABLE_TYPES 的 22 项，
+                // 硬写会报 SQL 22030 并阻断发链（见 AuditEventType javadoc）。
+                // 跳过 JPA save 时 @PrePersist 不触发，手动补齐派生字段保证链上快照完整。
+                entity.prePersist();
+                saved = entity;
+            }
             publishChainEvent(saved);
             return saved;
         } catch (final RuntimeException e) {
@@ -549,8 +560,23 @@ public class ExtendedSecurityAuditServiceImpl implements ExtendedSecurityAuditSe
 
     private void persistAll(final List<SecurityAuditEventEntity> entities) {
         try {
-            auditRepository.saveAll(entities);
-            publishChainEvents(entities);
+            // 与 persist() 同口径分流：可落库类型仍走批量 saveAll 保持性能，
+            // 其余类型只补齐派生字段后发链；链上顺序与入参一致。
+            final List<SecurityAuditEventEntity> persistable = entities.stream()
+                    .filter(e -> e.getEventType() != null && AuditEventType.isPersistable(e.getEventType()))
+                    .toList();
+            if (!persistable.isEmpty()) {
+                auditRepository.saveAll(persistable);
+            }
+            final List<SecurityAuditEventEntity> chained = new ArrayList<>(entities.size());
+            for (final SecurityAuditEventEntity entity : entities) {
+                final AuditEventType type = entity.getEventType();
+                if (type == null || !AuditEventType.isPersistable(type)) {
+                    entity.prePersist();
+                }
+                chained.add(entity);
+            }
+            publishChainEvents(chained);
         } catch (final RuntimeException e) {
             // 批量落库同样不留静默丢失：逐条可辨识信息 + 原始异常，向上抛出。
             log.error("AUDIT_LOSS audit persistAll failed: size={}, eventTypes={}",

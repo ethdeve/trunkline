@@ -116,12 +116,13 @@ public class ControllerTracingInterceptor {
         spanAttrs.put("http.method", httpRequest.getMethod().name());
         spanAttrs.put("http.path", httpRequest.getPath().value());
 
-        // 创建Controller层Span
+        // 创建Controller层Span：入口线程捕获父 span，异步完成回调不再读共享 currentSpan
         String operationName = String.format("Controller.%s", methodName);
+        Span parentSpan = tracingContext.getCurrentSpan();
         Span controllerSpan = tracingContext.createChildSpan(
             operationName,
             SpanKind.INTERNAL,
-            tracingContext.getCurrentSpan()
+            parentSpan
         );
 
         // 设置Controller层属性
@@ -147,7 +148,10 @@ public class ControllerTracingInterceptor {
                     controllerSpan.end();
                 }
                 tracingSpanHelper.recordChildSpan(controllerSpan, tracingContext, startTime, operationName,
-                    capturedTraceId, spanAttrs, signalType == reactor.core.publisher.SignalType.ON_ERROR);
+                    capturedTraceId,
+                    parentSpan != null ? parentSpan.getSpanContext().getSpanId() : null,
+                    SpanKind.INTERNAL.name(),
+                    spanAttrs, signalType == reactor.core.publisher.SignalType.ON_ERROR);
             });
     }
 

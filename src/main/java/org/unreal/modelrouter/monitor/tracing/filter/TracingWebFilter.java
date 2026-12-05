@@ -68,13 +68,20 @@ public class TracingWebFilter implements WebFilter, Ordered {
         TracingContext existingContext = exchange.getAttribute(TracingConstants.ContextKeys.TRACING_CONTEXT);
         if (existingContext != null && existingContext.isActive()) {
             log.debug("已存在追踪上下文，跳过重复创建: traceId={}", existingContext.getTraceId());
-            // 使用已存在的上下文继续处理
+            // P9-3：复用外部 trace 时也要把 traceId 放进 MDC，供日志与审计使用
+            org.slf4j.MDC.put(
+                org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY,
+                existingContext.getTraceId());
             return chain.filter(exchange)
                 .contextWrite(Context.of(
                     TracingConstants.ContextKeys.TRACING_CONTEXT, existingContext,
                     TracingConstants.ContextKeys.TRACE_ID, existingContext.getTraceId(),
-                    TracingConstants.ContextKeys.SPAN_ID, existingContext.getSpanId()
-                ));
+                    TracingConstants.ContextKeys.SPAN_ID, existingContext.getSpanId(),
+                    org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY,
+                    existingContext.getTraceId()
+                ))
+                .doFinally(signal -> org.slf4j.MDC.remove(
+                    org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY));
         }
         
         long startTime = System.currentTimeMillis();
@@ -114,14 +121,25 @@ public class TracingWebFilter implements WebFilter, Ordered {
             // 设置追踪上下文到ThreadLocal（用于同步代码访问）
             TracingContextHolder.setCurrentContext(context);
 
-            // 设置追踪上下文到exchange属性中
+            // P9-3：RequestIdWebFilter 先写了请求 ID 兜底，这里用真实 traceId 覆盖 MDC，
+            // 让后续日志与审计过滤器看到的是 traceparent 的 trace-id。
+            org.slf4j.MDC.put(
+                org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY,
+                context.getTraceId());
+
+            // 设置追踪上下文到exchange属性中（覆盖请求 ID 兜底值）
             exchange.getAttributes().put(TracingConstants.ContextKeys.TRACING_CONTEXT, context);
+            exchange.getAttributes().put(
+                org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY,
+                context.getTraceId());
 
             // 在Reactor上下文中传播追踪信息
             reactorContext = Context.of(
                 TracingConstants.ContextKeys.TRACING_CONTEXT, context,
                 TracingConstants.ContextKeys.TRACE_ID, context.getTraceId(),
-                TracingConstants.ContextKeys.SPAN_ID, context.getSpanId()
+                TracingConstants.ContextKeys.SPAN_ID, context.getSpanId(),
+                org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY,
+                context.getTraceId()
             );
         } catch (Exception tracingError) {
             // 追踪故障不得影响业务：此处业务链尚未执行，降级放行不会造成重复执行
@@ -144,7 +162,11 @@ public class TracingWebFilter implements WebFilter, Ordered {
             .contextWrite(reactorContext)
             .doOnSuccess(v -> handleSuccess(exchange, context, startTime, capturedTraceId, capturedRootSpan))
             .doOnError(error -> handleError(exchange, context, error, startTime, capturedTraceId, capturedRootSpan))
-            .doFinally(signal -> finishSpan(capturedRootSpan));
+            .doFinally(signal -> {
+                org.slf4j.MDC.remove(
+                    org.unreal.modelrouter.common.filter.RequestIdWebFilter.MDC_TRACE_ID_KEY);
+                finishSpan(capturedRootSpan);
+            });
     }
     
     /**
@@ -337,7 +359,15 @@ public class TracingWebFilter implements WebFilter, Ordered {
         if (path.contains("?")) {
             path = path.substring(0, path.indexOf("?"));
         }
-        
+
+        // P9-2：管理面写操作用可读名，采样器据此强制采样；读请求保持「方法 + 路径」。
+        final String readable =
+            org.unreal.modelrouter.monitor.tracing.helper.ConsoleOperationNames
+                .resolve(method, path);
+        if (readable != null) {
+            return readable;
+        }
+
         return method + " " + path;
     }
     

@@ -62,7 +62,17 @@ public class SecurityAuditEvent {
      * 失败原因（如果操作失败）
      */
     private String failureReason;
-    
+
+    /**
+     * 附加说明（落 {@code security_audit.details} 列，纯文本，供审计页直接展示）。
+     *
+     * <p>与 {@link #additionalData} 的分工：这里放一句话人能读的补充（如「角色 AUDITOR」、
+     * 「由管理端触发」），{@code additionalData} 放结构化 JSON（落 {@code metadata} 列）。
+     * 历史上这个字段缺位，导致 {@code recordEvent} 通道落库的行 details 恒为空
+     * （P16 随上游 issue #1186 同步修复）。</p>
+     */
+    private String details;
+
     /**
      * 附加数据
      */
@@ -118,7 +128,11 @@ public class SecurityAuditEvent {
     public String getFailureReason() {
         return failureReason;
     }
-    
+
+    public String getDetails() {
+        return details;
+    }
+
     public Map<String, Object> getAdditionalData() {
         return additionalData;
     }

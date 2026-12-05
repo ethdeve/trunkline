@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.common.dto.CircuitBreakerConfig;
 import org.unreal.modelrouter.common.dto.LoadBalanceConfig;
 import org.unreal.modelrouter.common.dto.RateLimitConfig;
+import org.unreal.modelrouter.common.dto.StickyConfig;
 import org.unreal.modelrouter.config.dto.UpdateServiceConfigRequest;
 
 import java.util.HashMap;
@@ -80,6 +81,16 @@ public class ServiceConfigUpdateService {
             Map<String, Object> base = existingSubMap(newConfig, "circuitBreaker");
             base.putAll(buildCircuitBreakerMap(cb));
             newConfig.put("circuitBreaker", base);
+        }
+
+        // 会话粘性（#1095/#1099）：子 Map 浅合并，未提交子键保留基线；
+        // 请求 sticky=null 时整段不动——未配置的服务保持「GET 不回显 sticky 键 + 运行时缺省开启」。
+        StickyConfig sticky = request.getSticky();
+        if (sticky != null) {
+            Map<String, Object> base = existingSubMap(newConfig, "sticky");
+            putIfNotNull(base, "enabled", sticky.getEnabled());
+            putIfNotNull(base, "affinityKeyScope", sticky.getAffinityKeyScope());
+            newConfig.put("sticky", base);
         }
 
         logger.debug("构建服务配置更新完成，配置项: {}", newConfig.keySet());

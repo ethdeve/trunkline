@@ -135,6 +135,13 @@
               <el-tag :type="getLoadBalanceTagType(scope.row.loadBalanceType)" class="table-tag">
                 {{ formatLoadBalanceType(scope.row.loadBalanceType) }}
               </el-tag>
+              <el-tooltip
+                v-if="scope.row.stickyEnabled && scope.row.instanceCount > 1"
+                :content="t('service.table.stickyMultiInstanceHint')"
+                placement="top"
+              >
+                <el-tag type="warning" class="table-tag sticky-tag">{{ t('service.table.stickyTag') }}</el-tag>
+              </el-tooltip>
             </template>
           </el-table-column>
 
@@ -244,6 +251,16 @@
           <el-option :label="t('service.loadBalance.leastConnections')" value="least-connections" />
           <el-option :label="t('service.loadBalance.ipHash')" value="ip-hash" />
         </el-select>
+      </el-form-item>
+
+      <!-- P4: 会话粘性开关——开启后同一会话钉在同一实例，负载均衡不会真正分流 -->
+      <el-form-item :label="t('service.form.stickyEnabled')">
+        <el-switch
+          v-model="form.sticky.enabled"
+          :active-text="t('service.enabled')"
+          :inactive-text="t('service.disabled')"
+        />
+        <div class="sticky-hint">{{ t('service.form.stickyHint') }}</div>
       </el-form-item>
 
       <el-form-item :label="t('service.form.description')" prop="description">
@@ -395,6 +412,9 @@ interface Service {
   adapter: string
   loadBalanceType: string
   description?: string
+  // P4: 粘性实际生效值（未配置视为开启）与实例数，用于「粘性且多实例」提示
+  stickyEnabled: boolean
+  instanceCount: number
 }
 
 // 表单定义
@@ -420,6 +440,11 @@ interface ServiceForm {
     failureThreshold: number
     timeout: number
     successThreshold: number
+  }
+  // P4: 会话粘性（默认 true = 与服务端缺省一致；未配置的服务不回显 sticky 键）
+  sticky: {
+    enabled: boolean
+    affinityKeyScope: string
   }
 }
 
@@ -480,6 +505,11 @@ const form = reactive<ServiceForm>({
     failureThreshold: 5,
     timeout: 60000,
     successThreshold: 2
+  },
+  // P4: 服务端缺省「多实例时 tenant_model 开启」，未配置时显示开启
+  sticky: {
+    enabled: true,
+    affinityKeyScope: 'tenant_model'
   }
 })
 
@@ -640,7 +670,10 @@ const fetchServices = async () => {
             type,
             adapter: cfg.adapter || '',
             loadBalanceType: cfg.loadBalance?.type || 'random',
-            description: cfg.description || ''
+            description: cfg.description || '',
+            // P4: 未配置 sticky 键时按服务端缺省（多实例开启）展示
+            stickyEnabled: cfg.sticky?.enabled ?? true,
+            instanceCount: Array.isArray(cfg.instances) ? cfg.instances.length : 0
           }
           serviceList.push(serviceData)
           
@@ -720,6 +753,11 @@ const handleEdit = async (row: Service) => {
         timeout: cfg.circuitBreaker?.timeout || 60000,
         successThreshold: cfg.circuitBreaker?.successThreshold || 2
       }
+      // P4: 回显实际生效值——未配置 sticky 键时按服务端缺省（tenant_model 开启）展示
+      form.sticky = {
+        enabled: cfg.sticky?.enabled ?? true,
+        affinityKeyScope: cfg.sticky?.affinityKeyScope || 'tenant_model'
+      }
       // v2.8.8: 从 ratelimit 端点加载 canonical 格式的限流配置(覆盖通用配置里可能缺失的字段)
       const rateLimitRes = await getServiceRateLimit(row.type)
       const rl = rateLimitRes.data?.data
@@ -789,7 +827,12 @@ const handleSave = async () => {
           description: form.description || undefined,
           // 添加服务级别的限流和熔断配置
           rateLimit: form.rateLimit.enabled ? form.rateLimit : { enabled: false },
-          circuitBreaker: form.circuitBreaker.enabled ? form.circuitBreaker : { enabled: false }
+          circuitBreaker: form.circuitBreaker.enabled ? form.circuitBreaker : { enabled: false },
+          // P4: 显式提交粘性开关（未配置=开启；关闭必须写 enabled=false 才能热生效）
+          sticky: {
+            enabled: form.sticky.enabled,
+            affinityKeyScope: form.sticky.affinityKeyScope
+          }
         }
         let response
         if (isEdit.value) response = await updateServiceConfig(form.type, serviceConfig)
@@ -1011,5 +1054,17 @@ watch(
   font-size: 12px;
   color: var(--ja-text-secondary);
   margin-bottom: 8px;
+}
+
+/* P4: 粘性开关提示 + 列表「粘性且多实例」标签 */
+.sticky-hint {
+  font-size: 12px;
+  color: var(--ja-text-secondary);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+.sticky-tag {
+  margin-left: 6px;
 }
 </style>

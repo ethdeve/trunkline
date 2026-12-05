@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -323,6 +324,21 @@ class ApiCallHistoryServiceTest {
 
             assertNotNull(result);
             verify(repository).save(any(ApiCallHistoryEntity.class));
+        }
+
+        @Test
+        @DisplayName("P8 构建实体 - blank traceId 走 UUID 兜底（否则空串落库后 findByTraceId 跳不过去）")
+        void testBuildEntityBlankTraceIdUsesUuid() {
+            CallHistoryRecordDTO dto = CallHistoryRecordDTO.builder().traceId("   ").build();
+            when(repository.save(any(ApiCallHistoryEntity.class)))
+                    .thenReturn(new ApiCallHistoryEntity());
+
+            service.record(dto);
+
+            ArgumentCaptor<ApiCallHistoryEntity> captor = ArgumentCaptor.forClass(ApiCallHistoryEntity.class);
+            verify(repository).save(captor.capture());
+            assertNotEquals("   ", captor.getValue().getTraceId());
+            assertFalse(captor.getValue().getTraceId().isBlank());
         }
 
         @Test

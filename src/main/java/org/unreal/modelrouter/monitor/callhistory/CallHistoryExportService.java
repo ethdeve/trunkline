@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.common.exception.ApiException;
+import org.unreal.modelrouter.common.util.CsvSanitizer;
 import org.unreal.modelrouter.monitor.callhistory.dto.CallHistoryQueryDTO;
 import org.unreal.modelrouter.persistence.jpa.entity.ApiCallHistoryEntity;
 
@@ -251,11 +252,13 @@ public class CallHistoryExportService {
         if (value == null) {
             return "";
         }
-        if (value.indexOf(',') >= 0 || value.indexOf('"') >= 0
-                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
-            return '"' + value.replace("\"", "\"\"") + '"';
+        // 公式注入净化（OWASP）：= + - @ 前缀加 ' 防止 Excel 按公式求值
+        final String safe = CsvSanitizer.sanitize(value);
+        if (safe.indexOf(',') >= 0 || safe.indexOf('"') >= 0
+                || safe.indexOf('\n') >= 0 || safe.indexOf('\r') >= 0) {
+            return '"' + safe.replace("\"", "\"\"") + '"';
         }
-        return value;
+        return safe;
     }
 
     private static String str(final Object value) {

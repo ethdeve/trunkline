@@ -247,6 +247,8 @@ public class ExceptionManagementService {
                 .errorCategory(entity.getErrorCategory())
                 .httpStatus(entity.getHttpStatus())
                 .traceId(entity.getTraceId())
+                .userId(entity.getUserId())
+                .apiKeyId(entity.getApiKeyId())
                 .clientIp(entity.getClientIp())
                 .serviceName(entity.getServiceName())
                 .serviceType(entity.getServiceType())

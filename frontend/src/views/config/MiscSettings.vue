@@ -45,6 +45,8 @@ const pricingLocked = computed(() => pricingEndpoint.value === 'absent')
 const pricingNeedBilling = computed(() => pricingEndpoint.value === 'available' && !billingUnlocked.value)
 
 const loadPricing = async (): Promise<void> => {
+  // loading 此前从未置位，根节点 v-loading 是死代码；现在真正驱动加载遮罩
+  loading.value = true
   try {
     const res = await request.get('/config/pricing-advanced')
     const data = (res.data as { data?: { advancedEnabled?: boolean; billing?: boolean } })?.data
@@ -62,6 +64,8 @@ const loadPricing = async (): Promise<void> => {
       pricingEndpoint.value = 'unknown'
       ElMessage.error(t('globalSettings.pricingAdvanced.loadFailed'))
     }
+  } finally {
+    loading.value = false
   }
 }
 
@@ -184,14 +188,17 @@ onMounted(() => {
           </div>
           <div class="pa-desc">{{ t('globalSettings.pricingAdvanced.description') }}</div>
           <div class="pa-hint">
-            {{ pricingLocked
-              ? t('globalSettings.pricingAdvanced.lockedHint')
-              : t('globalSettings.pricingAdvanced.hotHint') }}
+            {{ pricingEndpoint === 'unknown'
+              ? t('globalSettings.pricingAdvanced.loadFailed')
+              : pricingLocked
+                ? t('globalSettings.pricingAdvanced.lockedHint')
+                : t('globalSettings.pricingAdvanced.hotHint') }}
           </div>
         </div>
+        <!-- unknown（加载失败，非 404）时真值未知：禁用开关，避免拿假初值 false 发 PUT 把真开启关掉 -->
         <el-switch
           v-model="enabled"
-          :disabled="pricingLocked || switching"
+          :disabled="pricingEndpoint !== 'available' || switching"
           @change="onPricingSwitch"
         />
       </div>

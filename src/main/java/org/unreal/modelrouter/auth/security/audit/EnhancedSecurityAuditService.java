@@ -216,6 +216,8 @@ public class EnhancedSecurityAuditService implements SecurityAuditService {
                 .action("AUTHENTICATE")
                 .success(success)
                 .failureReason(failureReason)
+                // #1186：recordEvent 通道此前不产 details，落库恒空
+                .details(success ? "认证成功" : "认证失败" + (failureReason != null ? "：" + failureReason : ""))
                 .timestamp(LocalDateTime.now())
                 .build();
 

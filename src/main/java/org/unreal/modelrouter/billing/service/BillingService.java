@@ -96,7 +96,7 @@ public class BillingService {
             final long total = ((Number) row[3]).longValue();
             final long requests = ((Number) row[4]).longValue();
             final BigDecimal snapshotAmount = row.length > 6 && row[6] instanceof Number n
-                    ? BigDecimal.valueOf(n.doubleValue()) : BigDecimal.ZERO;
+                    ? toAmount(n) : BigDecimal.ZERO;
             final long pricedCount = row.length > 7 && row[7] instanceof Number n2 ? n2.longValue() : 0L;
             final boolean priced = pricedCount > 0;
 
@@ -239,7 +239,7 @@ public class BillingService {
         // 全量金额（不受分页影响），与「我的账单」月总额同口径，前端可断言两者一致
         BigDecimal totalAmount = BigDecimal.ZERO;
         if (!totalRows.isEmpty() && totalRows.get(0)[0] instanceof Number n) {
-            totalAmount = BigDecimal.valueOf(n.doubleValue());
+            totalAmount = toAmount(n);
         }
 
         return BillDetailPageVO.builder()
@@ -339,6 +339,21 @@ public class BillingService {
     }
 
     /**
+     * SQL 聚合金额 → BigDecimal，不经 double 中转（金额不走 double 口径）。
+     *
+     * <p>PG / H2 的 SUM(decial) 经 JPA 返回的常态是 {@code BigDecimal}，直接取用零损；
+     * 其它 Number 实现走 {@code toString()} 规范十进制表示（Double.toString 可无损往返，
+     * 精度优于 {@code doubleValue()} 后的 {@code BigDecimal.valueOf} 中转——两者等价，
+     * 但避免先落 double 再回十进制的概念绕路）。null 按 0 处理。</p>
+     */
+    private static BigDecimal toAmount(final Number n) {
+        if (n == null) {
+            return BigDecimal.ZERO;
+        }
+        return n instanceof BigDecimal bd ? bd : new BigDecimal(n.toString());
+    }
+
+    /**
      * 计算某月的总花费（¥）——用于「上月同期」对比。
      *
      * <p>O1 成交价快照：与 {@link #getMyBills} 同一计价口径——只读落库时点固化的
@@ -350,7 +365,7 @@ public class BillingService {
         if (rows.isEmpty() || !(rows.get(0)[0] instanceof Number n)) {
             return BigDecimal.ZERO;
         }
-        return BigDecimal.valueOf(n.doubleValue());
+        return toAmount(n);
     }
 
     /**
@@ -400,7 +415,7 @@ public class BillingService {
             final long total = ((Number) row[4]).longValue();
             final long requests = ((Number) row[5]).longValue();
             final BigDecimal amount = row.length > 6 && row[6] instanceof Number n
-                    ? BigDecimal.valueOf(n.doubleValue()) : BigDecimal.ZERO;
+                    ? toAmount(n) : BigDecimal.ZERO;
 
             final String virtualModel = rawVirtualModel != null && !rawVirtualModel.isBlank()
                     ? rawVirtualModel : TeamUsageVO.UNASSIGNED_VIRTUAL_MODEL;
@@ -475,7 +490,7 @@ public class BillingService {
             final long total = ((Number) row[5]).longValue();
             final long requests = ((Number) row[6]).longValue();
             final BigDecimal amount = row.length > 7 && row[7] instanceof Number n
-                    ? BigDecimal.valueOf(n.doubleValue()) : BigDecimal.ZERO;
+                    ? toAmount(n) : BigDecimal.ZERO;
 
             final String virtualModel = rawVirtualModel != null && !rawVirtualModel.isBlank()
                     ? rawVirtualModel : TeamUsageVO.UNASSIGNED_VIRTUAL_MODEL;
@@ -602,20 +617,40 @@ public class BillingService {
             // 统计键：登记部门→稳定 deptId；未登记→原文本（历史数据不丢）
             final String deptKey = deptKeyOf.apply(deptText);
 
-            // 部门筛选（参数为登记名/deptId/历史文本均可，统一翻译成统计键比较）
-            if (deptFilterKey != null && !deptFilterKey.equals(deptKey)) {
-                continue;
-            }
-
             // P0-3：与「我的账单」共用快照口径。聚合 SQL 追加的两列是
             // [9]=快照成交金额、[10]=双列快照齐全的行数；当前价不参与任何历史金额计算。
             final BigDecimal snapshotAmount = row.length > 9 && row[9] instanceof Number n
-                    ? BigDecimal.valueOf(n.doubleValue()) : BigDecimal.ZERO;
+                    ? toAmount(n) : BigDecimal.ZERO;
             final long pricedCount = row.length > 10 && row[10] instanceof Number n2
                     ? n2.longValue() : 0L;
             final boolean priced = pricedCount > 0;
             final BigDecimal amount = priced
                     ? snapshotAmount.setScale(4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+
+            // 部门汇总卡（不受「维度 / 部门筛选」影响，始终全量）：键=统计键，展示=登记名
+            final DepartmentAccumulator deptAcc =
+                    departments.computeIfAbsent(deptKey, key -> new DepartmentAccumulator());
+            deptAcc.add(prompt, completion, total, requests, amount);
+            deptAcc.users.add(userId);
+
+            // 全公司统计（不受「维度 / 部门筛选」影响，始终全量）
+            users.add(userId);
+            totalAmount = totalAmount.add(amount);
+            totalTokens += total;
+            promptTokens += prompt;
+            completionTokens += completion;
+            requestCount += requests;
+            successCount += success;
+            failedCount += (requests - success);
+
+            // 部门筛选（参数为登记名/deptId/历史文本均可，统一翻译成统计键比较）。
+            // 必须放在部门汇总卡与全公司统计累加之后：汇总卡（company 卡 + 各部门卡）
+            // 与 totalAmount/totalTokens 是全量对比口径，不受筛选影响；
+            // 分组明细（分组/模型/虚拟模型/用途类型）与待定价统计跟随筛选范围。
+            if (deptFilterKey != null && !deptFilterKey.equals(deptKey)) {
+                continue;
+            }
+
             // 未定价：token 照常计入总量，金额不计入总额，并汇总到待定价单列（O2）
             if (!priced) {
                 unpricedTokens += total;
@@ -655,21 +690,6 @@ public class BillingService {
                     serviceTypes.computeIfAbsent(serviceType == null ? "chat" : serviceType,
                             key -> new ServiceTypeAccumulator());
             stAcc.add(prompt, completion, total, requests, amount);
-
-            // 部门汇总卡（不受「维度 / 部门筛选」影响，始终全量）：键=统计键，展示=登记名
-            final DepartmentAccumulator deptAcc =
-                    departments.computeIfAbsent(deptKey, key -> new DepartmentAccumulator());
-            deptAcc.add(prompt, completion, total, requests, amount);
-            deptAcc.users.add(userId);
-
-            users.add(userId);
-            totalAmount = totalAmount.add(amount);
-            totalTokens += total;
-            promptTokens += prompt;
-            completionTokens += completion;
-            requestCount += requests;
-            successCount += success;
-            failedCount += (requests - success);
         }
 
         // 5. 组装分组明细（按花费降序）

@@ -81,7 +81,7 @@
 | `common/scheduling.yml` | `distributed-lock.enabled=true`（Redis setIfAbsent 排他锁，无 Redis 降级单实例） |
 | `common/cluster.yml` | `replicas=${TRUNKLINE_REPLICAS:0}`、`shared-state-check.mode=${TRUNKLINE_SHARED_STATE_MODE:WARN}` |
 | `base/monitoring-base.yml` | `management.endpoints...include`、health probes=liveness/readiness（**刻意不含 db/redis**）、`health.redis.enabled=${REDIS_ENABLED:false}` |
-| `quota/quota-base.yml` | `trunkline.quota.enabled=true`（**Java 默认 false，被此覆盖**）、fail-open=true、windows=[MINUTE,HOUR,DAY,MONTH] |
+| `quota/quota-base.yml` | `trunkline.quota.enabled=true`（Java 默认同为 true，双保险；旧版 Java 默认 false 被此覆盖）、fail-open=true、windows=[MINUTE,HOUR,DAY,MONTH] |
 | `tracing/tracing-base.yml` | `enabled=true`、sampling=ratio 0.1、thread-pool core 8/queue 8192（曾积累 33 个死键，现有绑定守卫锁定） |
 
 ## 4. profile 机制
@@ -124,7 +124,7 @@
 
 | 键 | Java 字段默认 | yml 基线 | 最终生效 |
 |---|---|---|---|
-| `trunkline.quota.enabled` | false | quota-base.yml true | **true** |
+| `trunkline.quota.enabled` | true | quota-base.yml true | **true** |
 | `model.rate-limit.enabled` | false | ratelimit.yml true | **true** |
 | `model.fallback.enabled` | false | fallback.yml true | **true** |
 | `blacklist-fail-closed-when-unavailable` | false | 基础不设 / prod true | dev=false / **prod=true** |
@@ -163,7 +163,7 @@
 **反向判据**：保留必须有"独占键/独占生效值"——security 三文件即因此保留。
 
 **操作口诀**：删前逐键确认每个值都能在 ①Java 字段默认 或 ②保留的 yml/profile/环境变量 找到同值覆盖 → 删文件 → 同步 `application.yml` import + `ConfigFileStructureTest`（含 `assertFalse` 防复活）+ 绑定守卫测试。
-⚠️ 特别注意 `quota.enabled`、`rate-limit.enabled`、`fallback.enabled` 这类"Java 默认 false 但 yml 基线 true"的键——实际默认藏在 yml 里，删错会**静默改变行为**。
+⚠️ 特别注意 `rate-limit.enabled`、`fallback.enabled` 这类"Java 默认 false 但 yml 基线 true"的键——实际默认藏在 yml 里，删错会**静默改变行为**（`quota.enabled` 的 Java 默认已改为 true 与 yml 双保险，不再属于此类，但改回默认值时同样要走此核对）。
 
 ## 8. 易踩项清单（速查）
 

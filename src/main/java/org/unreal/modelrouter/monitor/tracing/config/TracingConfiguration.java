@@ -35,9 +35,10 @@ public class TracingConfiguration {
     private boolean enabled = true;
     
     /**
-     * 服务名称
+     * 服务名称。P9-1 起默认 gateway：业务转发与未分类路径都归到网关，
+     * 控制台 API 与静态资源由 ServiceNameResolver 分别归入 console / web。
      */
-    private String serviceName = "trunkline";
+    private String serviceName = "gateway";
     
     /**
      * 服务版本

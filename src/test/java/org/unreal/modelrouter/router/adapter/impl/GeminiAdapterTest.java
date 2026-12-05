@@ -97,6 +97,7 @@ class GeminiAdapterTest {
             return getAuthorizationHeader(authorization, adapterType);
         }
         public Map<String, String> getAdditionalHeadersPublic() { return getAdditionalHeaders(); }
+        public String transformStreamChunkPublic(String chunk) { return transformStreamChunk(chunk); }
     }
 
     // ========== 基本能力测试 ==========
@@ -360,9 +361,24 @@ class GeminiAdapterTest {
         }
 
         @Test
-        @DisplayName("非字符串响应应原样返回")
+        @DisplayName("P18-c: Map 形态的 Gemini 响应应转换为 OpenAI 形状（修复非流式透传缺口）")
+        void shouldTransformMapResponseToOpenAi() throws Exception {
+            Object geminiMapResponse = objectMapper.readValue(
+                    "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}],"
+                    + "\"usageMetadata\":{\"promptTokenCount\":3,\"candidatesTokenCount\":1,\"totalTokenCount\":4}}",
+                    java.util.Map.class);
+
+            Object result = adapter.transformResponsePublic(geminiMapResponse, "chat");
+            assertTrue(result instanceof String, "Map 输入应序列化后走同一转换并返回 JSON 字符串");
+            JsonNode json = toJsonNode(result);
+            assertEquals("chat.completion", json.get("object").asText());
+            assertEquals("hi", json.get("choices").get(0).get("message").get("content").asText());
+        }
+
+        @Test
+        @DisplayName("非 Map/字符串的其它对象仍原样返回")
         void shouldReturnNonStringResponseAsIs() {
-            Object nonStringResponse = Map.of("some", "object");
+            Object nonStringResponse = new Object();
 
             Object result = adapter.transformResponsePublic(nonStringResponse, "chat");
             assertEquals(nonStringResponse, result);
@@ -416,6 +432,75 @@ class GeminiAdapterTest {
             JsonNode embeddingReq = geminiRequest.get("requests").get(0);
             assertEquals("models/text-embedding-004", embeddingReq.get("model").asText());
             assertEquals("Hello world", embeddingReq.get("content").get("parts").get(0).get("text").asText());
+        }
+    }
+
+    // ========== P18-b: Gemini 流式块 → OpenAI 分块转换 ==========
+
+    @Nested
+    @DisplayName("P18-b: transformStreamChunk 块转换")
+    class TransformStreamChunkTests {
+
+        @Test
+        @DisplayName("正文块 → OpenAI chat.completion.chunk")
+        void shouldConvertTextChunk() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello\"}]}}]}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("chat.completion.chunk", json.get("object").asText());
+            assertEquals("Hello", json.get("choices").get(0).get("delta").get("content").asText());
+            assertTrue(json.get("choices").get(0).get("finish_reason").isNull());
+        }
+
+        @Test
+        @DisplayName("finishReason=STOP → finish_reason=stop")
+        void shouldMapStopFinishReason() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"candidates\":[{\"finishReason\":\"STOP\"}],"
+                            + "\"usageMetadata\":{\"promptTokenCount\":5,\"candidatesTokenCount\":3,\"totalTokenCount\":8}}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("stop", json.get("choices").get(0).get("finish_reason").asText());
+            assertFalse(json.get("choices").get(0).get("delta").has("content"));
+        }
+
+        @Test
+        @DisplayName("finishReason=SAFETY → finish_reason=content_filter")
+        void shouldMapSafetyFinishReason() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"candidates\":[{\"finishReason\":\"SAFETY\"}]}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("content_filter", json.get("choices").get(0).get("finish_reason").asText());
+        }
+
+        @Test
+        @DisplayName("只有 usageMetadata 的块 → null（不下发）")
+        void shouldDropUsageOnlyChunk() {
+            assertNull(adapter.transformStreamChunkPublic(
+                    "{\"usageMetadata\":{\"promptTokenCount\":5,\"candidatesTokenCount\":3,\"totalTokenCount\":8}}"));
+        }
+
+        @Test
+        @DisplayName("无正文无结束原因的 candidates 块 → null")
+        void shouldDropEmptyCandidateChunk() {
+            assertNull(adapter.transformStreamChunkPublic(
+                    "{\"candidates\":[{\"content\":{\"role\":\"model\"}}]}"));
+        }
+
+        @Test
+        @DisplayName("FINISH_REASON_UNSPECIFIED 不映射为结束")
+        void shouldIgnoreUnspecifiedFinishReason() throws Exception {
+            String out = adapter.transformStreamChunkPublic(
+                    "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]},"
+                            + "\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}");
+            JsonNode json = toJsonNode(out);
+            assertEquals("x", json.get("choices").get(0).get("delta").get("content").asText());
+            assertTrue(json.get("choices").get(0).get("finish_reason").isNull());
+        }
+
+        @Test
+        @DisplayName("非法 JSON 原样透传（不抛异常）")
+        void shouldPassThroughInvalidJson() {
+            assertEquals("not-json", adapter.transformStreamChunkPublic("not-json"));
         }
     }
 }

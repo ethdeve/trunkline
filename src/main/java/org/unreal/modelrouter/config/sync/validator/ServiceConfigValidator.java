@@ -14,6 +14,8 @@ import org.unreal.modelrouter.config.core.dto.LoadBalanceConfiguration;
 import org.unreal.modelrouter.config.core.dto.ModelInstanceConfiguration;
 import org.unreal.modelrouter.config.core.dto.RateLimitConfiguration;
 import org.unreal.modelrouter.config.core.dto.ServiceConfiguration;
+import org.unreal.modelrouter.router.adapter.AdapterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 服务配置验证器
@@ -26,6 +28,13 @@ import org.unreal.modelrouter.config.core.dto.ServiceConfiguration;
 public class ServiceConfigValidator {
 
     private static final Logger logger = LoggerFactory.getLogger(ServiceConfigValidator.class);
+
+    /**
+     * P18-c: 适配器注册表（可选注入）——adapter 名写入校验用。
+     * fail-soft：未注入（单测直构 / 上下文缺 Bean）时跳过名校验，保持原行为。
+     */
+    @Autowired(required = false)
+    private AdapterRegistry adapterRegistry;
 
     /**
      * 验证服务类型是否合法
@@ -60,6 +69,13 @@ public class ServiceConfigValidator {
         // 验证适配器配置
         if (config.adapter() == null || config.adapter().isBlank()) {
             throw new IllegalArgumentException("适配器配置不能为空");
+        }
+
+        // P18-c: adapter 名必须已在 AdapterRegistry 注册（内置或动态），
+        // 防止写错名字运行期路由才报错。registry 未注入时跳过（fail-soft，保持原行为）。
+        if (adapterRegistry != null && !adapterRegistry.isAdapterSupported(config.adapter())) {
+            throw new IllegalArgumentException("无效的适配器类型：" + config.adapter()
+                + "，可用适配器：" + adapterRegistry.getAllAdapters().keySet());
         }
 
         // 验证负载均衡配置

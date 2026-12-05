@@ -789,8 +789,11 @@ public abstract class BaseAdapter implements ServiceCapability {
         String finalPath = adaptModelName(path);
         String finalAuth = getAuthorizationHeader(adaptModelName(authorization), adapterType);
         Object transformedRequest = transformRequest(request, adapterType);
+        // P18-a: 接线子类的 transformStreamChunk——原 8 参重载把 transformChunkFn 传 null，
+        // 导致子类的原生块转换器（如 Claude/Gemini）从未被调用（上游 #1242 同病）。
         return processor.processStreamingRequest(transformedRequest, finalAuth, client,
-                finalPath, selectedInstance, serviceType, adapterType, httpRequest);
+                finalPath, selectedInstance, serviceType, adapterType,
+                this::transformStreamChunk, httpRequest);
     }
 
     // ==================== 抽象方法 ====================

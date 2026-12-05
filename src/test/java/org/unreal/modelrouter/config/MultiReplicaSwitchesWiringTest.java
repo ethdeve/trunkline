@@ -9,6 +9,7 @@ import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.unreal.modelrouter.auth.security.cache.JwtBlacklistCacheManager;
 import org.unreal.modelrouter.auth.security.config.RedisJwtCacheConfiguration;
 import org.unreal.modelrouter.auth.security.monitoring.JwtRedisHealthMonitor;
+import org.unreal.modelrouter.config.health.JwtRedisHealthProperties;
 import org.unreal.modelrouter.persistence.jpa.JpaStoreManager;
 import org.unreal.modelrouter.persistence.store.StoreManager;
 import org.unreal.modelrouter.persistence.store.StoreManagerConfiguration;
@@ -50,7 +51,10 @@ class MultiReplicaSwitchesWiringTest {
                     () -> Mockito.mock(ReactiveRedisTemplate.class))
             .withBean(JwtBlacklistCacheManager.class, () -> Mockito.mock(JwtBlacklistCacheManager.class))
             .withBean(RedisJwtCacheConfiguration.RedisJwtHealthChecker.class,
-                    () -> Mockito.mock(RedisJwtCacheConfiguration.RedisJwtHealthChecker.class));
+                    () -> Mockito.mock(RedisJwtCacheConfiguration.RedisJwtHealthChecker.class))
+            // P10：monitor 新增 fail-health 配置依赖；精简上下文不跑 @ConfigurationPropertiesScan，
+            // 必须显式补一个默认 properties bean 才能维持原有装配语义。
+            .withBean(JwtRedisHealthProperties.class, JwtRedisHealthProperties::new);
 
     @Test
     @DisplayName("JWT Redis 开关打开后，不再自建连接工厂与专用模板")

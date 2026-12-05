@@ -81,6 +81,10 @@ class QuotaDistributedPropertiesTest {
 
         assertTrue(properties.distributedEnabled());
         assertFalse(properties.distributedDegradeToLocal());
+
+        // 总开关显式关闭时，分布式开关不得隐式打开账本
+        properties.setEnabled(false);
+        properties.getDistributed().setEnabled(true);
         assertFalse(properties.isEnabled(), "分布式开关不得隐式打开账本总开关");
     }
 }

@@ -1,6 +1,5 @@
 package org.unreal.modelrouter.config.core;
 
-import org.unreal.modelrouter.persistence.store.ConfigKeys;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,7 +7,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
-import org.unreal.modelrouter.config.event.ConfigSyncEvent;
 import org.unreal.modelrouter.config.core.helper.ConfigConverterHelper;
 import org.unreal.modelrouter.router.checker.ServiceStateManager;
 import org.unreal.modelrouter.config.core.manager.ConfigValidator;

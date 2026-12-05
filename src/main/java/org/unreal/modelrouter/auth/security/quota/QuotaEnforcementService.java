@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>不变量</b>：</p>
  * <ul>
- *   <li>账本未启用（{@code trunkline.quota.enabled=false}，默认）时本服务全部入口立即返回、
+ *   <li>账本未启用（{@code trunkline.quota.enabled=false}，显式关闭）时本服务全部入口立即返回、
  *       不读写账本、不创建预留凭据——调用方行为与 v3.0.x 完全一致；</li>
  *   <li>判定 / 记账过程中的任何异常都按 fail-open 放行并打告警日志，绝不抛给调用方，
  *       因此配额链路不会产生 5xx；</li>
@@ -162,7 +162,7 @@ public class QuotaEnforcementService {
     /**
      * 配额能力是否启用（透传账本开关）。
      *
-     * @return {@code trunkline.quota.enabled} 的值，默认 {@code false}
+     * @return {@code trunkline.quota.enabled} 的值，默认 {@code true}
      */
     public boolean isEnabled() {
         return ledgerService.isEnabled();
@@ -254,7 +254,7 @@ public class QuotaEnforcementService {
     /**
      * N-2: 账本未启用时的日 Token 配额请求前预估兜底判定.
      *
-     * <p>账本关闭({@code trunkline.quota.enabled=false},默认)时,主链路退化为
+     * <p>账本关闭({@code trunkline.quota.enabled=false},显式关闭)时,主链路退化为
      * 「认证时按历史 {@code dailyTokenUsage} 校验 + 响应后入账」——单次请求的消耗
      * 在放行时点尚不可知,一次大请求即可把当日额度撑爆(实测:limit=224/已用 214,
      * 本次消耗 154 仍放行,累计 368 超限 65%,仅下一次才被拒)。</p>
@@ -395,6 +395,10 @@ public class QuotaEnforcementService {
         }
         final Object lock = reserveLocks.computeIfAbsent(apiKeyId, key -> new Object());
         synchronized (lock) {
+            // 提到 try 外：catch-all 的防御性回滚需要它（2026-12 评审低危）
+            final List<QuotaDimension> committed = new ArrayList<>();
+            // true = 凭据已挂到请求上（结算侧会冲正），catch-all 不得再回滚 token/金额（防双重冲正）
+            boolean reservationAttached = false;
             try {
                 final long tokens = Math.max(0L, estimatedTokens);
                 // 组装维度与各自限额：Key 恒生效；组织维 / 分组 / 模型按需
@@ -437,7 +441,6 @@ public class QuotaEnforcementService {
                 }
 
                 // 逐维度预留；超限则回滚已成功维度（避免少扣 / 多扣）
-                final List<QuotaDimension> committed = new ArrayList<>();
                 for (int i = 0; i < dimensions.size(); i++) {
                     final QuotaDimension dim = dimensions.get(i);
                     final QuotaLimitSet limit = limits.get(i);
@@ -503,6 +506,7 @@ public class QuotaEnforcementService {
                     rollbackDimensions(committed, tokens);
                     return Optional.of(amountExtensionUnavailable());
                 }
+                reservationAttached = true;
                 // onReserved 只做通知，不写账；失败只告警，不影响放行
                 if (extension != null) {
                     try {
@@ -514,6 +518,17 @@ public class QuotaEnforcementService {
                 }
                 return Optional.empty();
             } catch (Exception e) {
+                // 防御性回滚（2026-12 评审）：已知抛点（reserve / 金额扩展 / 挂载）均已单独
+                // 防护，但未来新增代码抛异常时不能留下已预留维度的残量。凭据已挂载的除外
+                // （结算侧会冲正，这里再回滚就是双重冲正）。
+                if (!reservationAttached && !committed.isEmpty()) {
+                    try {
+                        rollbackDimensions(committed, Math.max(0L, estimatedTokens));
+                    } catch (Exception rollbackError) {
+                        log.error("配额预留异常回滚失败（需告警，残量将虚占至窗口期满）: apiKeyId={}, "
+                                + "error={}", apiKeyId, rollbackError.toString());
+                    }
+                }
                 log.warn("配额预留异常，按 fail-open 放行: apiKeyId={}, error={}", apiKeyId, e.toString());
                 return Optional.empty();
             }

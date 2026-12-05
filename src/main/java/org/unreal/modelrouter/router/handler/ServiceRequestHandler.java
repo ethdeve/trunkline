@@ -222,7 +222,7 @@ public class ServiceRequestHandler {
     /**
      * v3.1 PR-2: 配额限额判定服务（可选注入）。
      *
-     * <p>未注入或账本未启用（{@code trunkline.quota.enabled=false}，默认）时不做任何判定、
+     * <p>未注入或账本未启用（{@code trunkline.quota.enabled=false}，显式关闭）时不做任何判定、
      * 不记账、不设置响应头——请求行为与 v3.0.x 完全一致。判定开启且超限时返回 429 +
      * {@code Retry-After} / {@code X-Quota-*} 响应头（响应体沿用全局异常处理器的既有错误格式）。</p>
      */
@@ -906,6 +906,20 @@ public class ServiceRequestHandler {
         }
         return isJwtCaller(callerId)
                 ? callerId.substring(JWT_CALLER_ID_PREFIX.length()) : callerId;
+    }
+
+    /**
+     * P16（上游 #1189）：把调用主体标识还原成<b>账号名</b>，仅认 JWT 登录态
+     * （{@code jwt:<用户名>} 去前缀）。API Key 调用返回 {@code null} ——
+     * 异常事件的 {@code user_id} 列只承载账号归属，Key 归属走 {@code api_key_id} 列，
+     * 两列键空间不得混写。与 {@link #toUsername(String)} 的差异：非 JWT 一律 null 而非原值。
+     */
+    public static String toAccountName(final String callerId) {
+        if (callerId == null || callerId.isBlank() || !isJwtCaller(callerId)) {
+            return null;
+        }
+        String name = callerId.substring(JWT_CALLER_ID_PREFIX.length()).trim();
+        return name.isEmpty() ? null : name;
     }
 
     /**

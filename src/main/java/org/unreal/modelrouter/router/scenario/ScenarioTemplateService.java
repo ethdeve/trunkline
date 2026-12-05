@@ -99,7 +99,8 @@ public class ScenarioTemplateService {
         result.setScenarioName(template.getName());
         result.setApplied(applied);
 
-        // 用 LinkedHashMap 保持模板里的 serviceType 顺序，占位符 ${poolName} 取第一个池。
+        // 用 LinkedHashMap 保持模板里的 serviceType 顺序，占位符 ${poolName} 取第一个池
+        // （首轮尚无已选池时回落为 serviceType 本身，见下方 replace 链）。
         final Map<String, Selected> selected = new LinkedHashMap<>();
         if (template.getPool() != null) {
             for (String serviceType : template.getSelection().getServiceTypes()) {
@@ -110,7 +111,12 @@ public class ScenarioTemplateService {
                 }
                 final Selected one = selectOne(serviceType, instances, template.getSelection(), result);
                 final String poolName = resolve(template.getPool().getNamePattern(), selected, template)
-                        .replace("${serviceType}", serviceType);
+                        .replace("${serviceType}", serviceType)
+                        // 首个池尚未选出时 ${poolName} 无引用可解析（resolve 不动它），此前直接判为
+                        // 未识别占位符跳过，导致自定义模板首个 serviceType 必失败。回落为当前
+                        // serviceType 本身作为池名，语义与第二轮起的「引用第一池」兼容。
+                        // replace("${poolName}") 不会误伤 ${poolName.xxx}（子串不匹配）。
+                        .replace("${poolName}", serviceType);
                 if (poolName.contains("${")) {
                     result.getWarnings().add("池名模板仍含未识别占位符，跳过：" + template.getPool().getNamePattern());
                     continue;
@@ -189,6 +195,17 @@ public class ScenarioTemplateService {
                         RuleDefinition.ConditionType.valueOf(c.getType()),
                         RuleDefinition.Operator.valueOf(c.getOperator()),
                         resolve(c.getValue(), selected, template)));
+            }
+            // 条件值同样不允许残留未解析占位符（如 RATE_LIMIT 规则在对应池被跳过后，
+            // 条件 MODEL_NAME CONTAINS ${poolName} 会成为永不匹配的死规则），绝不落库。
+            final List<String> unresolvedConds = conditions.stream()
+                    .filter(c -> c.getValue() != null && c.getValue().contains("${"))
+                    .map(c -> c.getType() + " " + c.getValue())
+                    .toList();
+            if (!unresolvedConds.isEmpty()) {
+                result.getWarnings().add("规则 " + rule.getName() + " 的条件仍含未解析占位符 "
+                        + unresolvedConds + "，跳过");
+                return null;
             }
             rule.setConditions(conditions);
             if (spec.getActions().size() != 1) {

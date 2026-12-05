@@ -9,6 +9,8 @@ import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.unreal.modelrouter.auth.security.cache.JwtBlacklistCacheManager;
 import org.unreal.modelrouter.auth.security.config.RedisJwtCacheConfiguration;
+import org.unreal.modelrouter.common.health.HealthDetails;
+import org.unreal.modelrouter.config.health.JwtRedisHealthProperties;
 
 import java.time.Duration;
 import java.util.Map;
@@ -23,6 +25,11 @@ import java.util.Map;
  * 仅开 persistence 而漏开 blacklist 时，{@code JwtBlacklistCacheManager} bean 缺失 → 启动即挂；
  * 因此本监控器要求<b>两个开关同时为 true</b>，与依赖 bean 同进退。
  * 探测层 fail-open：不开监控不影响主流程，只是少了 JWT Redis 健康端点。
+ *
+ * <p><b>P10 fail-health 开关</b>：Redis 不可用时默认仍判 DOWN（保持既有行为）；
+ * {@code trunkline.security.jwt.redis-health.fail-health=false} 时降级为 UP + 影响面详情，
+ * 避免编排层因依赖抖动摘流/重启仍在正常服务的副本。开关由
+ * {@link JwtRedisHealthProperties} 绑定，每次检查实时读取。</p>
  */
 @Slf4j
 @Component("jwtRedisHealthIndicator")
@@ -34,10 +41,12 @@ import java.util.Map;
         },
         havingValue = "true")
 public class JwtRedisHealthMonitor implements HealthIndicator {
-    
+
     private final ReactiveRedisTemplate<String, String> redisTemplate;
     private final JwtBlacklistCacheManager cacheManager;
     private final RedisJwtCacheConfiguration.RedisJwtHealthChecker healthChecker;
+    /** P10：Redis 故障是否拖垮整体健康；@Autowired(required=false) 风格由 @RequiredArgsConstructor 注入，生产恒注册。 */
+    private final JwtRedisHealthProperties healthProperties;
     
     private static final String HEALTH_CHECK_KEY = "jwt:health_monitor";
     private static final Duration HEALTH_CHECK_TIMEOUT = Duration.ofSeconds(5);
@@ -50,10 +59,7 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
             // 检查Redis连接
             boolean redisHealthy = checkRedisConnection();
             if (!redisHealthy) {
-                return Health.down()
-                    .withDetail("redis", "Connection failed")
-                    .withDetail("status", "Redis connection is not available")
-                    .build();
+                return unavailable("Redis connection is not available");
             }
             
             builder.withDetail("redis", "Connected");
@@ -74,18 +80,39 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
             if (persistenceHealthy && !cacheStats.containsKey("error")) {
                 return builder.build();
             } else {
-                return builder.status("DEGRADED")
+                // DEGRADED 不是 UP，同样会让整体 health 变成 503；
+                // fail-health=false 时降级为 UP + 警告详情。
+                Health.Builder degraded = healthProperties.isFailHealth() ? builder.status("DEGRADED") : builder;
+                return degraded
                     .withDetail("warning", "Some JWT Redis features have issues")
+                    .withDetail("fail-health", healthProperties.isFailHealth())
                     .build();
             }
-            
+
         } catch (Exception e) {
-            log.error("JWT Redis health check failed: {}", e.getMessage(), e);
-            return Health.down()
-                .withDetail("error", e.getMessage())
+            log.error("JWT Redis health check failed: {}", HealthDetails.safeMessage(e), e);
+            Health.Builder builder = healthProperties.isFailHealth() ? Health.down() : Health.up();
+            return builder
+                .withDetail("error", HealthDetails.safeMessage(e))
                 .withDetail("status", "Health check failed")
+                .withDetail("fail-health", healthProperties.isFailHealth())
                 .build();
         }
+    }
+
+    /**
+     * Redis 不可用时的健康结果：fail-health=true 报 DOWN，否则报 UP 并在 details 里说明影响面。
+     */
+    private Health unavailable(final String reason) {
+        Health.Builder builder = healthProperties.isFailHealth() ? Health.down() : Health.up();
+        return builder
+            .withDetail("redis", "Connection failed")
+            .withDetail("status", reason)
+            .withDetail("fail-health", healthProperties.isFailHealth())
+            .withDetail("impact", healthProperties.isFailHealth()
+                ? "整体健康端点判定为 DOWN，按该端点的编排探针会摘流或重启副本"
+                : "限流与配额 fail-open、JWT 黑名单可能失效；本副本仍可接收流量")
+            .build();
     }
     
     /**
@@ -159,7 +186,7 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
         } catch (Exception e) {
             log.warn("Blacklist cache health check failed: {}", e.getMessage());
             return Map.of(
-                "error", e.getMessage(),
+                "error", HealthDetails.safeMessage(e),
                 "healthy", false,
                 "lastCheck", System.currentTimeMillis()
             );
@@ -202,7 +229,7 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
         } catch (Exception e) {
             log.warn("Redis performance check failed: {}", e.getMessage());
             return Map.of(
-                "error", e.getMessage(),
+                "error", HealthDetails.safeMessage(e),
                 "status", "failed",
                 "lastCheck", System.currentTimeMillis()
             );
@@ -254,7 +281,7 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
         } catch (Exception e) {
             log.error("Failed to generate detailed health report: {}", e.getMessage(), e);
             return Map.of(
-                "error", e.getMessage(),
+                "error", HealthDetails.safeMessage(e),
                 "timestamp", System.currentTimeMillis()
             );
         }
@@ -277,7 +304,7 @@ public class JwtRedisHealthMonitor implements HealthIndicator {
         } catch (Exception e) {
             log.warn("Failed to get connection pool status: {}", e.getMessage());
             return Map.of(
-                "error", e.getMessage(),
+                "error", HealthDetails.safeMessage(e),
                 "lastCheck", System.currentTimeMillis()
             );
         }

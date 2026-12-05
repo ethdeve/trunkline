@@ -138,10 +138,24 @@ const currentPeriod = (): string => {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
-/** 金额上限（元）；null = 不限制（保存时删除已有行） */
+/** 金额上限（元）；null = 不限制（编辑模式保存时删除已有行） */
 const amountLimitYuan = ref<number | null>(null)
 /** 企业版金额接口是否可用（社区版 404 → 隐藏输入只留提示） */
 const amountAvailable = ref(true)
+/** 打开时是否为编辑模式：新增模式金额留空保存时跳过金额操作，避免误删该主体已有限额 */
+const wasEditMode = ref(false)
+
+/** 仅探测金额端点可用性（新增模式打开时调用，不匹配具体行） */
+const probeAmountEndpoint = async (): Promise<void> => {
+  try {
+    await request.get('/config/quota-amount/rows', {
+      params: { scopeType: AMOUNT_SCOPE_TYPE[props.scope], period: currentPeriod() },
+    })
+    amountAvailable.value = true
+  } catch {
+    amountAvailable.value = false
+  }
+}
 
 const loadAmountLimit = async (): Promise<void> => {
   const scopeId = props.scopeId
@@ -168,7 +182,10 @@ const saveAmountLimit = async (): Promise<void> => {
   const scopeType = AMOUNT_SCOPE_TYPE[props.scope]
   const period = currentPeriod()
   if (amountLimitYuan.value == null) {
-    // 清空 = 解除限制：删除已有行（404/不存在时静默忽略）
+    // 编辑模式：清空 = 解除限制，删除已有行（404/不存在时静默忽略）。
+    // 新增模式：留空 = 不动金额配置——打开时输入的 scopeId 无法回填已有金额行，
+    // 若此处执行 DELETE 会静默删掉该主体已配置的限额（评审高危修复）。
+    if (!wasEditMode.value) return
     try {
       await request.delete(
         `/config/quota-amount/rows/${scopeType}/${encodeURIComponent(scopeId)}/${period}`
@@ -189,6 +206,9 @@ const onOpen = async () => {
   await loadWindows()
   form.value = emptyForm()
   form.value.scopeId = props.scopeId ?? ''
+  // 打开时是否为编辑模式（scopeId 由外部带入）：新增模式下用户输入的 scopeId
+  // 打开时尚不可知，无法回填；金额留空保存时不得执行删除（见 saveAmountLimit）
+  wasEditMode.value = !!props.scopeId
   amountLimitYuan.value = null
   if (props.scopeId) {
     loadingRow.value = true
@@ -207,6 +227,9 @@ const onOpen = async () => {
     }
     // 金额上限回填（企业版端点；社区版降级为提示）
     await loadAmountLimit()
+  } else {
+    // 新增模式：只探测金额端点可用性（社区版 404 → 隐藏输入框，保存时不因金额整体报错）
+    await probeAmountEndpoint()
   }
 }
 

@@ -33,7 +33,8 @@ class TracingConfigurationTest {
             TracingConfiguration config = new TracingConfiguration();
 
             assertTrue(config.isEnabled());
-            assertEquals("trunkline", config.getServiceName());
+            // P9-1 服务名分层：gateway/console/web 三值，入口默认 gateway；历史 trunkline 值已弃用
+            assertEquals("gateway", config.getServiceName());
             assertEquals("1.0.0", config.getServiceVersion());
             assertEquals("production", config.getServiceNamespace());
             assertNotNull(config.getOpenTelemetry());

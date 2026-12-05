@@ -16,6 +16,8 @@
       "serviceType": "Model Category",
       "adapter": "Custom Protocol",
       "loadBalanceType": "Load Balance Strategy",
+      "stickyTag": "Sticky",
+      "stickyMultiInstanceHint": "Sticky session is on: each session is pinned to one instance, so load balancing will not actually spread traffic. Self-hosted single-instance inference can reuse prefix cache; vendor domain endpoints rely on the vendor's own caching.",
       "actions": "Actions",
       "notFound": "No services found",
       "summary": "Total {count} items (page {current} / {total})"
@@ -57,6 +59,8 @@
       "serviceType": "Model Category",
       "adapter": "Protocol (auto-selected)",
       "loadBalanceType": "Splitting strategy",
+      "stickyEnabled": "Sticky session",
+      "stickyHint": "When on, each session is pinned to one instance and the load balancing strategy will not actually spread traffic. Default is on (tenant_model) when unset. Round-robin / least-connections take effect only after turning this off.",
       "description": "Description (optional)",
       "selectServiceType": "Select a model category",
       "selectAdapter": "Choose a protocol",

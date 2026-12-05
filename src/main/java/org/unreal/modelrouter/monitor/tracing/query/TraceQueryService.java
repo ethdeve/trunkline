@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.monitor.tracing.exporter.TraceExporter;
 import org.unreal.modelrouter.monitor.tracing.memory.TracingMemoryManager;
 import org.unreal.modelrouter.monitor.tracing.memory.model.CachedTraceData;
+import org.unreal.modelrouter.monitor.tracing.metrics.TraceMetricsRecorder;
 import org.unreal.modelrouter.monitor.tracing.statistics.TraceStatisticsCalculator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -13,8 +14,10 @@ import reactor.core.scheduler.Schedulers;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,17 +36,33 @@ public class TraceQueryService {
     private final TracingMemoryManager memoryManager;
     private final TraceStatisticsCalculator statisticsCalculator;
     private final TraceExporter traceExporter;
+    private final TraceArchiveService traceArchiveService;
+    private final TraceMetricsRecorder traceMetricsRecorder;
 
     private final Map<String, TraceRecord> traceStore = new ConcurrentHashMap<>();
     private final Queue<TraceRecord> recentTraces = new ConcurrentLinkedQueue<>();
     private final AtomicLong traceCounter = new AtomicLong(0);
 
+    /** 异常链路单独保留区：LRU 1000 条，与主存储淘汰互不影响（P9-4）。 */
+    private final Map<String, TraceRecord> errorTraceStore = Collections.synchronizedMap(
+        new LinkedHashMap<String, TraceRecord>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(final Map.Entry<String, TraceRecord> eldest) {
+                return size() > MAX_ERROR_TRACES;
+            }
+        });
+
     private static final int MAX_STORED_TRACES = 10000;
     private static final int MAX_RECENT_TRACES = 1000;
+    private static final int MAX_ERROR_TRACES = 1000;
 
     public Mono<TraceChain> getTraceChain(final String traceId) {
         return Mono.fromCallable(() -> {
-            TraceRecord trace = traceStore.get(traceId);
+            // P9-4：异常链路优先从保留区取，它在主存储里可能已被 1 万条普通链挤出
+            TraceRecord trace = errorTraceStore.get(traceId);
+            if (trace == null) {
+                trace = traceStore.get(traceId);
+            }
             if (trace == null) {
                 CachedTraceData cachedData =
                     memoryManager.getCachedTraceData(traceId).block(org.unreal.modelrouter.common.util.ReactorTimeouts.BLOCK);
@@ -51,10 +70,19 @@ public class TraceQueryService {
                     trace = convertFromCachedData(cachedData);
                 }
             }
+            if (trace == null && traceArchiveService != null) {
+                // 内存都没有时再查归档；只有失败链路会被归档
+                TraceChain archived = traceArchiveService.loadArchivedChain(traceId).orElse(null);
+                if (archived != null) {
+                    return archived;
+                }
+            }
             if (trace == null) {
                 return null;
             }
-            List<SpanRecord> spans = trace.getSpans();
+            // 评审修复（中危）：trace 是存储中共享的同一实例，必须拷贝后再排序——
+            // 原地 sort 会与 recordTraceSync 合并 span（遍历同一列表）并发冲突抛 CME
+            List<SpanRecord> spans = new ArrayList<>(trace.getSpans());
             spans.sort(Comparator.comparing(SpanRecord::getStartTime));
             TraceChainStats stats = statisticsCalculator.calculateChainStats(spans);
             return new TraceChain(traceId, trace.getServiceName(), spans, stats, trace.getCreatedAt());
@@ -122,6 +150,255 @@ public class TraceQueryService {
         }).subscribeOn(Schedulers.boundedElastic());
     }
 
+    /**
+     * P9-6 错误三维度聚合（对齐上游 #1168）。
+     *
+     * <p>数据源为本副本内存追踪（普通区 + 异常保留区合并去重），只统计窗口内有错误 span 的链路。
+     * operation 取入口 span 的可读操作名（P9-2），instance 取任一 span 的 {@code instance.id}，
+     * client 取入口 span 的 {@code http.client_ip}；缺维度的链路不计入对应排行（不建 unknown 桶）。</p>
+     *
+     * <p>口径说明：byOperation 的错误数与 /api/exception/statistics 的 byOperation 同为「错误事件按操作聚合」，
+     * 但本端点读内存 trace、后者读 exception_events 表，跨存储严格对账属真机联调项。</p>
+     *
+     * @param startTime    窗口开始（epoch 毫秒）
+     * @param endTime      窗口结束（epoch 毫秒）
+     * @param bucketMillis 错误趋势分桶宽度（毫秒）
+     * @param operation    操作名过滤（模糊、忽略大小写，可空）
+     * @param instance     上游实例过滤（模糊、忽略大小写，可空）
+     * @param client       客户端过滤（模糊、忽略大小写，可空）
+     * @return 三维度排行 + 错误趋势 + 过滤候选项
+     */
+    public Map<String, Object> errorAnalysis(final long startTime, final long endTime, final long bucketMillis,
+                                             final String operation, final String instance, final String client) {
+        final List<TraceRecord> window = allTraces().stream()
+            .filter(trace -> {
+                long createdAt = trace.getCreatedAt() == null ? 0L : trace.getCreatedAt().toEpochMilli();
+                return createdAt >= startTime && createdAt <= endTime && !isSelfObservation(trace);
+            })
+            .collect(Collectors.toList());
+
+        final List<TraceRecord> filtered = window.stream()
+            .filter(trace -> matchesErrorFilters(trace, operation, instance, client))
+            .collect(Collectors.toList());
+
+        long errorTraces = 0L;
+        final Map<String, long[]> byOperation = new LinkedHashMap<>();
+        final Map<String, long[]> byInstance = new LinkedHashMap<>();
+        final Map<String, long[]> byClient = new LinkedHashMap<>();
+
+        for (final TraceRecord trace : filtered) {
+            final boolean failed = hasErrorSpan(trace);
+            if (failed) {
+                errorTraces++;
+            }
+            final SpanRecord root = entrySpanOf(trace);
+            if (root != null) {
+                countInto(byOperation, root.getOperationName(), failed);
+                final String ip = attributeOf(root, "http.client_ip");
+                if (ip != null) {
+                    countInto(byClient, ip, failed);
+                }
+            }
+            final String instanceId = instanceOf(trace);
+            if (instanceId != null) {
+                countInto(byInstance, instanceId, failed);
+            }
+        }
+
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalTraces", (long) filtered.size());
+        result.put("errorTraces", errorTraces);
+        result.put("errorRate", filtered.isEmpty() ? 0.0 : (double) errorTraces / filtered.size());
+        result.put("byOperation", topRows(byOperation));
+        result.put("byInstance", topRows(byInstance));
+        result.put("byClient", topRows(byClient));
+        result.put("errorTrend", buildErrorTrend(filtered, startTime, endTime, bucketMillis));
+        result.put("filterOptions", filterOptionsOf(window));
+        return result;
+    }
+
+    /** 普通区 + 异常保留区的全量视图（按 traceId 去重，异常区优先，P9-4 链路不被 1 万条挤出）。 */
+    private List<TraceRecord> allTraces() {
+        final Map<String, TraceRecord> merged = new LinkedHashMap<>();
+        synchronized (errorTraceStore) {
+            for (TraceRecord trace : errorTraceStore.values()) {
+                merged.put(trace.getTraceId(), trace);
+            }
+        }
+        for (TraceRecord trace : traceStore.values()) {
+            merged.putIfAbsent(trace.getTraceId(), trace);
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    /** 追踪查询接口自身产生的链路不进统计，避免控制台刷新把排行刷成观测者自己。 */
+    private static boolean isSelfObservation(final TraceRecord trace) {
+        for (SpanRecord span : trace.getSpans()) {
+            final String operation = span.getOperationName();
+            if (operation != null && operation.contains("/api/tracing/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 入口 span：P9-1 的 parentSpanId 为空者为入口，兼容历史数据回退到首条 span。 */
+    private static SpanRecord entrySpanOf(final TraceRecord trace) {
+        for (SpanRecord span : trace.getSpans()) {
+            final String parent = span.getParentSpanId();
+            if (parent == null || parent.isEmpty()) {
+                return span;
+            }
+        }
+        return trace.getSpans().isEmpty() ? null : trace.getSpans().get(0);
+    }
+
+    /** 链路选中的上游实例：instance.id 在实例选择/适配阶段写入，任一 span 命中即可。 */
+    private static String instanceOf(final TraceRecord trace) {
+        for (SpanRecord span : trace.getSpans()) {
+            final String id = attributeOf(span, "instance.id");
+            if (id != null) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    /** 安全读取 span 属性：缺属性或值文本化为空时返回 null，调用方据此跳过该维度。 */
+    private static String attributeOf(final SpanRecord span, final String key) {
+        if (span == null || span.getAttributes() == null) {
+            return null;
+        }
+        final Object value = span.getAttributes().get(key);
+        if (value == null) {
+            return null;
+        }
+        final String text = String.valueOf(value);
+        return text.isEmpty() ? null : text;
+    }
+
+    private boolean matchesErrorFilters(final TraceRecord trace, final String operation,
+                                        final String instance, final String client) {
+        final SpanRecord root = entrySpanOf(trace);
+        if (hasText(operation) && (root == null || !containsIgnoreCase(root.getOperationName(), operation))) {
+            return false;
+        }
+        if (hasText(client)) {
+            final String ip = root != null ? attributeOf(root, "http.client_ip") : null;
+            if (ip == null || !containsIgnoreCase(ip, client)) {
+                return false;
+            }
+        }
+        if (hasText(instance)) {
+            final String id = instanceOf(trace);
+            if (id == null || !containsIgnoreCase(id, instance)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasText(final String value) {
+        return value != null && !value.isEmpty();
+    }
+
+    private static boolean containsIgnoreCase(final String value, final String keyword) {
+        return value != null && keyword != null && value.toLowerCase().contains(keyword.toLowerCase());
+    }
+
+    private static void countInto(final Map<String, long[]> target, final String key, final boolean failed) {
+        if (!hasText(key)) {
+            return;
+        }
+        final long[] counter = target.computeIfAbsent(key, k -> new long[2]);
+        counter[0]++;
+        if (failed) {
+            counter[1]++;
+        }
+    }
+
+    private static List<Map<String, Object>> topRows(final Map<String, long[]> source) {
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map.Entry<String, long[]> entry : source.entrySet()) {
+            final long total = entry.getValue()[0];
+            final long errors = entry.getValue()[1];
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", entry.getKey());
+            row.put("totalCount", total);
+            row.put("errorCount", errors);
+            row.put("errorRate", total == 0 ? 0.0 : (double) errors / total);
+            rows.add(row);
+        }
+        rows.sort((a, b) -> Long.compare((Long) b.get("errorCount"), (Long) a.get("errorCount")));
+        return rows.size() > 10 ? new ArrayList<>(rows.subList(0, 10)) : rows;
+    }
+
+    private Map<String, List<String>> filterOptionsOf(final List<TraceRecord> traces) {
+        final Set<String> operations = new LinkedHashSet<>();
+        final Set<String> instances = new LinkedHashSet<>();
+        final Set<String> clients = new LinkedHashSet<>();
+        for (final TraceRecord trace : traces) {
+            final SpanRecord root = entrySpanOf(trace);
+            if (root != null && hasText(root.getOperationName())) {
+                operations.add(root.getOperationName());
+            }
+            final String ip = root != null ? attributeOf(root, "http.client_ip") : null;
+            if (ip != null) {
+                clients.add(ip);
+            }
+            final String instanceId = instanceOf(trace);
+            if (instanceId != null) {
+                instances.add(instanceId);
+            }
+        }
+        final Map<String, List<String>> options = new LinkedHashMap<>();
+        options.put("operations", new ArrayList<>(operations));
+        options.put("instances", new ArrayList<>(instances));
+        options.put("clients", new ArrayList<>(clients));
+        return options;
+    }
+
+    /** 错误趋势：按传入桶宽聚合，字段与 /performance/errors 一致，便于同口径对账。 */
+    private static List<Map<String, Object>> buildErrorTrend(final List<TraceRecord> traces,
+                                                             final long startTime, final long endTime,
+                                                             final long bucketMillis) {
+        final long width = Math.max(1L, bucketMillis);
+        final int bucketCount = (int) Math.max(1L, Math.min(720L, (endTime - startTime) / width));
+        final boolean withDate = bucketCount > 24;
+        final List<Map<String, Object>> trend = new ArrayList<>();
+        for (int i = 0; i < bucketCount; i++) {
+            final long bucketStart = startTime + width * i;
+            final java.time.LocalDateTime bucketTime = java.time.LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(bucketStart), java.time.ZoneId.systemDefault());
+            final String pattern = withDate ? "MM-dd HH:mm" : "HH:mm";
+            final Map<String, Object> point = new LinkedHashMap<>();
+            point.put("timestamp", bucketStart);
+            point.put("hour", bucketTime.format(java.time.format.DateTimeFormatter.ofPattern(pattern)));
+            point.put("total", 0L);
+            point.put("errorCount", 0L);
+            point.put("errorRate", 0.0);
+            trend.add(point);
+        }
+        for (TraceRecord trace : traces) {
+            final long ts = trace.getCreatedAt() == null ? 0L : trace.getCreatedAt().toEpochMilli();
+            final int index = (int) ((ts - startTime) / width);
+            if (index < 0 || index >= bucketCount) {
+                continue;
+            }
+            final Map<String, Object> point = trend.get(index);
+            point.put("total", ((Number) point.get("total")).longValue() + 1);
+            if (hasErrorSpan(trace)) {
+                point.put("errorCount", ((Number) point.get("errorCount")).longValue() + 1);
+            }
+        }
+        for (Map<String, Object> point : trend) {
+            final long total = ((Number) point.get("total")).longValue();
+            final long errors = ((Number) point.get("errorCount")).longValue();
+            point.put("errorRate", total == 0 ? 0.0 : Math.round(errors * 10000.0 / total) / 100.0);
+        }
+        return trend;
+    }
+
     public Flux<TraceSummary> getRecentTraces(final int limit) {
         return Flux.fromIterable(recentTraces)
             .takeLast(Math.min(limit, recentTraces.size()))
@@ -154,11 +431,25 @@ public class TraceQueryService {
                 }
             }
             double totalDuration = Math.max(existingTrace.getDuration(), duration);
-            trace = new TraceRecord(traceId, serviceName, mergedSpans, totalDuration, existingTrace.getCreatedAt());
+            // P9-1：入口服务名优先。子 span 由选实例/适配器回调补录时传入的 serviceName
+            // 不能覆盖首条入口 span 落库时的服务名，否则一条链会被拆成两个服务。
+            String entryServiceName = existingTrace.getServiceName() != null
+                    && !existingTrace.getServiceName().isBlank()
+                    ? existingTrace.getServiceName() : serviceName;
+            trace = new TraceRecord(traceId, entryServiceName, mergedSpans, totalDuration, existingTrace.getCreatedAt());
         } else {
             trace = new TraceRecord(traceId, serviceName, spans, duration, Instant.now());
         }
         traceStore.put(traceId, trace);
+        // P9-4：失败链路额外进保留区并异步归档；归档失败只记日志，不影响主链路
+        if (hasErrorSpan(trace) && traceArchiveService != null) {
+            errorTraceStore.put(traceId, trace);
+            traceArchiveService.archiveAsync(trace);
+        }
+        // P9-5：唯一指标聚合点，TraceMetricsRecorder 按 traceId 去重，父子 span 不会重复计数
+        if (traceMetricsRecorder != null) {
+            traceMetricsRecorder.record(trace);
+        }
         if (existingTrace == null) {
             recentTraces.offer(trace);
             traceCounter.incrementAndGet();
@@ -195,6 +486,13 @@ public class TraceQueryService {
             long removedCount = traceStore.entrySet().stream()
                 .filter(entry -> entry.getValue().getCreatedAt().isBefore(cutoff)).count();
             traceStore.entrySet().removeIf(entry -> entry.getValue().getCreatedAt().isBefore(cutoff));
+            // 评审修复（中危）：errorTraceStore 是 synchronizedMap(LRU accessOrder=true)，
+            // 迭代/批量操作必须手动 synchronized（getTraceChain/allTraces 均已加锁），
+            // 否则与并发读（access-order get 会改链表结构）互踩抛 CME 或损坏 LRU 链
+            synchronized (errorTraceStore) {
+                errorTraceStore.entrySet().removeIf(entry ->
+                        entry.getValue().getCreatedAt().isBefore(cutoff));
+            }
             recentTraces.removeIf(trace -> trace.getCreatedAt().isBefore(cutoff));
             log.info("清理过期追踪数据: 移除 {} 条记录", removedCount);
             return removedCount;
@@ -282,6 +580,11 @@ public class TraceQueryService {
         return joined.length() > 200 ? joined.substring(0, 200) + "…" : joined;
     }
 
+    /** 链路上任一 span 失败即视为异常链路（P9-4）。 */
+    private static boolean hasErrorSpan(final TraceRecord trace) {
+        return trace != null && trace.getSpans().stream().anyMatch(SpanRecord::isError);
+    }
+
     private TraceRecord convertFromCachedData(final CachedTraceData cachedData) {
         SpanRecord span = new SpanRecord(cachedData.getSpanId(), cachedData.getTraceId(),
             "cached-operation", cachedData.getTimestamp(),
@@ -316,12 +619,42 @@ public class TraceQueryService {
         private final String spanId; private final String traceId; private final String operationName;
         private final Instant startTime; private final Instant endTime; private final double duration;
         private final boolean error; private final String statusCode; private final Map<String, Object> attributes;
+
+        /** 父 span 标识：入口 span 为 null，子 span 指向发起它的 span（P9-1）。 */
+        private final String parentSpanId;
+
+        /** span 类型：SERVER（入口）/ INTERNAL（网关内部）/ CLIENT（上游调用）。 */
+        public static final String KIND_SERVER = "SERVER";
+        public static final String KIND_INTERNAL = "INTERNAL";
+        public static final String KIND_CLIENT = "CLIENT";
+
+        private final String spanKind;
+
         public SpanRecord(String spanId, String traceId, String operationName, Instant startTime, Instant endTime,
-                         double duration, boolean error, String statusCode, Map<String, Object> attributes) {
+                         double duration, boolean error, String statusCode, Map<String, Object> attributes,
+                         String parentSpanId, String spanKind) {
             this.spanId = spanId; this.traceId = traceId; this.operationName = operationName;
             this.startTime = startTime; this.endTime = endTime; this.duration = duration;
             this.error = error; this.statusCode = statusCode; this.attributes = attributes;
+            this.parentSpanId = parentSpanId;
+            this.spanKind = spanKind != null ? spanKind : KIND_INTERNAL;
         }
+
+        /** 兼容构造：有父 span 但未指定类型时按网关内部处理。 */
+        public SpanRecord(String spanId, String traceId, String operationName, Instant startTime, Instant endTime,
+                         double duration, boolean error, String statusCode, Map<String, Object> attributes,
+                         String parentSpanId) {
+            this(spanId, traceId, operationName, startTime, endTime, duration, error, statusCode, attributes,
+                 parentSpanId, KIND_INTERNAL);
+        }
+
+        /** 兼容构造：未传父 span 的记录按入口 SERVER span 处理。 */
+        public SpanRecord(String spanId, String traceId, String operationName, Instant startTime, Instant endTime,
+                         double duration, boolean error, String statusCode, Map<String, Object> attributes) {
+            this(spanId, traceId, operationName, startTime, endTime, duration, error, statusCode, attributes,
+                 null, KIND_SERVER);
+        }
+
         public String getSpanId() { return spanId; }
         public String getTraceId() { return traceId; }
         public String getOperationName() { return operationName; }
@@ -331,6 +664,8 @@ public class TraceQueryService {
         public boolean isError() { return error; }
         public String getStatusCode() { return statusCode; }
         public Map<String, Object> getAttributes() { return attributes; }
+        public String getParentSpanId() { return parentSpanId; }
+        public String getSpanKind() { return spanKind; }
     }
 
     public static class TraceChain {

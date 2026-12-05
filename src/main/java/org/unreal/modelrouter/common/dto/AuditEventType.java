@@ -26,6 +26,9 @@ public enum AuditEventType {
     SUSPICIOUS_ACTIVITY,    // 可疑活动
     AUTHENTICATION_FAILED,  // 认证失败
     AUTHORIZATION_FAILED,   // 授权失败
+    BRUTE_FORCE_ATTEMPT,    // 登录失败跨阈值的暴力破解尝试（P14，仅跨阈值那一刻发一次）
+    LOGIN_GUARD_CONFIG_CHANGED, // 登录保护阈值配置变更（P14）
+    LOGIN_GUARD_UNLOCKED,   // 手动解除登录锁定（P14）
     DATA_SANITIZATION,      // 数据脱敏处理
     
     // 数据主体权利事件
@@ -66,9 +69,9 @@ public enum AuditEventType {
     /**
      * 可落 security_audit.event_type 列的事件类型全集。
      *
-     * <p>必须与两库 db/migration 目录下 V3__audit_event_type_whitelist.sql
-     * （h2 的 enum 值集 / postgres 的 check 约束）保持一致（当前 19 项）。
-     * V1 基线保持 v0.1.0 发布时的 17 项不动，扩容由 V3 增量迁移承载，
+     * <p>必须与两库 db/migration 目录下 V3__audit_event_type_whitelist.sql 与
+     * V7__login_guard_config.sql（h2 的 enum 值集 / postgres 的 check 约束）保持一致（当前 22 项）。
+     * V1 基线保持 v0.1.0 发布时的 17 项不动，扩容由 V3（17→19）与 V7（19→22）增量迁移承载，
      * 避免存量库 Flyway checksum 失配。其余枚举值——身份生命周期、SCIM、KMS、
      * 审批以及 DATA_ERASURE——走 B1 哈希审计链（eventType 为字符串，落
      * canonicalJson），不写入该列。若把它们塞进该表的 IN 查询参数，H2 enum 列会报
@@ -79,7 +82,8 @@ public enum AuditEventType {
             JWT_TOKEN_VALIDATED, JWT_TOKEN_EXPIRED,
             API_KEY_CREATED, API_KEY_USED, API_KEY_REVOKED, API_KEY_EXPIRED, API_KEY_UPDATED,
             SECURITY_ALERT, SUSPICIOUS_ACTIVITY, AUTHENTICATION_FAILED,
-            AUTHORIZATION_FAILED, DATA_SANITIZATION,
+            AUTHORIZATION_FAILED, BRUTE_FORCE_ATTEMPT,
+            LOGIN_GUARD_CONFIG_CHANGED, LOGIN_GUARD_UNLOCKED, DATA_SANITIZATION,
             SYSTEM_CLEANUP, SYSTEM_MAINTENANCE,
             PRICING_RULE_CHANGED, QUOTA_AMOUNT_CHANGED);
 
@@ -90,7 +94,7 @@ public enum AuditEventType {
 
     /**
      * 归一化审计查询的 eventTypes 参数：
-     * null/空 → 全部可落库类型（等价“不过滤”，因为本表只可能存这 19 类）；
+     * null/空 → 全部可落库类型（等价“不过滤”，因为本表只可能存这 22 类）；
      * 非空 → 剔除不可落库类型；返回空列表表示请求的类型均不在本表，调用方应直接返回空结果。
      */
     public static List<AuditEventType> normalizeForQuery(List<AuditEventType> requested) {

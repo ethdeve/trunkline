@@ -159,7 +159,6 @@ public class ExceptionPersistenceService {
             builder.traceId(context.getTraceId())
                    .spanId(context.getSpanId());
         }
-
         // 从额外信息填充
         if (additionalInfo != null) {
             builder.clientIp(getStringValue(additionalInfo, "clientIp"))
@@ -171,7 +170,10 @@ public class ExceptionPersistenceService {
                    .modelName(getStringValue(additionalInfo, "modelName"))
                    .provider(getStringValue(additionalInfo, "provider"))
                    .instanceName(getStringValue(additionalInfo, "instanceName"))
-                   .responseTimeMs(getLongValue(additionalInfo, "responseTimeMs"));
+                   .responseTimeMs(getLongValue(additionalInfo, "responseTimeMs"))
+                   // P16（上游 #1189）：归属由 ReactiveGlobalExceptionHandler 从 exchange 属性带进来
+                   .userId(getStringValue(additionalInfo, "userId"))
+                   .apiKeyId(getStringValue(additionalInfo, "apiKeyId"));
 
             // 尝试解析元数据为 JSON
             try {

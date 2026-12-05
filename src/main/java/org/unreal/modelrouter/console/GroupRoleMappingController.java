@@ -64,9 +64,12 @@ public class GroupRoleMappingController {
         final String name = body.get("name") == null ? "" : String.valueOf(body.get("name")).trim();
         if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
         // 锁内查建：同部门名幂等且并发登记不会生成两个 deptId（消除 list→upsert TOCTOU）。
+        // 12 位 hex（48-bit）：8 位只有 32-bit，万级部门量下生日碰撞概率不可忽略；
+        // 碰撞会把两个部门并成一个统计键（部门金额账行/账单归属互相污染）。
+        // 下游只假设 DEPT- 前缀（删除保护/归属解析），无长度假设，扩位兼容。
         final Map<String, Object> result = store.findOrCreate(DEPT_KEY, "name", name, () -> {
             final Map<String, Object> record = new LinkedHashMap<>();
-            record.put("deptId", "DEPT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+            record.put("deptId", "DEPT-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
             record.put("name", name);
             record.put("createdAt", java.time.Instant.now().toString());
             return record;

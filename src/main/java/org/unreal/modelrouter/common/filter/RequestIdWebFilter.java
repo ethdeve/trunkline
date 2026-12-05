@@ -1,5 +1,6 @@
 package org.unreal.modelrouter.common.filter;
 
+import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -8,21 +9,18 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import org.unreal.modelrouter.common.util.SecurityUtils;
 import reactor.core.publisher.Mono;
+import reactor.util.context.Context;
 
 /**
- * 请求 ID 统一回写过滤器（issue #724）。
+ * 请求 ID 统一回写过滤器（issue #724 / P9-3）。
  *
- * <p>修复前 {@code SecurityUtils.extractRequestId} 仅在入站缺失时往响应头
- * {@code add} 一条（且该路径全库无统一调用点），{@code TracingWebFilter} 不写该头
- * ——所有响应实际都没有统一的 X-Request-Id，客户端无法凭响应头关联日志/追踪。</p>
+ * <p>解析请求 ID（入站缺失时生成），存入 exchange attribute 并通过 beforeCommit 统一回写
+ * 响应头（{@code set} 覆盖而非 {@code add}，保证恰一值）。</p>
  *
- * <p>本过滤器在链首（{@code CACHED_BODY + 2}，见 {@link FilterOrderContract}）
- * 解析请求 ID（入站缺失时生成），存入 exchange attribute 并通过
- * {@code beforeCommit} 统一回写响应头（{@code set} 覆盖而非 {@code add}，
- * 保证恰一值；{@code beforeCommit} 在响应提交（含流式首帧）前注册即可生效）。</p>
- *
- * <p>读取方统一走 {@link SecurityUtils#extractRequestId(ServerWebExchange)}
- * （改读 attribute，缺失时兜底请求头），废弃硬编码字面量。</p>
+ * <p>P9-3 起同时建立 MDC 槽位：本过滤器排在 TracingWebFilter 之前，此刻真实 traceId 尚未生成，
+ * 先写请求 ID 作为兜底；TracingWebFilter 建立上下文后会用真实 traceId 覆盖。
+ * 通过 {@code contextWrite + contextCapture + doFinally} 让日志在响应式线程切换后仍可关联，
+ * 并在请求结束时清理 MDC，防止 ThreadLocal 泄漏。</p>
  *
  * @author Trunkline Team
  */
@@ -33,6 +31,9 @@ public class RequestIdWebFilter implements WebFilter, Ordered {
 
     /** 响应头名（与 TracingConstants.X_REQUEST_ID 同值，本类不依赖 tracing 包）。 */
     public static final String X_REQUEST_ID_HEADER = "X-Request-ID";
+
+    /** MDC 中的链路 ID 键，与 logback-spring.xml 的 {@code %X{traceId:-}} 对齐。 */
+    public static final String MDC_TRACE_ID_KEY = "traceId";
 
     @Override
     public int getOrder() {
@@ -53,14 +54,19 @@ public class RequestIdWebFilter implements WebFilter, Ordered {
 
         exchange.getAttributes().put(REQUEST_ID_ATTRIBUTE, requestId);
 
-        // beforeCommit 统一回写：set 覆盖（含下游已 add 的旧值），恰一值；
-        // 异常路径（chain 出错）同样会走响应提交，保证失败响应也带请求 ID。
         final HttpHeaders responseHeaders = exchange.getResponse().getHeaders();
         exchange.getResponse().beforeCommit(() -> {
             responseHeaders.set(X_REQUEST_ID_HEADER, requestId);
             return Mono.empty();
         });
 
-        return chain.filter(exchange);
+        MDC.put(MDC_TRACE_ID_KEY, requestId);
+        exchange.getAttributes().put(MDC_TRACE_ID_KEY, requestId);
+        request.getAttributes().put(MDC_TRACE_ID_KEY, requestId);
+
+        return chain.filter(exchange)
+            .contextWrite(Context.of(MDC_TRACE_ID_KEY, requestId))
+            .contextCapture()
+            .doFinally(signal -> MDC.remove(MDC_TRACE_ID_KEY));
     }
 }

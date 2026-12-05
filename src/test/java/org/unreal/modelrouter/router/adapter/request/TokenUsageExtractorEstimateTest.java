@@ -57,6 +57,26 @@ class TokenUsageExtractorEstimateTest {
             "{\"model\":\"gpt-4\",\"choices\":[{\"message\":{\"content\":\"ignored\"}}],"
             + "\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}";
 
+    /** P1-b: usage 缺 total 但 prompt/completion 字段都显式给出 → 真实用量，不估算 */
+    private static final String MISSING_TOTAL_BOTH_FIELDS_BODY =
+            "{\"model\":\"gpt-4\",\"choices\":[{\"message\":{\"content\":\"ignored\"}}],"
+            + "\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":6}}";
+
+    /** P1-b: usage 只有 prompt 字段（completion 未知）→ 仍走 #712 文本估算兜底 */
+    private static final String PROMPT_ONLY_USAGE_BODY =
+            "{\"model\":\"gpt-4\",\"choices\":[{\"message\":{\"content\":\"你好世界\"}}],"
+            + "\"usage\":{\"prompt_tokens\":10}}";
+
+    /** P1-b: Claude 原生响应形状 */
+    private static final String CLAUDE_NATIVE_BODY =
+            "{\"model\":\"claude-sonnet-4\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}],"
+            + "\"usage\":{\"input_tokens\":12,\"output_tokens\":8}}";
+
+    /** P1-b: Gemini 原生响应形状 */
+    private static final String GEMINI_NATIVE_BODY =
+            "{\"model\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}],"
+            + "\"usageMetadata\":{\"promptTokenCount\":9,\"candidatesTokenCount\":5,\"totalTokenCount\":14}}";
+
     /** 空响应：无文本信号，不落库不结算（回归旧行为） */
     private static final String EMPTY_BODY =
             "{\"model\":\"gpt-4\",\"choices\":[]}";
@@ -98,17 +118,18 @@ class TokenUsageExtractorEstimateTest {
     }
 
     @Test
-    @DisplayName("usage.total=0 → 估算 completion 补差，prompt 保留 usage 实测值")
-    void zeroTotalEstimatesCompletionOnly() {
+    @DisplayName("P1-b 订正: usage.total=0 且 prompt/completion 字段都显式给出（completion=0）→ 真实落库不估算")
+    void zeroTotalWithBothFieldsUsesRealUsage() {
         extractor.extractAndRecordTokenUsage(
                 ZERO_TOTAL_BODY, "openai", "instance-1", "key-1", null, null, null, "trace-1");
 
         final TokenUsageRecordDTO dto = captured.get();
         assertNotNull(dto, "修复前 totalTokens<=0 提前 return");
         assertEquals(10L, dto.getPromptTokens(), "usage 里的实测 prompt 保留");
-        assertTrue(dto.getCompletionTokens() > 0, "completion 按响应文本估算（你好世界 ≈ 2 tokens）");
-        assertEquals(10L + dto.getCompletionTokens(), dto.getTotalTokens());
-        assertTrue(dto.getMetadata() != null && dto.getMetadata().contains("estimated"));
+        assertEquals(0L, dto.getCompletionTokens(),
+                "P1-b: completion_tokens 字段显式给出（=0）为真实值，不再文本估算覆盖");
+        assertEquals(10L, dto.getTotalTokens(), "缺 total → 补齐 prompt+completion");
+        assertNull(dto.getMetadata(), "两侧字段显式给出 → 真实用量，不标 estimated");
     }
 
     @Test
@@ -125,6 +146,63 @@ class TokenUsageExtractorEstimateTest {
     }
 
     @Test
+    @DisplayName("P1-b: usage 缺 total 但 prompt/completion 字段都显式给出 → 补 total 真实落库，不标 estimated")
+    void missingTotalWithBothFieldsUsesRealUsage() {
+        extractor.extractAndRecordTokenUsage(
+                MISSING_TOTAL_BOTH_FIELDS_BODY, "openai", "instance-1", "key-1", null, null, null, "trace-1");
+
+        final TokenUsageRecordDTO dto = captured.get();
+        assertNotNull(dto);
+        assertEquals(10L, dto.getPromptTokens());
+        assertEquals(6L, dto.getCompletionTokens());
+        assertEquals(16L, dto.getTotalTokens(), "两侧字段显式给出 → total=prompt+completion");
+        assertNull(dto.getMetadata(), "真实用量不得标 estimated");
+    }
+
+    @Test
+    @DisplayName("P1-b: usage 只有 prompt 字段（completion 未知）→ 仍走文本估算兜底并标 estimated")
+    void promptOnlyUsageKeepsEstimateFallback() {
+        extractor.extractAndRecordTokenUsage(
+                PROMPT_ONLY_USAGE_BODY, "openai", "instance-1", "key-1", null, null, null, "trace-1");
+
+        final TokenUsageRecordDTO dto = captured.get();
+        assertNotNull(dto);
+        assertEquals(10L, dto.getPromptTokens(), "实测 prompt 保留");
+        assertTrue(dto.getCompletionTokens() > 0, "completion 未知 → 按文本估算");
+        assertEquals(10L + dto.getCompletionTokens(), dto.getTotalTokens());
+        assertTrue(dto.getMetadata() != null && dto.getMetadata().contains("estimated"));
+    }
+
+    @Test
+    @DisplayName("P1-b: Claude 原生 usage(input_tokens/output_tokens) → 真实落库不标 estimated")
+    void claudeNativeUsageRecordedAsReal() {
+        extractor.extractAndRecordTokenUsage(
+                CLAUDE_NATIVE_BODY, "claude", "instance-1", "key-1", null, null, null, "trace-1");
+
+        final TokenUsageRecordDTO dto = captured.get();
+        assertNotNull(dto);
+        assertEquals(12L, dto.getPromptTokens(), "input_tokens → promptTokens");
+        assertEquals(8L, dto.getCompletionTokens(), "output_tokens → completionTokens");
+        assertEquals(20L, dto.getTotalTokens(), "缺 total → 补齐 12+8");
+        assertNull(dto.getMetadata(), "实测行不得标 estimated");
+        assertEquals("claude-sonnet-4", dto.getModelName());
+    }
+
+    @Test
+    @DisplayName("P1-b: Gemini 原生 usageMetadata → 真实落库不标 estimated")
+    void geminiUsageMetadataRecordedAsReal() {
+        extractor.extractAndRecordTokenUsage(
+                GEMINI_NATIVE_BODY, "gemini", "instance-1", "key-1", null, null, null, "trace-1");
+
+        final TokenUsageRecordDTO dto = captured.get();
+        assertNotNull(dto);
+        assertEquals(9L, dto.getPromptTokens(), "promptTokenCount → promptTokens");
+        assertEquals(5L, dto.getCompletionTokens(), "candidatesTokenCount → completionTokens");
+        assertEquals(14L, dto.getTotalTokens(), "totalTokenCount 显式值优先");
+        assertNull(dto.getMetadata(), "实测行不得标 estimated");
+    }
+
+    @Test
     @DisplayName("usage 缺失且响应无文本 → 不落库（预留即计费口径保留）")
     void emptyChoicesNoTextSignalsKeepsOldBehavior() {
         extractor.extractAndRecordTokenUsage(
@@ -137,7 +215,7 @@ class TokenUsageExtractorEstimateTest {
     @DisplayName("估算系数与流式一致：中文按 2 字符/token（你好世界=4 字 → 2 tokens）")
     void estimateCoefficientMatchesStreaming() {
         extractor.extractAndRecordTokenUsage(
-                ZERO_TOTAL_BODY, "openai", "instance-1", null, null, null, null, "trace-1");
+                PROMPT_ONLY_USAGE_BODY, "openai", "instance-1", null, null, null, null, "trace-1");
 
         final TokenUsageRecordDTO dto = captured.get();
         assertEquals(2L, dto.getCompletionTokens(),

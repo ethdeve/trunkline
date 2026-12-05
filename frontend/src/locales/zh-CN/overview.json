@@ -45,6 +45,7 @@
       "excTime": "时间",
       "excCode": "错误码",
       "excType": "异常类型",
+      "excOwner": "归属",
       "excMessage": "消息",
       "excCount": "次数",
       "excEmpty": "近 24h 无异常事件",

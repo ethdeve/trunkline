@@ -18,6 +18,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * 适配器监控记录器
@@ -560,15 +561,22 @@ public class AdapterMetricsRecorder {
                     log.debug("Failed to record call history (metadata): {}", e.getMessage());
                 }
             } else {
+                // P8（上游 #1165 同源）：zip 要求每个源都发出信号；脱敏链在空 body 时返回 empty，
+                // zip(empty, empty) 会空完成，导致 success 回调永不触发、这条调用历史静默丢失。
+                // 用 Optional 包一层把「无信号」变成有值的 empty Optional：zip 不再空完成，
+                // 且单侧空 body 不会连带丢掉另一侧的报文（保留 null 语义，与 METADATA_ONLY 一致）。
                 Mono.zip(
-                                sanitizeOptional(needSanitize, sanitization, requestBody),
-                                sanitizeOptional(needSanitize, sanitization, responseBody))
+                                sanitizeOptional(needSanitize, sanitization, requestBody)
+                                        .map(Optional::of).defaultIfEmpty(Optional.empty()),
+                                sanitizeOptional(needSanitize, sanitization, responseBody)
+                                        .map(Optional::of).defaultIfEmpty(Optional.empty()))
                         .subscribeOn(Schedulers.boundedElastic())
                         .subscribe(tuple -> {
                             try {
                                 recorder.record(buildCallHistoryRecord(finalServiceType, finalModelName, finalAdapterType,
                                         finalInstanceId, finalInstance, finalDurationMs, finalSuccess, finalErrorCode,
-                                        tuple.getT1(), tuple.getT2(), traceId, finalTenantId));
+                                        tuple.getT1().orElse(null), tuple.getT2().orElse(null),
+                                        traceId, finalTenantId));
                             } catch (Exception e) {
                                 log.debug("Failed to record call history: {}", e.getMessage());
                             }
@@ -651,12 +659,19 @@ public class AdapterMetricsRecorder {
     /**
      * 异步脱敏：SUMMARY 且装配了 SanitizationService 时走脱敏链路，否则原样透传。
      * 超时/异常回退为原文，保证调用历史仍可记录。
+     *
+     * <p>P8：raw 为 null 时直接返回 empty（不能进 {@code defaultIfEmpty(raw)}——
+     * Reactor 的 defaultIfEmpty 拒绝 null，会构造期 NPE 让脱敏 error 回调吞掉整条记录）；
+     * 空信号由调用方的 Optional 包装兜底为 null body。</p>
      */
     private Mono<String> sanitizeOptional(final boolean needSanitize,
                                           final SanitizationService sanitization,
                                           final String raw) {
+        if (raw == null) {
+            return Mono.empty();
+        }
         if (!needSanitize || sanitization == null) {
-            return Mono.justOrEmpty(raw);
+            return Mono.just(raw);
         }
         return sanitization.sanitizeForStorage(raw, "application/json")
                 .timeout(Duration.ofSeconds(5))

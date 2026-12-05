@@ -159,7 +159,8 @@ public class TraceStatisticsCalculator {
         Map<String, ServiceStatistics> serviceStatsMap = new HashMap<>();
 
         for (TraceRecord trace : traces.values()) {
-            String serviceName = trace.getServiceName();
+            // P9-1：历史 span 的 front/server 与新分层值归一，切换点统计口径不分裂。
+            String serviceName = normalizeServiceName(trace.getServiceName());
             ServiceStatistics stats = serviceStatsMap.computeIfAbsent(serviceName,
                 ServiceStatistics::new);
 
@@ -181,6 +182,23 @@ public class TraceStatisticsCalculator {
                 return serviceData;
             })
             .collect(Collectors.toList());
+    }
+
+    /**
+     * 历史服务名归一：front→web、server→console；空值按默认 gateway 处理。
+     * 只在统计聚合时归并，不改写已落库的 trace 记录。
+     */
+    private static String normalizeServiceName(final String serviceName) {
+        if ("front".equals(serviceName)) {
+            return org.unreal.modelrouter.monitor.tracing.helper.ServiceNameResolver.SERVICE_WEB;
+        }
+        if ("server".equals(serviceName)) {
+            return org.unreal.modelrouter.monitor.tracing.helper.ServiceNameResolver.SERVICE_CONSOLE;
+        }
+        if (serviceName == null || serviceName.isBlank()) {
+            return org.unreal.modelrouter.monitor.tracing.helper.ServiceNameResolver.SERVICE_GATEWAY;
+        }
+        return serviceName;
     }
 
     /**

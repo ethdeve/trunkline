@@ -264,6 +264,25 @@ class AuditEntityMapperTest {
             assertNotNull(entity.getEventId());
             assertNotNull(entity.getTimestamp());
         }
+
+        @Test
+        @DisplayName("P16/#1186：details 经 recordEvent 通道落库不再恒空")
+        void detailsSurviveRecordEventChannel() {
+            SecurityAuditEvent event = SecurityAuditEvent.builder()
+                    .eventType("AUTHENTICATION_SUCCESS")
+                    .userId("user-004")
+                    .action("AUTHENTICATE")
+                    .success(true)
+                    .details("认证成功")
+                    .build();
+
+            SecurityAuditEventEntity entity = mapper.securityEventToEntity(event);
+            assertEquals("认证成功", entity.getDetails());
+
+            // 反向：entity → SecurityAuditEvent 也带 details（审计页读取链路）
+            SecurityAuditEvent roundTrip = mapper.entityToSecurityEvent(entity);
+            assertEquals("认证成功", roundTrip.getDetails());
+        }
     }
 
     @Nested

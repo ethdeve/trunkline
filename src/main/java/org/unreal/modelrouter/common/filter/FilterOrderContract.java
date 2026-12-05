@@ -53,6 +53,9 @@ public final class FilterOrderContract {
     /** 追踪根 Span 创建：在 Security 链之前，使认证过程全程可追踪。 */
     public static final int TRACING = CACHED_BODY + 100;
 
+    /** 控制台写操作审计：必须在 TRACING 之后，入口 MDC 才有真实 traceId（P9-3）。 */
+    public static final int CONSOLE_AUDIT = TRACING + 1;
+
     /**
      * Spring Boot 注册的安全链 {@code WebFilterChainProxy} 实际 order（{@code @Order(-100)}）。
      * 仅作链序参照点，本库不可修改。

@@ -334,7 +334,7 @@ const loadStatus = async () => {
     const data = response.data?.data || response.data || response
     if (data) {
       statusInfo.value = {
-        serviceName: data.serviceName || 'trunkline',
+        serviceName: data.serviceName || 'gateway',
         serviceVersion: data.serviceVersion || '1.0.0',
         openTelemetryEnabled: data.openTelemetry?.enabled ?? true,
         exporterType: data.exporter?.type || 'logging',

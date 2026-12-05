@@ -1166,6 +1166,16 @@ public class ApiKeyService {
     public Map<String, String> getKeyIdIndex() { return keyIdIndex; }
 
     /**
+     * 将当前密钥缓存全量持久化到存储（文件/Redis）。
+     *
+     * <p>供外部（如用量清理调度器）直接修改缓存内 ApiKey 对象后显式落盘；
+     * 阻塞调用，不得在 Reactor 非阻塞线程上调用。</p>
+     */
+    public void persistApiKeys() {
+        apiKeyPersistenceService.saveApiKeysToStore(apiKeyCache);
+    }
+
+    /**
      * 判断指定 {@code keyId} 是否归属该用户（自助端点共用的属主校验）。
      *
      * <p>归属口径与「我的密钥」列表完全一致（{@link #belongsTo} → 有效持有人

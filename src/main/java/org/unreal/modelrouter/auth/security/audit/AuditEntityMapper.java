@@ -80,6 +80,7 @@ public class AuditEntityMapper {
                 .action(entity.getAction())
                 .success(entity.getSuccess())
                 .failureReason(entity.getFailureReason())
+                .details(entity.getDetails())
                 .additionalData(parseJson(entity.getMetadata()))
                 .requestId(entity.getRequestId())
                 .sessionId(entity.getSessionId())
@@ -101,6 +102,8 @@ public class AuditEntityMapper {
                 .action(event.getAction())
                 .success(event.isSuccess())
                 .failureReason(event.getFailureReason())
+                // #1186：recordEvent 通道此前丢 details，落库恒空
+                .details(event.getDetails())
                 .metadata(toJson(event.getAdditionalData()))
                 .requestId(event.getRequestId())
                 .sessionId(event.getSessionId())

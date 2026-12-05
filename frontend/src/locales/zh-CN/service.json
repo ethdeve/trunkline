@@ -16,6 +16,8 @@
       "serviceType": "模型分类",
       "adapter": "自定义接入协议",
       "loadBalanceType": "负载均衡策略",
+      "stickyTag": "会话粘性",
+      "stickyMultiInstanceHint": "已开启会话粘性：同一会话钉在同一实例，负载均衡不会真正分流；对自建单实例推理可命中前缀缓存，供应商域名端点的缓存由供应商侧保证",
       "actions": "操作",
       "notFound": "未找到服务",
       "summary": "共 {count} 条（第 {current} / {total} 页）"
@@ -57,6 +59,8 @@
       "serviceType": "模型分类",
       "adapter": "接入方式（一般自动选好）",
       "loadBalanceType": "分流方式",
+      "stickyEnabled": "会话粘性",
+      "stickyHint": "开启后同一会话钉在同一实例，负载均衡策略不会真正分流；未配置时默认开启（tenant_model）。关闭后轮询/最少连接才会真实分散。",
       "description": "说明（可选）",
       "selectServiceType": "请选择模型分类",
       "selectAdapter": "请选择接入方式",

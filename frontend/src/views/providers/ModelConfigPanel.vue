@@ -1093,11 +1093,11 @@ const savePrice = async (row: ModelRow) => {
       ElMessage.success(t('modelConfig.priceSaved'))
       // 成功不整表重载：页面上的值已是最新，重载只会让整张表闪一下
     } else {
-      ElMessage.error(res.data?.message || '保存失败')
+      ElMessage.error(res.data?.message || t('modelConfig.saveFailed'))
       await load()
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '保存失败')
+    ElMessage.error(error?.message || t('modelConfig.saveFailed'))
     await load()
   } finally {
     savingPrice.value = ''
@@ -1148,10 +1148,10 @@ const saveQuota = async () => {
       quotaVisible.value = false
       await load()
     } else {
-      ElMessage.error(res.data?.message || '保存失败')
+      ElMessage.error(res.data?.message || t('modelConfig.saveFailed'))
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '保存失败')
+    ElMessage.error(error?.message || t('modelConfig.saveFailed'))
   } finally {
     savingQuota.value = false
   }
@@ -1212,10 +1212,10 @@ const handleCircuitBreakerSave = async (configData: any) => {
       cbVisible.value = false
       await load()
     } else {
-      ElMessage.error(res.data?.message || '保存失败')
+      ElMessage.error(res.data?.message || t('modelConfig.saveFailed'))
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '保存失败')
+    ElMessage.error(error?.message || t('modelConfig.saveFailed'))
   }
 }
 
@@ -1262,10 +1262,10 @@ const handleRateLimitSave = async (configData: any) => {
       rlVisible.value = false
       await load()
     } else {
-      ElMessage.error(res.data?.message || '保存失败')
+      ElMessage.error(res.data?.message || t('modelConfig.saveFailed'))
     }
   } catch (error: any) {
-    ElMessage.error(error?.message || '保存失败')
+    ElMessage.error(error?.message || t('modelConfig.saveFailed'))
   }
 }
 

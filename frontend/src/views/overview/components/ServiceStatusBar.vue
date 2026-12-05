@@ -231,6 +231,9 @@ function goLedger() {
       <el-table-column :label="t('overview.status.excType')" width="200" show-overflow-tooltip>
         <template #default="{ row }">{{ row.exceptionType }}</template>
       </el-table-column>
+      <el-table-column :label="t('overview.status.excOwner')" width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.userId || row.apiKeyId || '—' }}</template>
+      </el-table-column>
       <el-table-column :label="t('overview.status.excMessage')" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">{{ row.sanitizedMessage || row.exceptionMessage }}</template>
       </el-table-column>

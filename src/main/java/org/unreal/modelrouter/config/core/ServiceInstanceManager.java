@@ -1141,31 +1141,64 @@ public class ServiceInstanceManager {
         // 获取基础配置
         Map<String, Object> baseConfig = configurationService.getAllConfigurations();
         Map<String, Object> result = new HashMap<>(baseConfig);
-        
+
+        // #1102 对齐（上游 3.8.5）：services 以持久化基线为底做合并，实体重建只覆盖 DB 权威字段。
+        // 修复前 services 整段被实体重建覆盖——ServiceConfigEntity 只有 adapter/loadBalanceType 两列，
+        // 服务级 rateLimit/circuitBreaker/fallback 与自定义键只存在于 config_data，会在下一次
+        // 实例增删时被静默清空（控制台 PUT 写入的服务级配置随后丢失，运行时退回 yml 默认）。
+        Map<String, Object> persistedServices = extractMap(baseConfig.get("services"));
+
         // 获取所有服务配置
         List<ServiceConfigEntity> serviceConfigs = serviceConfigRepository.findAllByIsLatestTrue();
-        
+
         // 构建服务配置 Map
         Map<String, Object> servicesMap = new HashMap<>();
-        
+
         for (ServiceConfigEntity serviceConfig : serviceConfigs) {
-            Map<String, Object> serviceMap = new HashMap<>();
+            // 基线 = 持久化服务配置副本（保留服务级子配置块与自定义键）；无基线时全新构建
+            Map<String, Object> persisted = extractMap(persistedServices.get(serviceConfig.getServiceType()));
+            Map<String, Object> serviceMap = new HashMap<>(persisted);
             serviceMap.put("adapter", serviceConfig.getAdapter());
-            
-            // 负载均衡配置
-            Map<String, Object> loadBalanceMap = new HashMap<>();
+
+            // 负载均衡配置：type 以实体为权威；hashAlgorithm 等其余子键保留基线值
+            Map<String, Object> loadBalanceMap = extractMap(persisted.get("loadBalance"));
             loadBalanceMap.put("type", serviceConfig.getLoadBalanceType() != null
                     ? serviceConfig.getLoadBalanceType() : "round-robin");
-            loadBalanceMap.put("hashAlgorithm", "md5");
+            loadBalanceMap.putIfAbsent("hashAlgorithm", "md5");
             serviceMap.put("loadBalance", loadBalanceMap);
-            
+
             // 获取该服务的所有实例
             List<ServiceInstanceEntity> instances = serviceInstanceRepository
                     .findByServiceConfigId(serviceConfig.getId());
-            
+
+            // 持久化实例索引（instanceId/name -> 基线实例），用于保留非 DB 权威键（如实例级 fallback）
+            Map<String, Map<String, Object>> persistedInstances = new HashMap<>();
+            if (persisted.get("instances") instanceof List<?> persistedInstanceList) {
+                for (Object item : persistedInstanceList) {
+                    Map<String, Object> baselineInstance = extractMap(item);
+                    String key = baselineInstance.get("instanceId") != null
+                            ? String.valueOf(baselineInstance.get("instanceId"))
+                            : (baselineInstance.get("name") != null
+                                    ? String.valueOf(baselineInstance.get("name")) : null);
+                    if (key != null) {
+                        persistedInstances.put(key, baselineInstance);
+                    }
+                }
+            }
+
             List<Map<String, Object>> instancesList = new ArrayList<>();
             for (ServiceInstanceEntity instance : instances) {
+                // 基线 = 匹配到的持久化实例副本（instanceId 优先，回退实例名）；无基线时全新构建
+                Map<String, Object> baselineInstance = persistedInstances.get(
+                        instance.getInstanceId() != null
+                                ? instance.getInstanceId() : String.valueOf(instance.getId()));
+                if (baselineInstance == null) {
+                    baselineInstance = persistedInstances.get(instance.getInstanceName());
+                }
                 Map<String, Object> instanceMap = new HashMap<>();
+                if (baselineInstance != null) {
+                    instanceMap.putAll(baselineInstance);
+                }
                 instanceMap.put("name", instance.getInstanceName());
                 instanceMap.put("baseUrl", instance.getBaseUrl());
                 instanceMap.put("path", instance.getPath());
@@ -1191,7 +1224,7 @@ public class ServiceInstanceManager {
                             rateLimitMap.put("clientIpEnable", rateLimit.getClientIpEnable());
                             instanceMap.put("rateLimit", rateLimitMap);
                         });
-                
+
                 // 添加熔断器配置
                 circuitBreakerRepository.findByInstanceId(instance.getId())
                         .ifPresent(cb -> {
@@ -1202,16 +1235,30 @@ public class ServiceInstanceManager {
                             cbMap.put("successThreshold", cb.getSuccessThreshold());
                             instanceMap.put("circuitBreaker", cbMap);
                         });
-                
+
                 instancesList.add(instanceMap);
             }
-            
+
             serviceMap.put("instances", instancesList);
             servicesMap.put(serviceConfig.getServiceType(), serviceMap);
         }
-        
+
+        // 实体表无行但持久化配置里存在的服务（仅 yml 声明/存量数据）原样保留
+        for (Map.Entry<String, Object> entry : persistedServices.entrySet()) {
+            servicesMap.putIfAbsent(entry.getKey(), entry.getValue());
+        }
+
         result.put("services", servicesMap);
         return result;
+    }
+
+    /** Null-safe 提取 Map 值（总是返回可变副本，键为 String）。 */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> extractMap(final Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return new HashMap<>((Map<String, Object>) map);
+        }
+        return new HashMap<>();
     }
 
     /** P19：同事务内递增熔断/限速版本线，并同步实体 version 列（供诊断与 fallback）。 */

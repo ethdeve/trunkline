@@ -333,4 +333,45 @@ class TracingQueryControllerTest {
                     .verifyComplete();
         }
     }
+
+    @Nested
+    @DisplayName("异常聚合端点测试（P9-6）")
+    class GetErrorAnalysisAggregatedTests {
+
+        @Test
+        @DisplayName("三维度聚合成功")
+        void getSuccess() {
+            Map<String, Object> analysis = new HashMap<>();
+            analysis.put("totalTraces", 10L);
+            analysis.put("errorTraces", 2L);
+            when(traceQueryService.errorAnalysis(anyLong(), anyLong(), anyLong(), any(), any(), any()))
+                    .thenReturn(analysis);
+
+            StepVerifier.create(controller.getErrorAnalysisAggregated(null, null, null, null, null, null))
+                    .assertNext(response -> {
+                        assert response.getStatusCode().is2xxSuccessful();
+                        assert response.getBody() != null;
+                        assert Boolean.TRUE.equals(response.getBody().get("success"));
+                        assert analysis.equals(response.getBody().get("data"));
+                    })
+                    .verifyComplete();
+        }
+
+        @Test
+        @DisplayName("三个过滤条件与自定义桶宽透传到服务")
+        void filtersArePassedThrough() {
+            long start = 1_700_000_000_000L;
+            long end = start + 3_600_000L;
+            when(traceQueryService.errorAnalysis(start, end, 60_000L,
+                    "config", "inst-a", "10.0.0.1")).thenReturn(new HashMap<>());
+
+            StepVerifier.create(controller.getErrorAnalysisAggregated(
+                    start, end, 60_000L, "config", "inst-a", "10.0.0.1"))
+                    .expectNextCount(1)
+                    .verifyComplete();
+
+            verify(traceQueryService).errorAnalysis(start, end, 60_000L,
+                    "config", "inst-a", "10.0.0.1");
+        }
+    }
 }

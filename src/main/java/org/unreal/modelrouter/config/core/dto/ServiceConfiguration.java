@@ -15,8 +15,16 @@ public record ServiceConfiguration(
         LoadBalanceConfiguration loadBalance,
         RateLimitConfiguration rateLimit,
         CircuitBreakerConfiguration circuitBreaker,
-        FallbackConfiguration fallback
+        FallbackConfiguration fallback,
+        StickyConfiguration sticky
 ) {
+    /** 兼容构造器：既有 6 参调用点零改动，sticky 默认未配置（不输出键，运行时按缺省开启）。 */
+    public ServiceConfiguration(String adapter, List<ModelInstanceConfiguration> instances,
+                                LoadBalanceConfiguration loadBalance, RateLimitConfiguration rateLimit,
+                                CircuitBreakerConfiguration circuitBreaker, FallbackConfiguration fallback) {
+        this(adapter, instances, loadBalance, rateLimit, circuitBreaker, fallback, null);
+    }
+
     /**
      * 创建默认配置
      */
@@ -27,7 +35,8 @@ public record ServiceConfiguration(
                 LoadBalanceConfiguration.defaultConfig(),
                 RateLimitConfiguration.defaultConfig(),
                 CircuitBreakerConfiguration.defaultConfig(),
-                FallbackConfiguration.defaultConfig()
+                FallbackConfiguration.defaultConfig(),
+                StickyConfiguration.defaultConfig()
         );
     }
 
@@ -45,7 +54,8 @@ public record ServiceConfiguration(
                 LoadBalanceConfiguration.fromMap(getMap(map, "loadBalance")),
                 RateLimitConfiguration.fromMap(getMap(map, "rateLimit")),
                 CircuitBreakerConfiguration.fromMap(getMap(map, "circuitBreaker")),
-                FallbackConfiguration.fromMap(getMap(map, "fallback"))
+                FallbackConfiguration.fromMap(getMap(map, "fallback")),
+                StickyConfiguration.fromMap(getMap(map, "sticky"))
         );
     }
 
@@ -71,6 +81,11 @@ public record ServiceConfiguration(
         }
         if (fallback != null) {
             map.put("fallback", fallback.toMap());
+        }
+        // 未配置过时不输出 sticky 键：GET 回读保持与改造前完全一致，
+        // 前端按服务端缺省展示「开启」，不把「未配置」误报成「显式关闭」
+        if (sticky != null) {
+            map.put("sticky", sticky.toMap());
         }
         return map;
     }

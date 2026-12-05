@@ -3,6 +3,7 @@ package org.unreal.modelrouter.router.loadbalancer.monitor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.unreal.modelrouter.common.util.CsvSanitizer;
 
 import java.io.StringWriter;
 import java.time.Instant;
@@ -382,10 +383,12 @@ public class RoutingEventRecorder {
         if (value == null) {
             return "";
         }
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
+        // 公式注入净化（OWASP）：= + - @ 前缀加 ' 防止 Excel 按公式求值
+        String safe = CsvSanitizer.sanitize(value);
+        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n")) {
+            return "\"" + safe.replace("\"", "\"\"") + "\"";
         }
-        return value;
+        return safe;
     }
 
     /**

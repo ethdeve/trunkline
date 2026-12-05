@@ -526,4 +526,53 @@ class AnthropicStreamingTranslatorTest {
             assertEquals("end_turn", payload(events.get(5)).get("delta").get("stop_reason").asText());
         }
     }
+
+    // ========== P18-c: Anthropic 原生事件 passthrough ==========
+
+    @Test
+    @DisplayName("P18-c: 下游已是 Anthropic 原生事件流 → 原样透传，不追加本地 start/stop")
+    void passthroughNativeAnthropicStream() {
+        final String msgStart = """
+                {"type":"message_start","message":{"id":"msg_upstream","type":"message","role":"assistant",
+                 "model":"claude-sonnet-4","content":[],"stop_reason":null,
+                 "usage":{"input_tokens":25,"output_tokens":1}}}""";
+        final String delta = """
+                {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}""";
+        final String msgStop = "{\n                \"type\":\"message_stop\"}";
+
+        final Flux<ServerSentEvent<String>> passthrough = translator.toEventStream(
+                downstream(msgStart, delta, msgStop), "claude-sonnet-4", 99L);
+        final List<ServerSentEvent<String>> events = events(passthrough);
+
+        assertEquals(3, events.size(), "透传不得追加本地合成事件");
+        assertEquals(msgStart.replaceAll("\\s", ""), events.get(0).data().replaceAll("\\s", ""));
+        assertEquals(delta.replaceAll("\\s", ""), events.get(1).data().replaceAll("\\s", ""));
+        assertEquals(msgStop.replaceAll("\\s", ""), events.get(2).data().replaceAll("\\s", ""));
+        assertEquals("msg_upstream", payload(events.get(0)).get("message").get("id").asText(),
+                "透传保留上游原生 message id（本地合成时是 msg_<uuid>）");
+    }
+
+    @Test
+    @DisplayName("P18-c: OpenAI 风格块（无 type 字段）仍走翻译路径（回归守护）")
+    void openAiStyleStreamStillTranslated() {
+        final List<ServerSentEvent<String>> events = events(translator.toEventStream(
+                downstream(CHUNK_ROLE, CHUNK_NIHAO, CHUNK_STOP, "[DONE]"),
+                "deepseek-chat", 11L));
+
+        assertEquals("message_start", events.get(0).event());
+        assertTrue(events.stream().anyMatch(e -> "message_stop".equals(e.event())),
+                "OpenAI 块无 type 字段，必须仍走本地翻译");
+        assertFalse(events.stream().anyMatch(e ->
+                        e.data() != null && e.data().contains("\"type\":\"content_block_delta\"") && e.event() == null),
+                "翻译路径产出的事件都带 event 名，不与透传混淆");
+    }
+
+    @Test
+    @DisplayName("P18-c: [DONE] 首块不误判为原生事件（走翻译路径）")
+    void doneMarkerNotMisdetectedAsNative() {
+        final List<ServerSentEvent<String>> events = events(translator.toEventStream(
+                downstream(CHUNK_ROLE, "[DONE]"), "deepseek-chat", 11L));
+        assertEquals("message_start", events.get(0).event());
+    }
 }
+

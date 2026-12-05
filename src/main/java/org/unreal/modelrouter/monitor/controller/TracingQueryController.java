@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.unreal.modelrouter.monitor.tracing.query.TraceArchiveService;
 import org.unreal.modelrouter.monitor.tracing.query.TraceQueryService;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -52,10 +53,13 @@ import java.util.stream.Collectors;
 public class TracingQueryController {
 
     private final TraceQueryService traceQueryService;
-    
+    private final TraceArchiveService traceArchiveService;
+
     // 手动添加构造函数
-    public TracingQueryController(final TraceQueryService traceQueryService) {
+    public TracingQueryController(final TraceQueryService traceQueryService,
+                                  final TraceArchiveService traceArchiveService) {
         this.traceQueryService = traceQueryService;
+        this.traceArchiveService = traceArchiveService;
     }
     
     @GetMapping("/trace/{traceId}")
@@ -131,6 +135,33 @@ public class TracingQueryController {
                 return ResponseEntity.ok(response);
             })
             .onErrorReturn(ResponseEntity.internalServerError().<Map<String, Object>>build());
+    }
+
+    @GetMapping("/archived/recent")
+    @Operation(summary = "获取最近的异常链路归档", description = "P9-4：只返回失败链路的 7 天排障快照")
+    @ApiResponse(responseCode = "200", description = "成功返回归档链路")
+    public Mono<ResponseEntity<Map<String, Object>>> getRecentArchivedTraces(
+            @Parameter(description = "限制数量") @RequestParam(defaultValue = "50") final int limit) {
+        return Mono.fromCallable(() -> {
+            List<Map<String, Object>> archived = traceArchiveService.recent(limit).stream()
+                .map(entity -> {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("traceId", entity.getTraceId());
+                    item.put("service", entity.getService());
+                    item.put("operation", entity.getOperation());
+                    item.put("statusCode", entity.getStatusCode());
+                    item.put("errorCount", entity.getErrorCount());
+                    item.put("durationMs", entity.getDurationMs());
+                    item.put("createdAt", entity.getCreatedAt());
+                    item.put("archived", true);
+                    return item;
+                })
+                .collect(Collectors.toList());
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", archived);
+            return ResponseEntity.ok(response);
+        }).onErrorReturn(ResponseEntity.internalServerError().<Map<String, Object>>build());
     }
 
     @GetMapping("/services")
@@ -378,6 +409,33 @@ public class TracingQueryController {
                 errorData.put("commonErrors", buildCommonErrors(traces));
 
                 response.put("data", errorData);
+                return ResponseEntity.ok(response);
+            })
+            .onErrorReturn(ResponseEntity.internalServerError().<Map<String, Object>>build());
+    }
+
+    @GetMapping("/error-analysis")
+    @Operation(summary = "获取异常聚合",
+        description = "P9-6：按 operation / 上游实例 / 客户端三维度聚合错误链路，并给出错误时间线")
+    @ApiResponse(responseCode = "200", description = "成功返回异常聚合")
+    public Mono<ResponseEntity<Map<String, Object>>> getErrorAnalysisAggregated(
+            @Parameter(description = "开始时间戳（毫秒）") @RequestParam(required = false) final Long startTime,
+            @Parameter(description = "结束时间戳（毫秒）") @RequestParam(required = false) final Long endTime,
+            @Parameter(description = "时间桶宽度（毫秒）") @RequestParam(required = false) final Long bucketMillis,
+            @Parameter(description = "按 operation 过滤") @RequestParam(required = false) final String operation,
+            @Parameter(description = "按上游实例过滤") @RequestParam(required = false) final String instance,
+            @Parameter(description = "按客户端过滤") @RequestParam(required = false) final String client) {
+
+        long[] range = resolveTimeRange(startTime, endTime);
+        long bucket = bucketMillis != null && bucketMillis > 0
+            ? bucketMillis : Math.max(60_000L, (range[1] - range[0]) / 24L);
+        return Mono.fromCallable(() -> traceQueryService.errorAnalysis(
+                range[0], range[1], bucket, operation, instance, client))
+            .subscribeOn(Schedulers.boundedElastic())
+            .map(data -> {
+                Map<String, Object> response = new HashMap<>();
+                response.put("success", true);
+                response.put("data", data);
                 return ResponseEntity.ok(response);
             })
             .onErrorReturn(ResponseEntity.internalServerError().<Map<String, Object>>build());

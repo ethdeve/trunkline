@@ -174,6 +174,81 @@ class ScenarioTemplateServiceTest {
         assertTrue(result.getWarnings().stream().anyMatch(w -> w.contains("暂无已接入实例")));
     }
 
+    @Test
+    @DisplayName("依赖已跳过池的限流规则不落库：条件值残留 ${poolName} 占位符时跳过（行为级验收发现的回归）")
+    void rateLimitRuleWithUnresolvedPlaceholderIsSkipped() {
+        // 空注册表：customer-support 的池被跳过，其限流规则条件 MODEL_NAME CONTAINS ${poolName}
+        // 无法解析——修复前该死规则会被照常落库。
+        when(registry.getAllInstances()).thenReturn(Map.of());
+
+        ScenarioApplyResult result = service.apply("customer-support");
+
+        assertEquals(0, result.getPools().size());
+        assertEquals(0, result.getRules().size());
+        verify(ruleService, never()).createValidated(any(RuleDefinition.class));
+        assertTrue(result.getWarnings().stream().anyMatch(w -> w.contains("条件仍含未解析占位符")));
+    }
+
+    @Test
+    @DisplayName("自定义模板 namePattern 含裸 ${poolName} 时首个 serviceType 不再被跳过（首轮无引用池，回落为 serviceType 本身）")
+    void customTemplateBarePoolNameResolvesOnFirstServiceType() throws Exception {
+        // 修复前：首个 serviceType 时 selected 为空，resolve 不替换 ${poolName}，
+        // 判为"未识别占位符"跳过——自定义模板首个池必然建不出来。
+        ScenarioTemplate custom = new ScenarioTemplate();
+        custom.setId("custom-shared");
+        custom.setName("自定义共享池名");
+        ScenarioTemplate.PoolSpec poolSpec = new ScenarioTemplate.PoolSpec();
+        poolSpec.setNamePattern("${poolName}");
+        custom.setPool(poolSpec);
+        custom.getSelection().setServiceTypes(List.of("chat", "embedding"));
+        ScenarioTemplateService customService = serviceWithTemplates(custom);
+
+        when(registry.getAllInstances()).thenReturn(Map.of(
+                ModelServiceRegistry.ServiceType.chat, List.of(instance("chat-model", "id-chat")),
+                ModelServiceRegistry.ServiceType.embedding, List.of(instance("embed-model", "id-embed"))));
+
+        ScenarioApplyResult result = customService.preview("custom-shared");
+
+        assertEquals(2, result.getPools().size(), "首个池不应被占位符检查跳过");
+        assertEquals("chat", result.getPools().get(0).getPoolName());
+        assertTrue(result.getWarnings().stream().noneMatch(w -> w.contains("未识别占位符")));
+    }
+
+    @Test
+    @DisplayName("自定义模板 namePattern=${poolName}-${serviceType}：首轮回落 + 次轮引用第一池名均正常解析")
+    void customTemplateMixedPatternResolvesAcrossRounds() throws Exception {
+        ScenarioTemplate custom = new ScenarioTemplate();
+        custom.setId("custom-mixed");
+        custom.setName("自定义混合池名");
+        ScenarioTemplate.PoolSpec poolSpec = new ScenarioTemplate.PoolSpec();
+        poolSpec.setNamePattern("${poolName}-${serviceType}");
+        custom.setPool(poolSpec);
+        custom.getSelection().setServiceTypes(List.of("chat", "embedding"));
+        ScenarioTemplateService customService = serviceWithTemplates(custom);
+
+        when(registry.getAllInstances()).thenReturn(Map.of(
+                ModelServiceRegistry.ServiceType.chat, List.of(instance("chat-model", "id-chat")),
+                ModelServiceRegistry.ServiceType.embedding, List.of(instance("embed-model", "id-embed"))));
+
+        ScenarioApplyResult result = customService.preview("custom-mixed");
+
+        assertEquals(2, result.getPools().size());
+        // 首轮：${poolName} 无引用回落为 chat，${serviceType} 亦为 chat → "chat-chat"
+        assertEquals("chat-chat", result.getPools().get(0).getPoolName());
+        // 次轮：${poolName} 引用第一池名 "chat-chat" → "chat-chat-embedding"
+        assertEquals("chat-chat-embedding", result.getPools().get(1).getPoolName());
+    }
+
+    /** 用反射把自定义模板列表注入 service（templates 为构造时加载的 final 字段）。 */
+    private ScenarioTemplateService serviceWithTemplates(ScenarioTemplate... templates) throws Exception {
+        ScenarioTemplateService svc = new ScenarioTemplateService(
+                new ObjectMapper(), profileService, registry, poolService, ruleService);
+        java.lang.reflect.Field field = ScenarioTemplateService.class.getDeclaredField("templates");
+        field.setAccessible(true);
+        field.set(svc, List.of(templates));
+        return svc;
+    }
+
     private static ModelRouterProperties.ModelInstance instance(String name, String instanceId) {
         ModelRouterProperties.ModelInstance instance = new ModelRouterProperties.ModelInstance();
         instance.setName(name);

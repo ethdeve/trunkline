@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.unreal.modelrouter.common.dto.CircuitBreakerConfig;
 import org.unreal.modelrouter.common.dto.LoadBalanceConfig;
 import org.unreal.modelrouter.common.dto.RateLimitConfig;
+import org.unreal.modelrouter.common.dto.StickyConfig;
 import org.unreal.modelrouter.config.dto.UpdateServiceConfigRequest;
 
 import java.util.HashMap;
@@ -156,5 +157,34 @@ class ServiceConfigUpdateServiceTest {
 
         assertEquals("ip-hash", ((Map<?, ?>) result.get("loadBalance")).get("type"));
         assertTrue(((Map<?, ?>) result.get("loadBalance")).containsKey("type"));
+    }
+
+    @Test
+    @DisplayName("P4: sticky 显式关闭写入 enabled=false，未提交 affinityKeyScope 保留")
+    void stickyExplicitDisableMergesWithBaseline() {
+        Map<String, Object> existing = richExisting();
+        existing.put("sticky", new HashMap<>(Map.of(
+                "enabled", true, "affinityKeyScope", "user-session")));
+        UpdateServiceConfigRequest request = new UpdateServiceConfigRequest();
+        StickyConfig sticky = StickyConfig.builder().enabled(false).build();
+        request.setSticky(sticky);
+
+        Map<String, Object> result = service.buildServiceConfigUpdate(existing, request);
+
+        Map<?, ?> merged = (Map<?, ?>) result.get("sticky");
+        assertEquals(false, merged.get("enabled"), "显式关闭必须写入 enabled=false");
+        assertEquals("user-session", merged.get("affinityKeyScope"), "未提交的子键必须保留");
+    }
+
+    @Test
+    @DisplayName("P4: sticky=null 时整段不动（未配置服务 GET 不回显 + 运行时缺省开启）")
+    void stickyNullKeepsBaselineUntouched() {
+        Map<String, Object> existing = richExisting();
+        UpdateServiceConfigRequest request = new UpdateServiceConfigRequest();
+        request.setAdapter("openai");
+
+        Map<String, Object> result = service.buildServiceConfigUpdate(existing, request);
+
+        assertNull(result.get("sticky"), "未提交 sticky 不得写入键（否则误报显式关闭）");
     }
 }

@@ -36,7 +36,10 @@ import java.time.LocalDateTime;
     @Index(name = "idx_exception_error_category", columnList = "error_category"),
     @Index(name = "idx_exception_trace_id", columnList = "trace_id"),
     @Index(name = "idx_exception_aggregated", columnList = "is_aggregated"),
-    @Index(name = "idx_exception_last_occurrence", columnList = "last_occurrence")
+    @Index(name = "idx_exception_last_occurrence", columnList = "last_occurrence"),
+    // P16（上游 #1189）：异常带归属两列，按归属过滤是 self 读的唯一手段，必须走索引
+    @Index(name = "idx_exception_user", columnList = "user_id"),
+    @Index(name = "idx_exception_api_key", columnList = "api_key_id")
 })
 public class ExceptionEventEntity {
 
@@ -103,6 +106,23 @@ public class ExceptionEventEntity {
      */
     @Column(name = "trace_id", length = 100)
     private String traceId;
+
+    /**
+     * 触发该异常的账号（P16，上游 #1189）。
+     *
+     * <p>异常列表与异常统计要按账号切割，而此前这张表只有 {@code trace_id}、没有归属。
+     * 新异常由 {@code ReactiveGlobalExceptionHandler} 从 exchange 属性写入；
+     * 历史行由 V9 迁移按 {@code trace_id} 关联 {@code api_call_history} 回填，
+     * 关联不上的留空（那是事实上的「不知道属于谁」，不猜）。</p>
+     */
+    @Column(name = "user_id", length = 255)
+    private String userId;
+
+    /**
+     * 触发该异常的 API Key（P16）。语义与 {@link #userId} 相同，二者至少有一个可为空。
+     */
+    @Column(name = "api_key_id", length = 255)
+    private String apiKeyId;
 
     /**
      * 跨度 ID

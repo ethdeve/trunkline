@@ -1,0 +1,16 @@
+# P14 登录保护（暴力破解频控）默认阈值。
+#
+# 语义：本文件只提供「首次初始值」。LoginGuardConfigService#seedIfEmpty 在启动完成后
+# 若 security_login_guard_config 表为空，就把这里的默认值落库；一旦落库，之后以数据库为准
+# （控制台改阈值写库 + 立即热改，不再读本文件）。与 jwt_accounts 的加载口径一致。
+trunkline:
+  security:
+    login-bruteforce:
+      # 同一 IP + 同一用户名的失败阈值（达到即锁定）
+      max-failures: 5
+      # 同一 IP 跨用户名的失败阈值（防「换用户名继续撞库」）
+      max-failures-per-ip: 30
+      # 失败计数窗口（分钟）
+      window-minutes: 15
+      # 达到阈值后的锁定时长（分钟）
+      lock-minutes: 15

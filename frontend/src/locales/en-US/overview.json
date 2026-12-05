@@ -45,6 +45,7 @@
       "excTime": "Time",
       "excCode": "Code",
       "excType": "Type",
+      "excOwner": "Owner",
       "excMessage": "Message",
       "excCount": "Count",
       "excEmpty": "No exceptions in the last 24h",

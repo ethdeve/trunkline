@@ -415,7 +415,9 @@ public class ApiKeyQuotaService {
         }
 
         if (cleaned > 0) {
-            apiKeyService.getApiKeyCache(); // trigger any necessary persistence
+            // 清理直接改动缓存内 ApiKey 的 usage map，须显式全量落盘
+            // （此前的 getApiKeyCache() 调用是空操作，原注释"trigger persistence"失实）。
+            apiKeyService.persistApiKeys();
             log.info("已清理 {} 条过期的每日使用记录", cleaned);
         }
         return cleaned;

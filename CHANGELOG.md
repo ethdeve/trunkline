@@ -4,6 +4,12 @@ English · [中文](CHANGELOG-ZH.md)
 
 This project follows Semantic Versioning. Only released capabilities are recorded here; see [README](README.md) for what comes next.
 
+## Unreleased
+
+### Behavior changes
+
+- **Quota ledger Java default aligned to enabled** (upstream 3.8.2 #1089): the `trunkline.quota.enabled` field default changed from `false` to `true`. Because `config/quota/quota-base.yml` has explicitly set `enabled: true` since the first release, **deployments using the default application.yml see no behavior change**; only deployments that drop this yml or trim the config surface are affected. To restore the fully disabled ledger behavior, set `trunkline.quota.enabled=false` explicitly.
+
 ## v0.2.0 — Faster setup and a platform overview (2026-11-30)
 
 ### Highlights

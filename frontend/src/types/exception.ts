@@ -15,6 +15,8 @@ export interface ExceptionEvent {
   errorCategory: string
   httpStatus: string
   traceId: string
+  userId?: string
+  apiKeyId?: string
   clientIp: string
   serviceName: string
   serviceType: string

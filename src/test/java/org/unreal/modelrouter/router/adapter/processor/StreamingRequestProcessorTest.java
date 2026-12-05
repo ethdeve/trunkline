@@ -225,6 +225,118 @@ class StreamingRequestProcessorTest {
             assertEquals(800, cacheHitTokens.get());
             assertEquals(200, cacheMissTokens.get());
         }
+
+        /** P1-a: 反射调用私有 extractUsageAndContent 的便捷封装 */
+        private void invokeExtract(final String chunk,
+                                   final AtomicLong promptTokens,
+                                   final AtomicLong completionTokens,
+                                   final AtomicLong totalTokens,
+                                   final AtomicLong cacheHitTokens,
+                                   final AtomicLong cacheMissTokens,
+                                   final StringBuilder contentBuilder,
+                                   final AtomicReference<String> modelRef) throws Exception {
+            var method = StreamingRequestProcessor.class.getDeclaredMethod("extractUsageAndContent",
+                    String.class, AtomicLong.class, AtomicLong.class, AtomicLong.class,
+                    AtomicLong.class, AtomicLong.class,
+                    StringBuilder.class, AtomicReference.class);
+            method.setAccessible(true);
+            method.invoke(processor, chunk, promptTokens, completionTokens, totalTokens,
+                    cacheHitTokens, cacheMissTokens, contentBuilder, modelRef);
+        }
+
+        @Test
+        @DisplayName("P1-a: Anthropic 原生事件序列应提取真实 usage 与正文")
+        void shouldExtractAnthropicNativeUsage() throws Exception {
+            AtomicLong promptTokens = new AtomicLong(0);
+            AtomicLong completionTokens = new AtomicLong(0);
+            AtomicLong totalTokens = new AtomicLong(0);
+            AtomicLong cacheHitTokens = new AtomicLong(0);
+            AtomicLong cacheMissTokens = new AtomicLong(0);
+            StringBuilder contentBuilder = new StringBuilder();
+            AtomicReference<String> modelRef = new AtomicReference<>("unknown");
+
+            invokeExtract("{\"type\":\"message_start\",\"message\":{\"model\":\"claude-sonnet-4\","
+                    + "\"usage\":{\"input_tokens\":25,\"output_tokens\":1}}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals(25, promptTokens.get());
+            assertEquals(1, completionTokens.get());
+            assertEquals("claude-sonnet-4", modelRef.get());
+
+            invokeExtract("{\"type\":\"content_block_delta\",\"index\":0,"
+                    + "\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            invokeExtract("{\"type\":\"content_block_delta\",\"index\":0,"
+                    + "\"delta\":{\"type\":\"text_delta\",\"text\":\"，世界\"}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals("你好，世界", contentBuilder.toString());
+
+            invokeExtract("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+                    + "\"usage\":{\"output_tokens\":42}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals(25, promptTokens.get());
+            assertEquals(42, completionTokens.get());
+            // 未给显式 total 时补齐 prompt+completion，避免落入估算分支
+            assertEquals(67, totalTokens.get());
+
+            invokeExtract("{\"type\":\"message_stop\"}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals(67, totalTokens.get());
+        }
+
+        @Test
+        @DisplayName("P1-a: Gemini usageMetadata 应提取真实 usage 且显式 total 不被覆盖")
+        void shouldExtractGeminiUsageMetadata() throws Exception {
+            AtomicLong promptTokens = new AtomicLong(0);
+            AtomicLong completionTokens = new AtomicLong(0);
+            AtomicLong totalTokens = new AtomicLong(0);
+            AtomicLong cacheHitTokens = new AtomicLong(0);
+            AtomicLong cacheMissTokens = new AtomicLong(0);
+            StringBuilder contentBuilder = new StringBuilder();
+            AtomicReference<String> modelRef = new AtomicReference<>("unknown");
+
+            invokeExtract("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello\"}]}}],"
+                    + "\"model\":\"gemini-2.5-pro\"}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals("Hello", contentBuilder.toString());
+            assertEquals("gemini-2.5-pro", modelRef.get());
+            assertEquals(0, totalTokens.get());
+
+            invokeExtract("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" world\"}]}}],"
+                    + "\"usageMetadata\":{\"promptTokenCount\":8,\"candidatesTokenCount\":3,"
+                    + "\"totalTokenCount\":11}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals(8, promptTokens.get());
+            assertEquals(3, completionTokens.get());
+            assertEquals(11, totalTokens.get());
+            assertEquals("Hello world", contentBuilder.toString());
+        }
+
+        @Test
+        @DisplayName("P1-a: OpenAI usage 缺 total_tokens 时应补齐而非走估算分支")
+        void shouldFillTotalWhenOpenAiUsageOmitsTotal() throws Exception {
+            AtomicLong promptTokens = new AtomicLong(0);
+            AtomicLong completionTokens = new AtomicLong(0);
+            AtomicLong totalTokens = new AtomicLong(0);
+            AtomicLong cacheHitTokens = new AtomicLong(0);
+            AtomicLong cacheMissTokens = new AtomicLong(0);
+            StringBuilder contentBuilder = new StringBuilder();
+            AtomicReference<String> modelRef = new AtomicReference<>("unknown");
+
+            invokeExtract("{\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}],"
+                    + "\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":5}}",
+                    promptTokens, completionTokens, totalTokens, cacheHitTokens, cacheMissTokens,
+                    contentBuilder, modelRef);
+            assertEquals(7, promptTokens.get());
+            assertEquals(5, completionTokens.get());
+            assertEquals(12, totalTokens.get());
+        }
     }
 
     @Nested
@@ -341,6 +453,32 @@ class StreamingRequestProcessorTest {
 
             assertEquals("original", result.data());
             verify(responseTransformer).transformStreamChunk("original");
+        }
+
+        @Test
+        @DisplayName("P18-a: transformFn 返回 null 时应返回丢弃哨兵（data 为 null，不下发占位帧）")
+        void shouldReturnDroppedSentinelWhenFnReturnsNull() throws Exception {
+            var method = StreamingRequestProcessor.class.getDeclaredMethod("transformAndWrapChunk",
+                    String.class, java.util.function.Function.class);
+            method.setAccessible(true);
+
+            var result = (org.springframework.http.codec.ServerSentEvent<?>) method.invoke(processor,
+                    "original", (java.util.function.Function<String, String>) chunk -> null);
+
+            assertNull(result.data(), "丢弃哨兵的 data 必须为 null（以引用同一性在流末 filter 剔除）");
+        }
+
+        @Test
+        @DisplayName("P18-a: 默认转换器返回 null 时同样返回丢弃哨兵")
+        void shouldReturnDroppedSentinelWhenDefaultTransformerReturnsNull() throws Exception {
+            var method = StreamingRequestProcessor.class.getDeclaredMethod("transformAndWrapChunk",
+                    String.class, java.util.function.Function.class);
+            method.setAccessible(true);
+            when(responseTransformer.transformStreamChunk("original")).thenReturn(null);
+
+            var result = (org.springframework.http.codec.ServerSentEvent<?>) method.invoke(processor, "original", (Object) null);
+
+            assertNull(result.data());
         }
     }
 

@@ -382,8 +382,6 @@ public class StreamingRequestProcessor {
                     rawChunks, moderationProvider, outputModerationInput, objectMapper);
             Flux<ServerSentEvent<String>> streamResponse = moderatedChunks
                 .map(chunk -> {
-                    // 摘自上游 #356：标记已产出首块（决定失败时是否可补协议 error 帧）
-                    firstChunkEmitted.set(true);
                     // 提取 usage 信息和累积内容。
                     // v3.2.3: contentBuilder 与 doOnCancel/doOnError 的缓冲释放共享监视器
                     // （Reactor 不保证 cancel 与 onNext 串行，StringBuilder 非线程安全）。
@@ -404,6 +402,14 @@ public class StreamingRequestProcessor {
                         extractFinishReason(chunk, finishReasonRef, terminalSeen);
                     }
                     ServerSentEvent<String> sse = transformAndWrapChunk(chunk, transformChunkFn);
+                    // P18-a: 被转换器丢弃的块（哨兵）未向下游提交任何数据，不计数、不进缓存，
+                    // 直接以哨兵下穿由流末 filter 剔除——纯丢弃流保持「200 未提交」语义，
+                    // 其后的错误仍可按下游真实状态上抛（上游 #356 口径）。
+                    if (sse == DROPPED_CHUNK) {
+                        return sse;
+                    }
+                    // 摘自上游 #356：标记已产出首块（决定失败时是否可补协议 error 帧）
+                    firstChunkEmitted.set(true);
                     // v2.9.10: 收集变换后 data 串用于流式缓存（v3.2.3: 受缓存字符预算约束）
                     if (transformedChunks != null && !cacheOverBudget.get()) {
                         final String data = sse.data();
@@ -418,7 +424,9 @@ public class StreamingRequestProcessor {
                         }
                     }
                     return sse;
-                });
+                })
+                // P18-a: 剔除丢弃哨兵（引用同一性比较，转换器返回 null 的块不下发占位空帧）
+                .filter(sse -> sse != DROPPED_CHUNK);
 
         // v3.2.3 (#126): 块间空闲看门狗 — 超时向上游 cancel（释放连接），
         // 向下游发出终止错误（TimeoutException），经 doOnError 回滚配额并释放累积缓冲。
@@ -603,6 +611,10 @@ public class StreamingRequestProcessor {
 
     /**
      * 转换并包装数据块为 SSE 格式
+     *
+     * <p>P18-a: 转换器返回 {@code null} 表示该上游块要求丢弃（如 Anthropic {@code ping}、
+     * {@code content_block_start/stop}），返回丢弃哨兵而非直接下发——null data 的占位帧
+     * 会被下游 SSE 编码成空帧，改由流末 {@code filter} 以引用同一性剔除。</p>
      */
     private ServerSentEvent<String> transformAndWrapChunk(final String chunk,
                                                             final Function<String, String> transformFn) {
@@ -612,11 +624,17 @@ public class StreamingRequestProcessor {
         } else {
             transformed = responseTransformer.transformStreamChunk(chunk);
         }
+        if (transformed == null) {
+            return DROPPED_CHUNK;
+        }
 
         return ServerSentEvent.<String>builder()
                 .data(transformed)
                 .build();
     }
+
+    /** P18-a: 块转换器要求丢弃上游块时的哨兵（data 为 null 的 SSE，仅以引用同一性判定） */
+    private static final ServerSentEvent<String> DROPPED_CHUNK = ServerSentEvent.<String>builder().build();
 
     /**
      * 记录流式请求完成指标
@@ -682,6 +700,12 @@ public class StreamingRequestProcessor {
     /**
      * 从 SSE chunk 提取 usage 信息和累积响应内容
      *
+     * <p>P1-a（跨协议用量归一）: 除 OpenAI 形状外，额外识别
+     * Anthropic 原生事件（{@code message_start}/{@code message_delta}/{@code content_block_delta}）
+     * 与 Gemini 原生形状（{@code usageMetadata}/{@code candidates[].parts[].text}）。
+     * 后端给出 prompt/completion 但未给 total 时补齐 {@code total=prompt+completion}，
+     * 避免真实用量落入估算分支（估算行带 {@code estimated:true} 被计费侧跳过）。</p>
+     *
      * @param chunk              SSE 数据块
      * @param promptTokens       prompt tokens 计数器
      * @param completionTokens   completion tokens 计数器
@@ -711,12 +735,28 @@ public class StreamingRequestProcessor {
 
             JsonNode jsonNode = objectMapper.readTree(jsonPart);
 
-            // 提取模型名称
+            // 提取模型名称（OpenAI 顶层 model；Anthropic message_start 的 message.model）
             if (jsonNode.has("model")) {
                 modelRef.set(jsonNode.get("model").asText());
+            } else if (jsonNode.has("message") && jsonNode.get("message").has("model")) {
+                modelRef.set(jsonNode.get("message").get("model").asText());
             }
 
-            // 提取 usage 信息（如果后端提供）
+            // P1-a: Anthropic 原生事件分支（message_start / message_delta / content_block_delta）。
+            // Anthropic 不提供显式 total，prompt 与 completion 分散在 message_start/message_delta，
+            // 每个事件都强制重算 total=prompt+completion。
+            if (applyAnthropicUsage(jsonNode, promptTokens, completionTokens, contentBuilder)) {
+                recomputeTotal(totalTokens, promptTokens, completionTokens);
+                return;
+            }
+
+            // P1-a: Gemini 原生形状分支（usageMetadata / candidates[].parts[].text）
+            if (applyGeminiUsage(jsonNode, promptTokens, completionTokens, totalTokens, contentBuilder)) {
+                fillTotalIfMissing(totalTokens, promptTokens, completionTokens);
+                return;
+            }
+
+            // 提取 usage 信息（如果后端提供，OpenAI 形状）
             if (jsonNode.has("usage")) {
                 JsonNode usage = jsonNode.get("usage");
                 if (usage.has("prompt_tokens")) {
@@ -755,8 +795,128 @@ public class StreamingRequestProcessor {
                     }
                 }
             }
+
+            // P1-a: 后端提供了 prompt/completion 但未给 total 时补齐，
+            // 否则 recordTokenUsage 的 totalTokens==0 判定会走估算分支。
+            fillTotalIfMissing(totalTokens, promptTokens, completionTokens);
         } catch (Exception e) {
             logger.trace("Failed to parse chunk for usage extraction: {}", e.getMessage());
+        }
+    }
+
+    /** P1-a: Anthropic 原生流式事件类型集合（OpenAI 块无顶层 type，不会误入此分支） */
+    private static final java.util.Set<String> ANTHROPIC_STREAM_EVENT_TYPES = java.util.Set.of(
+            "message_start", "message_delta", "content_block_delta", "message_stop");
+
+    /**
+     * P1-a: 识别并提取 Anthropic 原生流式事件的 usage 与正文。
+     *
+     * <p>计数器全部用 {@code set}（Anthropic 的 output_tokens 为累计值语义，非增量）：
+     * {@code message_start} 给 {@code message.usage.input_tokens/output_tokens}，
+     * {@code message_delta} 给最终 {@code usage.output_tokens}，
+     * {@code content_block_delta} 给增量正文 {@code delta.text}。</p>
+     *
+     * @return true 表示本 chunk 是 Anthropic 原生事件（已处理，跳过 OpenAI 分支）
+     */
+    private boolean applyAnthropicUsage(final JsonNode jsonNode,
+                                         final AtomicLong promptTokens,
+                                         final AtomicLong completionTokens,
+                                         final StringBuilder contentBuilder) {
+        if (!jsonNode.has("type")) {
+            return false;
+        }
+        final String type = jsonNode.get("type").asText("");
+        if (!ANTHROPIC_STREAM_EVENT_TYPES.contains(type)) {
+            return false;
+        }
+        if ("message_start".equals(type)) {
+            final JsonNode usage = jsonNode.path("message").path("usage");
+            if (usage.has("input_tokens")) {
+                promptTokens.set(usage.get("input_tokens").asLong());
+            }
+            if (usage.has("output_tokens")) {
+                completionTokens.set(usage.get("output_tokens").asLong());
+            }
+        } else if ("message_delta".equals(type)) {
+            final JsonNode usage = jsonNode.path("usage");
+            if (usage.has("output_tokens")) {
+                completionTokens.set(usage.get("output_tokens").asLong());
+            }
+        } else if ("content_block_delta".equals(type)) {
+            final String text = jsonNode.path("delta").path("text").asText(null);
+            if (text != null) {
+                contentBuilder.append(text);
+            }
+        }
+        // message_stop 无用量无正文，落此分支仅为跳过 OpenAI 解析
+        return true;
+    }
+
+    /**
+     * P1-a: 识别并提取 Gemini 原生形状的 usage 与正文。
+     *
+     * <p>{@code usageMetadata.promptTokenCount/candidatesTokenCount/totalTokenCount}
+     * 为累计值语义，用 {@code set}；正文取 {@code candidates[0].content.parts[].text}。</p>
+     *
+     * @return true 表示本 chunk 是 Gemini 原生形状（已处理，跳过 OpenAI 分支）
+     */
+    private boolean applyGeminiUsage(final JsonNode jsonNode,
+                                      final AtomicLong promptTokens,
+                                      final AtomicLong completionTokens,
+                                      final AtomicLong totalTokens,
+                                      final StringBuilder contentBuilder) {
+        if (!jsonNode.has("usageMetadata") && !jsonNode.has("candidates")) {
+            return false;
+        }
+        final JsonNode usageMeta = jsonNode.get("usageMetadata");
+        if (usageMeta != null) {
+            if (usageMeta.has("promptTokenCount")) {
+                promptTokens.set(usageMeta.get("promptTokenCount").asLong());
+            }
+            if (usageMeta.has("candidatesTokenCount")) {
+                completionTokens.set(usageMeta.get("candidatesTokenCount").asLong());
+            }
+            if (usageMeta.has("totalTokenCount")) {
+                totalTokens.set(usageMeta.get("totalTokenCount").asLong());
+            }
+        }
+        final JsonNode candidates = jsonNode.get("candidates");
+        if (candidates != null && candidates.isArray() && candidates.size() > 0) {
+            final JsonNode parts = candidates.get(0).path("content").path("parts");
+            if (parts.isArray()) {
+                for (final JsonNode part : parts) {
+                    if (part.has("text")) {
+                        contentBuilder.append(part.get("text").asText());
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * P1-a: 后端给出 prompt/completion 但未给出显式 total 时补齐
+     * {@code total = prompt + completion}；三者全为 0 时不动作（保留估算分支语义）。
+     */
+    private void fillTotalIfMissing(final AtomicLong totalTokens,
+                                     final AtomicLong promptTokens,
+                                     final AtomicLong completionTokens) {
+        if (totalTokens.get() <= 0) {
+            recomputeTotal(totalTokens, promptTokens, completionTokens);
+        }
+    }
+
+    /**
+     * P1-a: 强制重算 {@code total = prompt + completion}（仅当至少一项大于 0）。
+     * 用于协议从不提供显式 total 的场景（Anthropic 流式事件）。
+     */
+    private void recomputeTotal(final AtomicLong totalTokens,
+                                 final AtomicLong promptTokens,
+                                 final AtomicLong completionTokens) {
+        final long prompt = promptTokens.get();
+        final long completion = completionTokens.get();
+        if (prompt > 0 || completion > 0) {
+            totalTokens.set(prompt + completion);
         }
     }
 

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -875,6 +876,68 @@ class ExtendedSecurityAuditServiceImplTest {
             assertEquals(2, listener.batches.get(0).size());
             assertEquals("event-001", listener.batches.get(0).get(0).eventId());
             verify(auditRepository).saveAll(anyList());
+        }
+
+        @Test
+        @DisplayName("非落库类型（SCIM/身份事件）- 跳过 security_audit 但照常发 B1 链快照")
+        void nonPersistableEventSkipsSaveButPublishesChain() {
+            final RecordingListener listener = new RecordingListener();
+            service = new ExtendedSecurityAuditServiceImpl(auditRepository, entityMapper,
+                    reportGenerator, providerReturning(listener));
+            when(entityMapper.parseEventType("SCIM_USER_DELETED"))
+                    .thenReturn(AuditEventType.SCIM_USER_DELETED);
+            when(entityMapper.determineRiskLevel(any(), anyBoolean())).thenReturn(RiskLevel.HIGH);
+            when(entityMapper.toJson(anyMap())).thenReturn("{}");
+
+            StepVerifier.create(service.auditSecurityEvent(
+                    "SCIM_USER_DELETED", "SCIM 删除用户", "diagadmin", "127.0.0.1"))
+                    .verifyComplete();
+
+            // 该列仅 22 项白名单：硬写会 SQL 22030 并阻断发链
+            verify(auditRepository, never()).save(any(SecurityAuditEventEntity.class));
+            assertEquals(1, listener.events.size());
+            final AuditChainListener.AuditChainEvent snapshot = listener.events.get(0);
+            assertEquals("SCIM_USER_DELETED", snapshot.eventType());
+            // 跳过 JPA save 时 @PrePersist 不触发，出口必须补齐派生字段
+            assertNotNull(snapshot.eventCategory());
+            assertNotNull(snapshot.riskLevel());
+            assertNotNull(snapshot.timestamp());
+        }
+
+        @Test
+        @DisplayName("批量混合类型 - 仅可落库类型入库，全部类型按序发链")
+        @SuppressWarnings("unchecked")
+        void batchMixedTypesSavesOnlyPersistableButPublishesAll() {
+            final RecordingListener listener = new RecordingListener();
+            service = new ExtendedSecurityAuditServiceImpl(auditRepository, entityMapper,
+                    reportGenerator, providerReturning(listener));
+            when(entityMapper.dtoToEntity(any(AuditEvent.class))).thenAnswer(invocation -> {
+                final AuditEvent dto = invocation.getArgument(0);
+                return SecurityAuditEventEntity.builder()
+                        .eventId(dto.getId())
+                        .eventType(dto.getType())
+                        .userId(dto.getUserId())
+                        .success(dto.isSuccess())
+                        .timestamp(dto.getTimestamp())
+                        .build();
+            });
+
+            final AuditEvent persistable = createMockAuditEvent(); // JWT_TOKEN_ISSUED
+            final AuditEvent chainOnly = createMockAuditEvent();
+            chainOnly.setType(AuditEventType.SCIM_USER_CREATED);
+            service.batchRecordAuditEvents(List.of(persistable, chainOnly)).block();
+
+            final ArgumentCaptor<List<SecurityAuditEventEntity>> captor =
+                    ArgumentCaptor.forClass(List.class);
+            verify(auditRepository).saveAll(captor.capture());
+            assertEquals(1, captor.getValue().size());
+            assertEquals(AuditEventType.JWT_TOKEN_ISSUED, captor.getValue().get(0).getEventType());
+
+            assertEquals(1, listener.batches.size());
+            assertEquals(2, listener.batches.get(0).size());
+            assertEquals(AuditEventType.JWT_TOKEN_ISSUED.name(), listener.batches.get(0).get(0).eventType());
+            assertEquals(AuditEventType.SCIM_USER_CREATED.name(), listener.batches.get(0).get(1).eventType());
+            assertNotNull(listener.batches.get(0).get(1).eventCategory());
         }
 
         private org.springframework.beans.factory.ObjectProvider<AuditChainListener> providerReturning(

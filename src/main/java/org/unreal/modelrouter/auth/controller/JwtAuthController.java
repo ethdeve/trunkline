@@ -26,6 +26,7 @@ import org.unreal.modelrouter.common.dto.LoginResponse;
 import org.unreal.modelrouter.common.dto.SsoLoginRequest;
 import org.unreal.modelrouter.common.dto.TokenRefreshRequest;
 import org.unreal.modelrouter.auth.security.config.properties.SecurityProperties;
+import org.unreal.modelrouter.auth.security.ratelimit.LoginBruteForceGuard;
 import org.unreal.modelrouter.auth.security.service.AccountManager;
 import org.unreal.modelrouter.auth.security.service.JwtTokenOwnershipValidator;
 import org.unreal.modelrouter.auth.security.service.JwtTokenRefreshService;
@@ -67,6 +68,13 @@ public class JwtAuthController {
     @Autowired(required = false)
     private SsoConnector ssoConnector;
 
+    /**
+     * P14 登录保护守卫：{@code @Component} 恒注册，生产必不为空；
+     * 声明为可选仅为兼容既有单测（{@code @InjectMocks} 无对应 mock 时为 null，跳过保护）。
+     */
+    @Autowired(required = false)
+    private LoginBruteForceGuard loginBruteForceGuard;
+
     /** SSO 授权流程 state cookie 名（HttpOnly / SameSite=Lax / 5 分钟一次性）。 */
     private static final String SSO_STATE_COOKIE = "trunkline_sso_state";
 
@@ -92,9 +100,15 @@ public class JwtAuthController {
         String clientIp = getClientIpAddress(exchange);
         String userAgent = exchange != null ? exchange.getRequest().getHeaders().getFirst("User-Agent") : null;
 
-        return accountManager.authenticateAndGenerateToken(
+        // P14 登录保护：先查锁定态；锁定期内直接 429 且不碰凭据校验（Mono.defer 保证）。
+        // 守卫为 null 仅发生在既有单测（@InjectMocks 无 mock），生产 @Component 恒注册。
+        final Mono<Void> lockCheck = loginBruteForceGuard != null
+                ? loginBruteForceGuard.checkNotLocked(request.getUsername(), clientIp)
+                : Mono.empty();
+
+        return lockCheck.then(Mono.defer(() -> accountManager.authenticateAndGenerateToken(
                 request.getUsername(), request.getPassword(),
-                securityProperties, clientIp, userAgent)
+                securityProperties, clientIp, userAgent))
                 .flatMap(token -> {
                     LoginResponse response = new LoginResponse();
                     response.setToken(token);
@@ -117,10 +131,25 @@ public class JwtAuthController {
                         return Mono.just(RouterResponse.success(response, "登录成功"));
                     }
                 })
+                // P14：凭据校验成功即清零账号维度失败计数（只清 principal，不清 IP 维度）
+                .doOnNext(ignored -> {
+                    if (loginBruteForceGuard != null) {
+                        loginBruteForceGuard.recordSuccess(request.getUsername(), clientIp);
+                    }
+                })
                 .onErrorResume(ex -> {
+                    // P14：429 来自守卫的锁定判定，原样透出、不计失败，避免刷新锁定窗口自锁延长。
+                    if (ex instanceof ApiException apiEx
+                            && "RATE_LIMITED_LOGIN".equals(apiEx.getErrorCode())) {
+                        return Mono.error(apiEx);
+                    }
+                    // P14：其余失败（含用户名密码错误）累计到频控，跨阈值时发一次 BRUTE_FORCE_ATTEMPT
+                    if (loginBruteForceGuard != null) {
+                        loginBruteForceGuard.recordFailure(request.getUsername(), clientIp);
+                    }
                     log.warn("用户登录失败: {}", ex.getMessage());
                     return Mono.error(ApiException.of("LOGIN_FAILED", "登录失败: " + ex.getMessage()));
-                });
+                }));
     }
 
     /**

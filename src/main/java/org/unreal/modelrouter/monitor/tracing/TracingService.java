@@ -14,6 +14,7 @@ import org.unreal.modelrouter.monitor.tracing.helper.ServiceNameResolver;
 import org.unreal.modelrouter.monitor.tracing.helper.SpanAttributeHelper;
 import org.unreal.modelrouter.monitor.tracing.memory.TracingMemoryManager;
 import org.unreal.modelrouter.monitor.tracing.memory.model.MemoryStats;
+import org.unreal.modelrouter.monitor.tracing.metrics.WebResourceMetrics;
 import org.unreal.modelrouter.monitor.tracing.performance.TracingPerformanceMonitor;
 import org.unreal.modelrouter.monitor.tracing.query.TraceQueryService;
 import reactor.core.publisher.Mono;
@@ -50,6 +51,7 @@ public class TracingService {
     private final TracingConfiguration tracingConfiguration;
     private final SpanAttributeHelper spanAttributeHelper;
     private final ServiceNameResolver serviceNameResolver;
+    private final WebResourceMetrics webResourceMetrics;
 
     /**
      * 为 HTTP 请求创建根追踪上下文
@@ -233,31 +235,40 @@ public class TracingService {
 
             // 记录追踪数据到查询服务
             String serviceName = serviceNameResolver.resolveServiceName(exchange.getRequest());
-            List<TraceQueryService.SpanRecord> spanRecords = new ArrayList<>();
-            Instant startTimeInstant = Instant.ofEpochMilli(startTime);
-            Instant endTimeInstant = Instant.ofEpochMilli(startTime + duration);
-            spanRecords.add(new TraceQueryService.SpanRecord(
-                capturedRootSpan.getSpanContext().getSpanId(),
-                capturedTraceId,
-                serviceNameResolver.buildOperationName(exchange.getRequest()),
-                startTimeInstant,
-                endTimeInstant,
-                duration,
-                !success,
-                exchange.getResponse().getStatusCode() != null
-                    ? String.valueOf(exchange.getResponse().getStatusCode().value()) : "200",
-                createSpanAttributes(exchange, context)
-            ));
+            // P9-5：静态资源 2xx/3xx 只累指标不建链；4xx/5xx 同客户端同路径 1 分钟至多 1 条
+            boolean buildTrace = true;
+            if (ServiceNameResolver.SERVICE_WEB.equals(serviceName) && webResourceMetrics != null) {
+                buildTrace = webResourceMetrics.record(exchange);
+            }
+            if (buildTrace) {
+                List<TraceQueryService.SpanRecord> spanRecords = new ArrayList<>();
+                Instant startTimeInstant = Instant.ofEpochMilli(startTime);
+                Instant endTimeInstant = Instant.ofEpochMilli(startTime + duration);
+                spanRecords.add(new TraceQueryService.SpanRecord(
+                    capturedRootSpan.getSpanContext().getSpanId(),
+                    capturedTraceId,
+                    serviceNameResolver.buildOperationName(exchange.getRequest()),
+                    startTimeInstant,
+                    endTimeInstant,
+                    duration,
+                    !success,
+                    exchange.getResponse().getStatusCode() != null
+                        ? String.valueOf(exchange.getResponse().getStatusCode().value()) : "200",
+                    createSpanAttributes(exchange, context),
+                    null, // 入口 span 无父级
+                    SpanKind.SERVER.name()
+                ));
 
-            traceQueryService.recordTrace(
-                capturedTraceId,
-                serviceName,
-                spanRecords,
-                duration
-            ).subscribe(
-                v -> log.debug("追踪数据已记录到查询服务: traceId={}", capturedTraceId),
-                error -> log.warn("记录追踪数据到查询服务失败", error)
-            );
+                traceQueryService.recordTrace(
+                    capturedTraceId,
+                    serviceName,
+                    spanRecords,
+                    duration
+                ).subscribe(
+                    v -> log.debug("追踪数据已记录到查询服务: traceId={}", capturedTraceId),
+                    error -> log.warn("记录追踪数据到查询服务失败", error)
+                );
+            }
 
             // 记录操作性能
             performanceMonitor.recordOperationPerformance(
@@ -314,8 +325,9 @@ public class TracingService {
             ).subscribe();
 
             // 记录错误追踪数据到查询服务
-            // 错误记录通常发生在 API 请求处理过程中，使用 "server" 作为服务标识
-            String serviceName = "server";
+            // P9-1：不再硬编码 "server"。recordError 没有 request 上下文，按默认网关归集；
+            // 若同一 traceId 的入口 span 已落库，TraceQueryService 会保留入口服务名。
+            String serviceName = ServiceNameResolver.SERVICE_GATEWAY;
             List<TraceQueryService.SpanRecord> errorSpanRecords = new ArrayList<>();
             Map<String, Object> errorAttributes = new HashMap<>();
             errorAttributes.put("error.type", error.getClass().getSimpleName());
@@ -333,7 +345,9 @@ public class TracingService {
                 System.currentTimeMillis() - startTime,
                 true, // 这是错误记录
                 "500", // 错误状态码
-                errorAttributes
+                errorAttributes,
+                context.getSpanId(), // 错误 span 挂在触发它的当前 span 下
+                SpanKind.INTERNAL.name()
             ));
 
             traceQueryService.recordTrace(

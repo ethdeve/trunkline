@@ -3,8 +3,11 @@ package org.unreal.modelrouter.auth.security.quota;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -41,6 +44,12 @@ public final class QuotaReservation {
     private final AtomicBoolean failed = new AtomicBoolean(false);
 
     /**
+     * 预留时刻（2026-12 评审修复：跨窗口冲正丢失）。结算的窗口键必须按预留时刻
+     * 所属窗口计算——预留把用量记进了当时的计数器，冲正必须从同一计数器减掉。
+     */
+    private final LocalDateTime reservedAt;
+
+    /**
      * 金额扩展上下文与实例（2026-11-27）：未装配企业扩展时两者均为 null，
      * 结算链路零行为变化。context 持有跨异步边界的金额槽（AtomicLong）。
      */
@@ -56,8 +65,21 @@ public final class QuotaReservation {
      *
      * <p>用独立列表而非直接改 {@code dimensions}，因为 {@code dimensions} 在构造时
      * 已被 {@code List.copyOf} 冻结。</p>
+     *
+     * <p><b>评审修复（中危）</b>：追加发生在 boundedElastic 主链（选实例后），而
+     * {@code settle} 可由 Netty 信号回调（错误/取消）并发触发并经 {@link #dimensions()}
+     * 读取本列表——普通 ArrayList 无同步会 CME 或追加丢失。所有读写收敛到
+     * {@link #appendedLock}：追加用「锁内查重 + 锁外记账 + 锁内复查登记」三段式
+     * （记账是慢操作不持锁），结算读走锁内快照。</p>
      */
     private final List<QuotaDimension> appendedDimensions = new ArrayList<>();
+    private final Object appendedLock = new Object();
+
+    /**
+     * 各追加维度各自的记账时刻（同由 {@link #appendedLock} 保护）：追加维度在选实例后
+     * 才预扣，其窗口键必须按追加时刻算，不能套用 {@link #reservedAt}。
+     */
+    private final Map<QuotaDimension, LocalDateTime> appendTimes = new HashMap<>();
 
     /**
      * 构造预留凭据（单维度兼容）。
@@ -105,6 +127,14 @@ public final class QuotaReservation {
         this.estimatedTokens = Math.max(0L, estimatedTokens);
         this.context = context;
         this.extension = extension;
+        // 预留时刻必须取账本时钟：窗口键要与 reserve 写入的槽位对齐
+        // （测试 / 特殊装配可能用可变时钟，墙钟会让冲正窗口错位）
+        this.reservedAt = ledgerTimeOrNull();
+    }
+
+    /** 账本时钟时刻；账本缺失（极端 mock）时回落墙钟。 */
+    private LocalDateTime ledgerTimeOrNull() {
+        return ledgerService != null ? ledgerService.currentTime() : LocalDateTime.now();
     }
 
     /**
@@ -189,12 +219,16 @@ public final class QuotaReservation {
      * @return 维度列表
      */
     public List<QuotaDimension> dimensions() {
-        if (appendedDimensions.isEmpty()) {
-            return dimensions;
+        synchronized (appendedLock) {
+            if (appendedDimensions.isEmpty()) {
+                return dimensions;
+            }
+            final List<QuotaDimension> merged =
+                    new ArrayList<>(dimensions.size() + appendedDimensions.size());
+            merged.addAll(dimensions);
+            merged.addAll(appendedDimensions);
+            return merged;
         }
-        final List<QuotaDimension> merged = new ArrayList<>(dimensions);
-        merged.addAll(appendedDimensions);
-        return merged;
     }
 
     /**
@@ -211,12 +245,21 @@ public final class QuotaReservation {
         if (dimension == null || settled.get()) {
             return;
         }
-        if (appendedDimensions.contains(dimension)) {
-            return;
+        synchronized (appendedLock) {
+            if (appendedDimensions.contains(dimension)) {
+                return;
+            }
         }
         try {
+            final LocalDateTime reservedAtForDim = ledgerTimeOrNull();
             ledgerService.reserve(QuotaRequest.of(dimension, estimatedTokens));
-            appendedDimensions.add(dimension);
+            synchronized (appendedLock) {
+                // 锁内复查：并发 append 同一维度时只登记一次
+                if (!appendedDimensions.contains(dimension)) {
+                    appendedDimensions.add(dimension);
+                    appendTimes.put(dimension, reservedAtForDim);
+                }
+            }
         } catch (Exception e) {
             log.warn("配额明细维度追加失败（忽略，不影响主链路）: scope={}, error={}",
                     dimension, e.toString());
@@ -244,18 +287,27 @@ public final class QuotaReservation {
         if (dimension == null || settled.get()) {
             return Optional.empty();
         }
-        if (appendedDimensions.contains(dimension)) {
-            return Optional.empty();
+        synchronized (appendedLock) {
+            if (appendedDimensions.contains(dimension)) {
+                return Optional.empty();
+            }
         }
         try {
             final QuotaLimitSet effective = limits == null ? QuotaLimitSet.UNLIMITED : limits;
+            final LocalDateTime reservedAtForDim = ledgerTimeOrNull();
             final Optional<QuotaLimitViolation> violation =
                     ledgerService.reserveWithLimits(QuotaRequest.of(dimension, estimatedTokens), effective);
             if (violation.isPresent()) {
                 // CAS 已回滚本次增量：不登记维度，避免结算时对不存在的计数冲正
                 return violation;
             }
-            appendedDimensions.add(dimension);
+            synchronized (appendedLock) {
+                // 锁内复查：并发 append 同一维度时只登记一次
+                if (!appendedDimensions.contains(dimension)) {
+                    appendedDimensions.add(dimension);
+                    appendTimes.put(dimension, reservedAtForDim);
+                }
+            }
             return Optional.empty();
         } catch (Exception e) {
             log.warn("配额限额维度追加失败（忽略，不影响主链路）: scope={}, error={}",
@@ -318,11 +370,27 @@ public final class QuotaReservation {
                         isFailed, e.toString());
             }
         }
-        // 结算需覆盖「预留时维度 + 追加维度」（追加维度在选实例后才确定）
-        final List<QuotaDimension> allDimensions = dimensions();
+        // 结算需覆盖「预留时维度 + 追加维度」（追加维度在选实例后才确定）；
+        // 窗口键按各维度自己的记账时刻计算（预留时刻 / 追加时刻），跨窗口边界时
+        // 冲正仍落回原计数器，不再按结算时刻重算导致冲正丢失。
+        final List<QuotaDimension> allDimensions;
+        final Map<QuotaDimension, LocalDateTime> timesSnapshot;
+        synchronized (appendedLock) {
+            if (appendedDimensions.isEmpty()) {
+                allDimensions = dimensions;
+            } else {
+                final List<QuotaDimension> merged =
+                        new ArrayList<>(dimensions.size() + appendedDimensions.size());
+                merged.addAll(dimensions);
+                merged.addAll(appendedDimensions);
+                allDimensions = List.copyOf(merged);
+            }
+            timesSnapshot = Map.copyOf(appendTimes);
+        }
         final List<QuotaSettlement> settlements = new ArrayList<>(allDimensions.size());
         for (final QuotaDimension dim : allDimensions) {
-            settlements.add(new QuotaSettlement(dim, estimatedTokens, actualTokens, isFailed));
+            settlements.add(new QuotaSettlement(dim, estimatedTokens, actualTokens, isFailed,
+                    timesSnapshot.getOrDefault(dim, reservedAt)));
         }
         try {
             for (final QuotaSettlement settlement : settlements) {

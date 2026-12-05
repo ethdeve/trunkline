@@ -99,14 +99,25 @@ const editingScopeId = ref('')
 /** 当前统计窗口下可见的表格列（字段 ↔ 窗口映射见 useQuotaWindows） */
 const visibleColumnList = computed(() => visibleFields())
 
+/** 请求序号：切 tab 后旧响应到达时丢弃，防止慢旧请求覆盖新 tab 数据（竞态防护） */
+let loadSeq = 0
+
 const loadRows = async () => {
+  const seq = ++loadSeq
   loading.value = true
   try {
-    rows.value = await getOrgScopeQuotas(activeScope.value)
+    const data = await getOrgScopeQuotas(activeScope.value)
+    if (seq === loadSeq) {
+      rows.value = data
+    }
   } catch {
-    rows.value = []
+    if (seq === loadSeq) {
+      rows.value = []
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 

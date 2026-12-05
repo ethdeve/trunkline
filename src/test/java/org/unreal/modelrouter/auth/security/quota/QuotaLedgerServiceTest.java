@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -407,6 +408,32 @@ class QuotaLedgerServiceTest {
         assertFalse(service.usageAll("key-1").isEmpty());
         assertEquals(4, service.flush());
         assertEquals(4, repository.rows().size());
+    }
+
+    @Test
+    @DisplayName("settle：跨窗口边界冲正按预留时刻窗口落账，不再被结算时刻窗口丢弃")
+    void settle_shouldCorrectReserveTimeWindowAcrossBoundary() {
+        final QuotaLedgerService service = service();
+        final QuotaDimension dimension = QuotaDimension.ofApiKey("key-cross");
+        service.reserve(QuotaRequest.of(dimension, 100));
+        final LocalDateTime reservedAt = LocalDateTime.now(clock);
+        assertEquals(100L, usageOf(service, dimension, QuotaWindow.HOUR).tokenCount());
+
+        // 结算时刻跨过小时窗口边界。usage() 按当前时钟只能看到新窗口（旧窗口槽位读不到），
+        // 因此推进时钟后用 flush + 仓库行断言冲正的落点。
+        clock.advance(Duration.ofHours(1));
+        service.settle(new QuotaSettlement(dimension, 100, 60, false, reservedAt));
+        service.flush();
+
+        final LocalDateTime reserveHourStart = QuotaWindow.HOUR.windowStart(reservedAt);
+        final QuotaLedgerEntity reserveHourRow =
+                repository.row("key-cross", QuotaWindow.HOUR.name(), reserveHourStart);
+        assertNotNull(reserveHourRow, "预留时刻窗口应有已落库行");
+        assertEquals(60L, reserveHourRow.getTokenCount(), "token 冲正应落回预留窗口（100-40=60）");
+        assertEquals(1L, reserveHourRow.getRequestCount(), "成功结算请求数不变");
+        assertNull(repository.row("key-cross", QuotaWindow.HOUR.name(),
+                        QuotaWindow.HOUR.windowStart(LocalDateTime.now(clock))),
+                "冲正不得写进结算时刻的新窗口");
     }
 
     /**

@@ -15,7 +15,9 @@ trunkline:
     enabled: true
     
     # 服务信息
-    service-name: "trunkline"
+    # P9-1：默认服务名从 trunkline 改为 gateway；/api/** 与静态资源由解析器归入 console/web。
+    # 历史 span 的 front/server 与新值在 query/services 中归一（front→web、server→console）。
+    service-name: "gateway"
     service-version: "1.0.0"
     service-namespace: "production"
     
@@ -194,6 +196,12 @@ trunkline:
         restrict-trace-access: true
         allowed-roles: []
     
+    # 异常链路归档（P9-4）：只存失败链路，7 天排障留存；不是企业合规归档。
+    # archiveAsync 失败只记日志、无重试；enabled=false 时完全不写库。
+    archive:
+      enabled: true
+      retention-days: 7
+
     # 监控配置
     monitoring:
       metrics:

@@ -26,6 +26,9 @@
  *   POST /v1/audio/transcriptions  （STT）
  *   POST /v1/images/generations
  *   POST /v1/images/edits
+ *   POST /v1/messages                （Anthropic 原生，P18-c mock claude 上游）
+ *   POST /v1beta/models/{m}:generateContent        （Gemini 原生）
+ *   POST /v1beta/models/{m}:streamGenerateContent  （Gemini 原生流式，alt=sse）
  */
 
 import http from 'node:http'
@@ -101,6 +104,78 @@ async function streamChat(res, model, chunks) {
   res.end()
 }
 
+
+/** 把 Anthropic 原生事件按 SSE 推出去（P18-c：mock claude 上游） */
+async function streamClaude(res, model, chunks, inputTokens) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive'
+  })
+  const frame = (payload, event) => {
+    res.write(`event: ${event}\n`)
+    res.write(`data: ${JSON.stringify(payload)}\n\n`)
+  }
+  const output = chunks.join('')
+  frame({
+    type: 'message_start',
+    message: {
+      id: `msg_${TAG}-${Math.random().toString(36).slice(2, 10)}`,
+      type: 'message', role: 'assistant', model,
+      content: [], stop_reason: null,
+      usage: { input_tokens: inputTokens, output_tokens: 1 }
+    }
+  }, 'message_start')
+  frame({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    'content_block_start')
+  for (const piece of chunks) {
+    await sleep(Math.max(LATENCY, 20))
+    frame({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } },
+      'content_block_delta')
+  }
+  frame({ type: 'content_block_stop', index: 0 }, 'content_block_stop')
+  frame({
+    type: 'message_delta',
+    delta: { stop_reason: 'end_turn', stop_sequence: null },
+    usage: { output_tokens: outputTokensOf(output) }
+  }, 'message_delta')
+  frame({ type: 'message_stop' }, 'message_stop')
+  res.end()
+}
+
+/** 把 Gemini 原生块按 SSE（alt=sse）推出去（P18-c：mock gemini 上游） */
+async function streamGemini(res, model, chunks) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive'
+  })
+  const frame = payload => res.write(`data: ${JSON.stringify(payload)}\n\n`)
+  const output = chunks.join('')
+  for (const piece of chunks) {
+    await sleep(Math.max(LATENCY, 20))
+    frame({
+      candidates: [{ content: { parts: [{ text: piece }], role: 'model' }, index: 0 }],
+      modelVersion: model
+    })
+  }
+  frame({
+    candidates: [{
+      content: { role: 'model' }, finishReason: 'STOP', index: 0
+    }],
+    usageMetadata: {
+      promptTokenCount: geminiPromptTokens,
+      candidatesTokenCount: outputTokensOf(output),
+      totalTokenCount: geminiPromptTokens + outputTokensOf(output)
+    },
+    modelVersion: model
+  })
+  res.end()
+}
+
+const outputTokensOf = text => Math.max(1, Math.ceil(text.length / 4))
+const geminiPromptTokens = 12
+
 const server = http.createServer(async (req, res) => {
   const started = Date.now()
   const url = req.url || '/'
@@ -175,6 +250,49 @@ const server = http.createServer(async (req, res) => {
     } else if (method === 'POST' && path.includes('/audio/transcriptions')) {
       note = 'stt'
       json(res, 200, { text: REPLY })
+    } else if (method === 'POST' && path.endsWith('/messages')) {
+      // P18-c: Anthropic 原生上游 mock（/v1/messages）
+      const body = await readBody(req)
+      const model = body.model || TAG
+      const inputTokens = Math.max(1, Math.ceil(JSON.stringify(body.messages ?? []).length / 4))
+      note = `claude model=${model} stream=${!!body.stream}`
+      if (LATENCY) await sleep(LATENCY)
+      if (FAIL_RATE > 0 && Math.random() < FAIL_RATE) {
+        note += ' [injected-failure]'
+        json(res, 500, { type: 'error', error: { type: 'api_error', message: 'injected failure by mock' } })
+      } else if (body.stream) {
+        await streamClaude(res, model, REPLY.split(''), inputTokens)
+      } else {
+        json(res, 200, {
+          id: `msg_${TAG}-${Math.random().toString(36).slice(2, 10)}`,
+          type: 'message', role: 'assistant', model,
+          content: [{ type: 'text', text: REPLY }],
+          stop_reason: 'end_turn', stop_sequence: null,
+          usage: { input_tokens: inputTokens, output_tokens: outputTokensOf(REPLY) }
+        })
+      }
+    } else if (method === 'POST' && path.includes('streamGenerateContent')) {
+      // P18-c: Gemini 原生上游 mock（流式，alt=sse）
+      const body = await readBody(req)
+      const model = decodeURIComponent(path.split('/models/')[1]?.split(':')[0] || TAG)
+      note = `gemini stream model=${model}`
+      if (LATENCY) await sleep(LATENCY)
+      await streamGemini(res, model, REPLY.split(''))
+    } else if (method === 'POST' && path.includes(':generateContent')) {
+      // P18-c: Gemini 原生上游 mock（非流式）
+      const body = await readBody(req)
+      const model = decodeURIComponent(path.split('/models/')[1]?.split(':')[0] || TAG)
+      note = `gemini model=${model}`
+      if (LATENCY) await sleep(LATENCY)
+      json(res, 200, {
+        candidates: [{ content: { parts: [{ text: REPLY }], role: 'model' }, finishReason: 'STOP', index: 0 }],
+        usageMetadata: {
+          promptTokenCount: geminiPromptTokens,
+          candidatesTokenCount: outputTokensOf(REPLY),
+          totalTokenCount: geminiPromptTokens + outputTokensOf(REPLY)
+        },
+        modelVersion: model
+      })
     } else if (method === 'POST' && path.includes('/images/')) {
       const body = await readBody(req)
       note = `model=${body.model}`

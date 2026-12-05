@@ -5,7 +5,9 @@
  * 各维度配额表单（组织维用户/部门/租户、密钥、虚拟模型、厂商模型）的字段
  * 必须与已启用窗口一致——窗口关闭时对应字段隐藏（后端不判定该窗口，填了也无意义）。
  *
- * 拉取失败或尚未加载时显示全部字段（保守降级：宁可多显示也不锁死编辑入口）。
+ * 拉取失败或尚未加载时显示全部字段（保守降级：宁可多显示也不锁死编辑入口）；
+ * 拉取成功但窗口列表为空（显式全关）时隐藏全部字段——后端对未启用窗口
+ * fail-open 不判定，字段填了无意义，与「窗口关闭隐藏字段」规则一致。
  */
 import { ref, onMounted } from 'vue'
 import { getQuotaConfig } from '@/api/quota'
@@ -42,22 +44,28 @@ export type QuotaField = (typeof ALL_QUOTA_FIELDS)[number]
 export function useQuotaWindows() {
   const windows = ref<string[]>([])
   const loaded = ref(false)
+  /** 加载失败标记：仅此时保守降级显示全部；加载成功但 windows=[]（显式全关）时隐藏全部。 */
+  const loadFailed = ref(false)
 
   const load = async () => {
     try {
       const c = await getQuotaConfig()
       windows.value = c?.windows ?? []
+      loadFailed.value = false
     } catch {
       windows.value = []
+      loadFailed.value = true
     } finally {
       loaded.value = true
     }
   }
 
   const isFieldVisible = (field: string): boolean => {
-    if (!loaded.value || windows.value.length === 0) return true
+    if (!loaded.value || loadFailed.value) return true
     const required = FIELD_WINDOWS[field]
     if (!required) return true
+    // windows=[]（后端全部窗口关闭）→ required.some 恒 false → 隐藏全部字段，
+    // 与「窗口关闭隐藏字段」产品规则一致（后端对未启用窗口 fail-open 不判定）
     return required.some(w => windows.value.includes(w))
   }
 
@@ -66,5 +74,5 @@ export function useQuotaWindows() {
 
   onMounted(load)
 
-  return { windows, loaded, load, isFieldVisible, visibleFields }
+  return { windows, loaded, loadFailed, load, isFieldVisible, visibleFields }
 }

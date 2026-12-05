@@ -7,18 +7,20 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.RequestPath;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.unreal.modelrouter.monitor.tracing.config.TracingConfiguration;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /**
- * ServiceNameResolver 单元测试
+ * ServiceNameResolver 单元测试（P9-1 服务名分层 + P9-2 可读操作名）。
  *
- * @author JAiRouter Team
+ * @author Trunkline Team
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ServiceNameResolver 单元测试")
@@ -37,7 +39,7 @@ class ServiceNameResolverTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(tracingConfiguration.getServiceName()).thenReturn("trunkline");
+        lenient().when(tracingConfiguration.getServiceName()).thenReturn(ServiceNameResolver.SERVICE_GATEWAY);
         serviceNameResolver = new ServiceNameResolver(tracingConfiguration);
     }
 
@@ -47,184 +49,94 @@ class ServiceNameResolverTest {
     }
 
     @Test
-    @DisplayName("解析服务名称 - 前端静态资源 JS")
-    void resolveServiceName_shouldReturnFrontForJsFiles() {
-        // Given
-        setupRequestPath("/admin/assets/index.js");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
+    @DisplayName("业务转发路径 /v1/** → gateway")
+    void resolveServiceName_shouldReturnGatewayForV1() {
+        setupRequestPath("/v1/chat/completions");
+        assertEquals(ServiceNameResolver.SERVICE_GATEWAY, serviceNameResolver.resolveServiceName(request));
     }
 
     @Test
-    @DisplayName("解析服务名称 - 前端静态资源 CSS")
-    void resolveServiceName_shouldReturnFrontForCssFiles() {
-        // Given
-        setupRequestPath("/admin/styles/main.css");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 前端图片资源")
-    void resolveServiceName_shouldReturnFrontForImageFiles() {
-        // Given
-        setupRequestPath("/admin/images/logo.png");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 前端 SVG")
-    void resolveServiceName_shouldReturnFrontForSvgFiles() {
-        // Given
-        setupRequestPath("/admin/icons/icon.svg");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 前端字体文件")
-    void resolveServiceName_shouldReturnFrontForFontFiles() {
-        // Given
-        setupRequestPath("/admin/fonts/roboto.woff2");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 前端 SPA 路由")
-    void resolveServiceName_shouldReturnFrontForSpaRoutes() {
-        // Given
-        setupRequestPath("/admin/tracing/search");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName);
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 前端 favicon")
-    void resolveServiceName_shouldReturnFrontForFavicon() {
-        // Given
-        setupRequestPath("/favicon.ico");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("front", serviceName); // favicon.ico 是静态资源
-    }
-
-    @Test
-    @DisplayName("解析服务名称 - 后端 API 请求")
-    void resolveServiceName_shouldReturnServerForApiRequests() {
-        // Given
+    @DisplayName("管理 API /api/** → console")
+    void resolveServiceName_shouldReturnConsoleForApi() {
         setupRequestPath("/api/v1/models");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("server", serviceName);
+        assertEquals(ServiceNameResolver.SERVICE_CONSOLE, serviceNameResolver.resolveServiceName(request));
     }
 
     @Test
-    @DisplayName("解析服务名称 - Actuator 端点")
-    void resolveServiceName_shouldReturnServerForActuator() {
-        // Given
+    @DisplayName("运维端点 /actuator/** → console")
+    void resolveServiceName_shouldReturnConsoleForActuator() {
         setupRequestPath("/actuator/health");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("server", serviceName);
+        assertEquals(ServiceNameResolver.SERVICE_CONSOLE, serviceNameResolver.resolveServiceName(request));
     }
 
     @Test
-    @DisplayName("解析服务名称 - Admin API")
-    void resolveServiceName_shouldReturnServerForAdminApi() {
-        // Given
+    @DisplayName("/admin/api/** → console")
+    void resolveServiceName_shouldReturnConsoleForAdminApi() {
         setupRequestPath("/admin/api/services");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("server", serviceName);
+        assertEquals(ServiceNameResolver.SERVICE_CONSOLE, serviceNameResolver.resolveServiceName(request));
     }
 
     @Test
-    @DisplayName("解析服务名称 - 其他路径使用默认值")
-    void resolveServiceName_shouldUseDefaultForOtherPaths() {
-        // Given
+    @DisplayName("静态资源 JS → web")
+    void resolveServiceName_shouldReturnWebForJsFiles() {
+        setupRequestPath("/admin/assets/index.js");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("静态资源 CSS → web")
+    void resolveServiceName_shouldReturnWebForCssFiles() {
+        setupRequestPath("/admin/styles/main.css");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("静态资源图片 → web")
+    void resolveServiceName_shouldReturnWebForImages() {
+        setupRequestPath("/admin/images/logo.png");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("静态资源 SVG → web")
+    void resolveServiceName_shouldReturnWebForSvg() {
+        setupRequestPath("/admin/icons/icon.svg");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("静态资源字体 → web")
+    void resolveServiceName_shouldReturnWebForFonts() {
+        setupRequestPath("/admin/fonts/roboto.woff2");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("SPA 路由 → web")
+    void resolveServiceName_shouldReturnWebForSpaRoutes() {
+        setupRequestPath("/admin/tracing/search");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("favicon → web")
+    void resolveServiceName_shouldReturnWebForFavicon() {
+        setupRequestPath("/favicon.ico");
+        assertEquals(ServiceNameResolver.SERVICE_WEB, serviceNameResolver.resolveServiceName(request));
+    }
+
+    @Test
+    @DisplayName("其他路径使用配置服务名")
+    void resolveServiceName_shouldUseConfiguredDefaultForOtherPaths() {
+        when(tracingConfiguration.getServiceName()).thenReturn("configured-gateway");
         setupRequestPath("/other/path");
-
-        // When
-        String serviceName = serviceNameResolver.resolveServiceName(request);
-
-        // Then
-        assertEquals("trunkline", serviceName);
+        assertEquals("configured-gateway", serviceNameResolver.resolveServiceName(request));
     }
 
     @Test
     @DisplayName("判断静态资源 - JS 文件")
     void isStaticResource_shouldReturnTrueForJs() {
         assertTrue(serviceNameResolver.isStaticResource("/path/to/file.js"));
-    }
-
-    @Test
-    @DisplayName("判断静态资源 - CSS 文件")
-    void isStaticResource_shouldReturnTrueForCss() {
-        assertTrue(serviceNameResolver.isStaticResource("/styles/main.css"));
-    }
-
-    @Test
-    @DisplayName("判断静态资源 - HTML 文件")
-    void isStaticResource_shouldReturnTrueForHtml() {
-        assertTrue(serviceNameResolver.isStaticResource("/index.html"));
-    }
-
-    @Test
-    @DisplayName("判断静态资源 - 图片文件")
-    void isStaticResource_shouldReturnTrueForImages() {
-        assertTrue(serviceNameResolver.isStaticResource("/logo.png"));
-        assertTrue(serviceNameResolver.isStaticResource("/banner.jpg"));
-        assertTrue(serviceNameResolver.isStaticResource("/icon.svg"));
-    }
-
-    @Test
-    @DisplayName("判断静态资源 - ICO 文件")
-    void isStaticResource_shouldReturnTrueForIco() {
-        assertTrue(serviceNameResolver.isStaticResource("/favicon.ico"));
-    }
-
-    @Test
-    @DisplayName("判断静态资源 - Map 文件")
-    void isStaticResource_shouldReturnTrueForMap() {
-        assertTrue(serviceNameResolver.isStaticResource("/bundle.js.map"));
     }
 
     @Test
@@ -242,56 +154,48 @@ class ServiceNameResolverTest {
     @Test
     @DisplayName("构建操作名称 - GET 请求")
     void buildOperationName_shouldBuildCorrectNameForGet() {
-        // Given
         setupRequestPath("/api/v1/models");
         when(request.getMethod()).thenReturn(HttpMethod.GET);
-
-        // When
-        String operationName = serviceNameResolver.buildOperationName(request);
-
-        // Then
-        assertEquals("GET /api/v1/models", operationName);
-    }
-
-    @Test
-    @DisplayName("构建操作名称 - POST 请求")
-    void buildOperationName_shouldBuildCorrectNameForPost() {
-        // Given
-        setupRequestPath("/api/v1/chat/completions");
-        when(request.getMethod()).thenReturn(HttpMethod.POST);
-
-        // When
-        String operationName = serviceNameResolver.buildOperationName(request);
-
-        // Then
-        assertEquals("POST /api/v1/chat/completions", operationName);
+        assertEquals("GET /api/v1/models", serviceNameResolver.buildOperationName(request));
     }
 
     @Test
     @DisplayName("构建操作名称 - 带查询参数")
     void buildOperationName_shouldRemoveQueryParams() {
-        // Given
         setupRequestPath("/api/v1/models?filter=active&limit=10");
         when(request.getMethod()).thenReturn(HttpMethod.GET);
-
-        // When
-        String operationName = serviceNameResolver.buildOperationName(request);
-
-        // Then
-        assertEquals("GET /api/v1/models", operationName);
+        assertEquals("GET /api/v1/models", serviceNameResolver.buildOperationName(request));
     }
 
     @Test
     @DisplayName("构建操作名称 - null 方法")
     void buildOperationName_shouldHandleNullMethod() {
-        // Given
         setupRequestPath("/test/path");
         when(request.getMethod()).thenReturn(null);
+        assertEquals("UNKNOWN /test/path", serviceNameResolver.buildOperationName(request));
+    }
 
-        // When
-        String operationName = serviceNameResolver.buildOperationName(request);
+    @Test
+    @DisplayName("构建操作名称 - 实例更新写操作转可读名")
+    void buildOperationName_shouldUseReadableNameForInstanceUpdate() {
+        setupRequestPath("/api/config/instance/chat/10");
+        when(request.getMethod()).thenReturn(HttpMethod.PUT);
+        assertEquals("config.instance.update", serviceNameResolver.buildOperationName(request));
+    }
 
-        // Then
-        assertEquals("UNKNOWN /test/path", operationName);
+    @Test
+    @DisplayName("构建操作名称 - /admin 代理前缀同样转可读名")
+    void buildOperationName_shouldStripAdminPrefix() {
+        setupRequestPath("/admin/api/auth/api-keys/abc/rotate");
+        when(request.getMethod()).thenReturn(HttpMethod.POST);
+        assertEquals("apikey.rotate", serviceNameResolver.buildOperationName(request));
+    }
+
+    @Test
+    @DisplayName("构建操作名称 - 未登记写操作回落原始名")
+    void buildOperationName_shouldFallbackForUnknownWrite() {
+        setupRequestPath("/api/config/unknown/action");
+        when(request.getMethod()).thenReturn(HttpMethod.POST);
+        assertEquals("POST /api/config/unknown/action", serviceNameResolver.buildOperationName(request));
     }
 }

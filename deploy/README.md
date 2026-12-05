@@ -66,6 +66,12 @@ trunkline:
 
 自检在 `ApplicationReadyEvent` 执行，基于最终绑定值；`FAIL` 抛出的异常会终止启动，应用不会带病上线。
 
+### 3.1 容器探针与健康检查口径（P10）
+- **liveness**（`/actuator/health/liveness`）：只含 `livenessState,ping`，刻意不纳入 db/redis——依赖抖动应由摘流处理，重启副本解决不了依赖故障。Dockerfile HEALTHCHECK 与 K8s livenessProbe 一律走该路径。
+- **readiness**（`/actuator/health/readiness`）：默认只含 `readinessState` + 恒装配的 `readinessDependencies`（默认关闭依赖聚合，恒定 UP，行为与旧版一致）。需要「依赖故障即摘流」时设 `TRUNKLINE_HEALTH_READINESS_INCLUDE_DEPENDENCIES=true`，此时代理 db/redis 非 UP 会让副本退出就绪集合——**依赖故障期间滚动发布会卡住**，这是摘流的必然代价。
+- **JWT Redis 故障**：默认 `trunkline.security.jwt.redis-health.fail-health=true`（Redis 不可用 → `/actuator/health` 判 DOWN）。若部署里 Redis 只承载限流/黑名单缓存且允许降级，可设 `TRUNKLINE_SECURITY_JWT_REDIS_HEALTH_FAIL_HEALTH=false`，探针改报 UP 并在 details 标注影响面。
+- **模型服务健康**（`ServerChecker`/位图/SSE）与容器探针是两套体系，前者决定路由摘除，后者决定编排摘流/重启，互不替代。
+
 ---
 
 ## 4. 多副本部署清单模板

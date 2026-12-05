@@ -27,6 +27,7 @@ import org.unreal.modelrouter.common.exception.SanitizationException;
 import org.unreal.modelrouter.common.exception.SecurityException;
 import org.unreal.modelrouter.common.exception.SecurityAuthenticationException;
 import org.unreal.modelrouter.monitor.monitoring.error.ErrorTracker;
+import org.unreal.modelrouter.router.handler.ServiceRequestHandler;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -36,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -393,6 +395,57 @@ class ReactiveGlobalExceptionHandlerTest {
             String body = new String(bytes, StandardCharsets.UTF_8);
             assertTrue(body.contains("\"members\""), "503 响应体应携带 members 明细，实际=" + body);
             assertTrue(body.contains("gpt-x"));
+        }
+    }
+
+    @Nested
+    @DisplayName("P16：异常归属提取（exchange 属性 → additionalInfo）")
+    class OwnershipAttributionTests {
+
+        @SuppressWarnings("unchecked")
+        private Map<String, Object> capturedAdditionalInfo() {
+            ArgumentCaptor<Map<String, Object>> captor =
+                    ArgumentCaptor.forClass((Class<Map<String, Object>>) (Class<?>) Map.class);
+            verify(errorTracker).trackError(any(Throwable.class), anyString(), captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("API Key 调用：api_key_id 取 keyId，user_id 留空（键空间不混写）")
+        void apiKeyCallAttribution() {
+            when(exchange.getAttribute(ServiceRequestHandler.API_KEY_ID_ATTRIBUTE)).thenReturn("key-abc");
+            when(exchange.getAttribute(ServiceRequestHandler.CALLER_ID_ATTRIBUTE)).thenReturn("key-abc");
+
+            handler.handle(exchange, new RuntimeException("boom")).block();
+
+            Map<String, Object> info = capturedAdditionalInfo();
+            assertEquals("key-abc", info.get("apiKeyId"));
+            assertTrue(!info.containsKey("userId"), "API Key 调用不得写 userId");
+        }
+
+        @Test
+        @DisplayName("JWT 登录态调用：user_id 还原账号名（去 jwt: 前缀），api_key_id 留空")
+        void jwtCallAttribution() {
+            when(exchange.getAttribute(ServiceRequestHandler.API_KEY_ID_ATTRIBUTE)).thenReturn(null);
+            when(exchange.getAttribute(ServiceRequestHandler.CALLER_ID_ATTRIBUTE)).thenReturn("jwt:alice");
+
+            handler.handle(exchange, new RuntimeException("boom")).block();
+
+            Map<String, Object> info = capturedAdditionalInfo();
+            assertEquals("alice", info.get("userId"));
+            assertTrue(!info.containsKey("apiKeyId"), "JWT 调用不得写 apiKeyId");
+        }
+
+        @Test
+        @DisplayName("无归属属性：两键均不写入")
+        void anonymousCallNoAttribution() {
+            when(exchange.getAttribute(anyString())).thenReturn(null);
+
+            handler.handle(exchange, new RuntimeException("boom")).block();
+
+            Map<String, Object> info = capturedAdditionalInfo();
+            assertTrue(!info.containsKey("userId"));
+            assertTrue(!info.containsKey("apiKeyId"));
         }
     }
 }

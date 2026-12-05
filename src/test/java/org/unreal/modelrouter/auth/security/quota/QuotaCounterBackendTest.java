@@ -7,9 +7,16 @@ import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -120,6 +127,43 @@ class QuotaCounterBackendTest {
         assertThrows(IllegalStateException.class, () -> failing.increment(key, 1L, 1L).block(WAIT));
         assertNull(failing.totals(key), "失败不得留下槽位");
         assertNull(failing.read(key).block(WAIT).orElse(null));
+    }
+
+    @Test
+    @DisplayName("本地后端：并发冷启动建槽每个 key 基线只加载一次，读侧结算侧不产生幽灵计数")
+    void concurrentColdInit_loadsBaselineOncePerKey() throws Exception {
+        final AtomicInteger loads = new AtomicInteger();
+        final LocalCounterBackend withBaseline = new LocalCounterBackend(key -> {
+            loads.incrementAndGet();
+            return new long[]{100L, 1000L};
+        });
+        final LocalDateTime dayStart = QuotaWindow.DAY.windowStart(NOW);
+        final int threads = 8;
+        final ExecutorService pool = Executors.newFixedThreadPool(threads);
+        final CountDownLatch start = new CountDownLatch(1);
+        final List<Future<long[]>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            final QuotaDimension dim = QuotaDimension.ofApiKey("key-" + (i % 2));
+            futures.add(pool.submit(() -> {
+                start.await();
+                return withBaseline.increment(new QuotaCounterKey(dim, QuotaWindow.DAY, dayStart), 1L, 1L)
+                        .block(WAIT);
+            }));
+        }
+        start.countDown();
+        for (final Future<long[]> future : futures) {
+            future.get(10, TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+        assertEquals(2, loads.get(), "每个 key 基线只应加载一次（占位槽单飞）");
+
+        final long[] first = withBaseline.totals(new QuotaCounterKey(
+                QuotaDimension.ofApiKey("key-0"), QuotaWindow.DAY, dayStart));
+        final long[] second = withBaseline.totals(new QuotaCounterKey(
+                QuotaDimension.ofApiKey("key-1"), QuotaWindow.DAY, dayStart));
+        assertArrayEquals(new long[]{104L, 1004L}, first, "基线 + 4 次增量，不重不漏");
+        assertArrayEquals(new long[]{104L, 1004L}, second);
     }
 
     @Test

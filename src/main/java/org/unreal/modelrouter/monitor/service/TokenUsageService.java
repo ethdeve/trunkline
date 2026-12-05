@@ -2,6 +2,8 @@ package org.unreal.modelrouter.monitor.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -60,16 +62,48 @@ public class TokenUsageService {
     private final BillingProvider billingProvider;
 
     /**
-     * 记录 Token 使用量
+     * 自代理（2026-12 评审修复）：{@code recordTokenUsage} 的吞异常必须落在<b>事务边界之外</b>。
+     * 旧实现 {@code @Transactional} + 方法内 catch：save 的持久化异常（如约束冲突）会把
+     * Hibernate 事务标记 rollback-only，catch 吞掉后提交仍抛 {@code UnexpectedRollbackException}
+     * 冒泡到请求链路。现在外层入口（无事务）catch，内层 {@code doRecordTokenUsage}（事务）
+     * 让异常正常回滚后传出，降级干净、不再冒泡。{@code @Lazy} 防自引用循环依赖。
+     */
+    @Autowired
+    @Lazy
+    private TokenUsageService self;
+
+    /**
+     * 记录 Token 使用量（计量旁路：失败只记日志，绝不影响请求结果）。
+     *
+     * <p><b>2026-12 评审修复</b>：本方法不再标 {@code @Transactional} —— 吞异常必须落在
+     * 事务边界之外。旧实现事务内 catch：save 的持久化异常把事务标记 rollback-only，
+     * 提交时仍以 {@code UnexpectedRollbackException} 冒泡。现在真实落库走代理调用的
+     * {@link #doRecordTokenUsage(TokenUsageRecordDTO)}（独立事务、异常向外传），
+     * 本方法在外层统一降级。</p>
+     *
+     * @param record Token 使用量记录
+     */
+    public void recordTokenUsage(TokenUsageRecordDTO record) {
+        // self 为 null（无 Spring 装配的单元测试）时直调自身：行为与拆分前等价
+        final TokenUsageService target = self != null ? self : this;
+        try {
+            target.doRecordTokenUsage(record);
+        } catch (Exception e) {
+            log.error("Failed to record token usage (计量旁路降级，不影响请求结果)", e);
+        }
+    }
+
+    /**
+     * 真实落库（事务边界：失败向上抛、由外层 {@link #recordTokenUsage(TokenUsageRecordDTO)}
+     * 统一降级）。拆分原因见外层方法注释。
      *
      * @param record Token 使用量记录
      */
     @Transactional
-    public void recordTokenUsage(TokenUsageRecordDTO record) {
-        try {
-            // O1 成交价快照：DTO 显式携带的快照优先（企业链路透传），否则落库时点取价固化。
-            // 计价键与账单口径一致：instance_name 优先，回落 model_name。
-            final PriceSnapshot snapshot = resolvePriceSnapshot(record);
+    public void doRecordTokenUsage(TokenUsageRecordDTO record) {
+        // O1 成交价快照：DTO 显式携带的快照优先（企业链路透传），否则落库时点取价固化。
+        // 计价键与账单口径一致：instance_name 优先，回落 model_name。
+        final PriceSnapshot snapshot = resolvePriceSnapshot(record);
             // 缓存命中 token 无条件固化进 metadata（社区版 / 未命中计价规则也留痕），
             // 供逐笔账单明细展示「缓存 token」列；fail-soft，不阻断计量主流程。
             record.setMetadata(mergeCacheTokens(record.getMetadata(), record.getCacheHitTokens()));
@@ -109,9 +143,6 @@ public class TokenUsageService {
 
             log.debug("Token usage recorded: model={}, totalTokens={}, serviceType={}, priceMissing={}",
                     record.getModelName(), record.getTotalTokens(), record.getServiceType(), snapshot.missing());
-        } catch (Exception e) {
-            log.error("Failed to record token usage", e);
-        }
     }
 
     /**
@@ -204,8 +235,12 @@ public class TokenUsageService {
                 ? record.getInstanceName() : record.getModelName();
         // B2：traceId 是真实账本的幂等键，必须与落库的 token_usage.trace_id 同源，
         // 否则调用方重试 / 事务补偿会导致同一笔用量被重复扣费（3.2 #8a）。
+        // 评审修复（中危）：计费租户必须与落库行同源（record.getTenantId() 显式快照），
+        // ThreadLocal 只是回落——REST 直调 / 跨线程落库时 ThreadLocal 与记录不一致会扣错租户。
+        final String billingTenantId = record.getTenantId() != null && !record.getTenantId().isBlank()
+                ? record.getTenantId() : TenantContextHolder.currentTenantId();
         return new BillingProvider.BillingEntry(
-                record.getTraceId(), TenantContextHolder.currentTenantId(),
+                record.getTraceId(), billingTenantId,
                 record.getUserId(), pricingKey, cost, total);
     }
 
@@ -320,12 +355,19 @@ public class TokenUsageService {
     }
 
     /**
-     * 批量记录 Token 使用量
+     * 批量记录 Token 使用量。
+     *
+     * <p><b>2026-12 评审修复</b>：不再包整体事务、逐条经 {@link #recordTokenUsage(TokenUsageRecordDTO)}
+     * 降级——旧实现批内一条记录的持久化异常把整个事务标记 rollback-only，其余已 save 的记录
+     * 提交时集体 {@code UnexpectedRollbackException} 失败。逐条独立事务后，单条失败只丢该条
+     * （日志可见），其余照常落库。</p>
      *
      * @param records Token 使用量记录列表
      */
-    @Transactional
     public void recordTokenUsageBatch(List<TokenUsageRecordDTO> records) {
+        if (records == null) {
+            return;
+        }
         for (TokenUsageRecordDTO record : records) {
             recordTokenUsage(record);
         }

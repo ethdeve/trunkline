@@ -4,6 +4,12 @@
 
 本项目遵循语义化版本。这里只记录**已经发布**的能力，后续计划见 [README](README-ZH.md)。
 
+## 未发布
+
+### 行为变更
+
+- **配额账本 Java 默认值对齐为开启**（对齐上游 3.8.2 #1089）：`trunkline.quota.enabled` 字段默认值由 `false` 改为 `true`。由于 `config/quota/quota-base.yml` 自首个版本起已显式配置 `enabled: true`，**使用默认 application.yml 的部署实际行为不变**；只有删除该 yml 或自行裁剪配置面的部署才会感知到此变更。回退到「账本完全关闭」的旧行为：显式配置 `trunkline.quota.enabled=false`。
+
 ## v0.2.0 — 配得更快，平台总览更清楚（2026-11-30）
 
 ### 核心能力

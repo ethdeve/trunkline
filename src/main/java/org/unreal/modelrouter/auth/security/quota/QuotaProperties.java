@@ -16,8 +16,10 @@ import java.util.Objects;
 /**
  * 配额账本配置（{@code trunkline.quota.*}）。
  *
- * <p>默认 {@link #isEnabled() enabled=false}，即完全不启用账本：不累加、不查库、不落库，
- * 行为与 v3.0.x 完全一致（零行为变更）。{@link #getDistributed() distributed} 默认同样关闭：
+ * <p>默认 {@link #isEnabled() enabled=true}，即配额账本默认开启：累加、查库、落库按窗口执行
+ * （对齐上游 3.8.2 #1089 的行为变更）。需要回退到「账本完全关闭」的旧行为，显式配置
+ * {@code trunkline.quota.enabled=false} 即可，行为与 v3.0.x 完全一致。
+ * {@link #getDistributed() distributed} 默认仍关闭：
  * 计数留在本进程内存（{@code LocalCounterBackend}），只有
  * {@code trunkline.quota.distributed.enabled=true} 时才把 Redis 作为权威计数
  * （{@code RedisCounterBackend}，见 {@link QuotaLedgerService}）。</p>
@@ -58,9 +60,13 @@ public class QuotaProperties {
     private static final long FALLBACK_RETENTION_DAYS = 1L;
 
     /**
-     * 是否启用配额账本（默认 false：零行为变更）
+     * 是否启用配额账本（默认 true：小时/天/月窗口的账本判定与预留整体生效）。
+     *
+     * <p>升级提示：v3.1 及之前版本默认 {@code false}（零行为变更），自本版本起对齐上游
+     * 3.8.2 #1089 改为默认 {@code true}——已配置日/小时限额的 Key 会开始真实拦截（超额 429）。
+     * 需要保持旧行为的存量部署显式配置 {@code trunkline.quota.enabled=false} 即可。</p>
      */
-    private boolean enabled = false;
+    private boolean enabled = true;
 
     /**
      * 账本异常时是否 fail-open（默认 true）：true = 放行请求并标记降级，false = 拒绝请求

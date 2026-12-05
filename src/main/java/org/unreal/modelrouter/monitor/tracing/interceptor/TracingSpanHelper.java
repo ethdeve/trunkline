@@ -60,12 +60,13 @@ public class TracingSpanHelper {
         final Map<String, Object> spanAttrs = new HashMap<>();
         final boolean[] failed = {false};
 
-        // 创建实例选择Span
+        // 创建实例选择Span：入口线程捕获父 span，完成回调不再读共享 currentSpan
         String operationName = "InstanceSelection";
+        Span parentSpan = tracingContext.getCurrentSpan();
         Span selectionSpan = tracingContext.createChildSpan(
             operationName,
             SpanKind.INTERNAL,
-            tracingContext.getCurrentSpan()
+            parentSpan
         );
 
         try {
@@ -146,7 +147,9 @@ public class TracingSpanHelper {
             if (selectionSpan.isRecording()) {
                 selectionSpan.end();
             }
-            recordChildSpan(selectionSpan, tracingContext, startTime, operationName, capturedTraceId, spanAttrs, failed[0]);
+            recordChildSpan(selectionSpan, tracingContext, startTime, operationName, capturedTraceId,
+                parentSpan != null ? parentSpan.getSpanContext().getSpanId() : null,
+                SpanKind.INTERNAL.name(), spanAttrs, failed[0]);
         }
     }
 
@@ -171,12 +174,13 @@ public class TracingSpanHelper {
         spanAttrs.put("adapter.instance_id", instance.getInstanceId());
         spanAttrs.put("adapter.instance_url", instance.getBaseUrl());
 
-        // 创建适配器调用Span
+        // 创建适配器调用Span：入口线程捕获父 span，异步完成回调不再读共享 currentSpan
         String operationName = String.format("Adapter.%s.%s", adapterName, serviceType.name());
+        Span parentSpan = tracingContext.getCurrentSpan();
         Span adapterSpan = tracingContext.createChildSpan(
             operationName,
             SpanKind.INTERNAL,
-            tracingContext.getCurrentSpan()
+            parentSpan
         );
 
         // 设置适配器属性
@@ -239,6 +243,8 @@ public class TracingSpanHelper {
                     adapterSpan.end();
                 }
                 recordChildSpan(adapterSpan, tracingContext, startTime, operationName, capturedTraceId,
+                    parentSpan != null ? parentSpan.getSpanContext().getSpanId() : null,
+                    SpanKind.INTERNAL.name(),
                     spanAttrs, signalType == reactor.core.publisher.SignalType.ON_ERROR);
             });
     }
@@ -252,13 +258,15 @@ public class TracingSpanHelper {
      * 快照传入；快照与上下文取值均为空时跳过落库。</p>
      *
      * @param capturedTraceId 调用方在入口线程捕获的 traceId 快照（可为 null）
+     * @param parentSpanId    入口线程捕获的父 span 标识（可为 null）
+     * @param spanKind        span 类型（SERVER/INTERNAL/CLIENT）
      * @param attributes 附加到链路记录上的属性（model/instance/adapter 等，供前端链路详情展示）
      * @param error      该子步骤是否失败
      */
     void recordChildSpan(
             final Span span, final TracingContext tracingContext,
             final Instant startTime, final String operationName,
-            final String capturedTraceId,
+            final String capturedTraceId, final String parentSpanId, final String spanKind,
             final Map<String, Object> attributes, final boolean error) {
         if (traceQueryService == null || tracingContext == null || span == null) {
             return;
@@ -286,14 +294,16 @@ public class TracingSpanHelper {
                 duration,
                 error,
                 error ? "ERROR" : "OK",
-                attributes != null ? attributes : new HashMap<>()
+                attributes != null ? attributes : new HashMap<>(),
+                parentSpanId,
+                spanKind != null ? spanKind : TraceQueryService.SpanRecord.KIND_INTERNAL
             );
 
-            // 使用同步方法记录 span，确保数据存储完成
-            // Controller层请求都是后端API请求，使用 "server" 作为服务标识
+            // 使用同步方法记录 span，确保数据存储完成。
+            // P9-1：serviceName 仅作兜底；TraceQueryService 合并时以入口服务名为准。
             traceQueryService.recordTraceSync(
                 traceId,
-                "server",
+                org.unreal.modelrouter.monitor.tracing.helper.ServiceNameResolver.SERVICE_GATEWAY,
                 Collections.singletonList(spanRecord),
                 duration
             );

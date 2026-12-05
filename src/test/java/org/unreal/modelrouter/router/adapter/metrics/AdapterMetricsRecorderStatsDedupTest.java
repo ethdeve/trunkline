@@ -8,27 +8,37 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.unreal.modelrouter.auth.sanitization.SanitizationService;
 import org.unreal.modelrouter.monitor.callhistory.ApiCallHistoryRecorder;
+import org.unreal.modelrouter.monitor.callhistory.config.CallHistoryProperties;
+import org.unreal.modelrouter.monitor.callhistory.config.RecordLevel;
 import org.unreal.modelrouter.monitor.callhistory.dto.CallHistoryRecordDTO;
 import org.unreal.modelrouter.monitor.monitoring.collector.MetricsCollector;
 import org.unreal.modelrouter.persistence.repository.ModelCallStatsRepository;
 import org.unreal.modelrouter.router.model.ModelRouterProperties;
 import org.unreal.modelrouter.router.model.ModelServiceRegistry;
+import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Field;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 统计/调用历史双通道收口（v3.1 上层统计重复记录）。
@@ -139,5 +149,47 @@ class AdapterMetricsRecorderStatsDedupTest {
         verify(registry, times(1)).recordClientErrorComplete(any(), eq(instance), anyLong());
         verify(registry, never()).recordCallFailure(any(), any(), anyLong(), anyString());
         verify(historyRecorder, times(1)).record(any(CallHistoryRecordDTO.class));
+    }
+
+    private void setField(final String name, final Object value) throws Exception {
+        final Field field = AdapterMetricsRecorder.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(recorder, value);
+    }
+
+    @Test
+    @DisplayName("P8 空流：SUMMARY + 空 body + 脱敏空结果，调用历史仍落库（不空完成丢记录）")
+    void summaryEmptyBodies_shouldStillRecordHistory() throws Exception {
+        CallHistoryProperties props = new CallHistoryProperties();
+        props.setRecordLevel(RecordLevel.SUMMARY);
+        setField("callHistoryProperties", props);
+        SanitizationService sanitization = mock(SanitizationService.class);
+        when(sanitization.sanitizeForStorage(anyString(), anyString())).thenReturn(Mono.empty());
+        setField("sanitizationService", sanitization);
+
+        recorder.recordCallHistoryOnly(ADAPTER, INSTANCE_ID, 12L, true, null,
+                MODEL, ModelServiceRegistry.ServiceType.chat, instance);
+
+        ArgumentCaptor<CallHistoryRecordDTO> captor = ArgumentCaptor.forClass(CallHistoryRecordDTO.class);
+        verify(historyRecorder, timeout(3000).times(1)).record(captor.capture());
+        assertNull(captor.getValue().getRequestBody());
+        assertNull(captor.getValue().getResponseBody());
+    }
+
+    @Test
+    @DisplayName("P8 单侧空：FULL 级别一侧 body 为 null，不连带丢掉另一侧的报文")
+    void fullLevelOneSideEmpty_shouldKeepOtherSide() throws Exception {
+        CallHistoryProperties props = new CallHistoryProperties();
+        props.setRecordLevel(RecordLevel.FULL);
+        setField("callHistoryProperties", props);
+
+        recorder.recordCallHistoryOnly(ADAPTER, INSTANCE_ID, 12L, true, null,
+                MODEL, ModelServiceRegistry.ServiceType.chat, instance,
+                null, "{\"answer\":\"y\"}", "trace-2");
+
+        ArgumentCaptor<CallHistoryRecordDTO> captor = ArgumentCaptor.forClass(CallHistoryRecordDTO.class);
+        verify(historyRecorder, timeout(3000).times(1)).record(captor.capture());
+        assertNull(captor.getValue().getRequestBody());
+        assertEquals("{\"answer\":\"y\"}", captor.getValue().getResponseBody());
     }
 }

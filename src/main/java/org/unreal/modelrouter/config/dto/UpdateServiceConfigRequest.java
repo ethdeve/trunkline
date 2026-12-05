@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import org.unreal.modelrouter.common.dto.LoadBalanceConfig;
 import org.unreal.modelrouter.common.dto.RateLimitConfig;
 import org.unreal.modelrouter.common.dto.CircuitBreakerConfig;
+import org.unreal.modelrouter.common.dto.StickyConfig;
 
 /**
  * 更新服务配置请求 DTO
@@ -48,4 +49,11 @@ public final class UpdateServiceConfigRequest {
      * 回退配置（null = 不修改）
      */
     private Object fallback;
+
+    /**
+     * 会话粘性配置（null = 不修改；enabled=false 显式关闭）。
+     *
+     * <p>本仓缺省为「多实例时 tenant_model 开启」，未配置过的服务 GET 不回显 sticky 键。</p>
+     */
+    private StickyConfig sticky;
 }

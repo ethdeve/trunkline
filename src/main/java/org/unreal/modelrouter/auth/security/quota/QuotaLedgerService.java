@@ -82,7 +82,7 @@ import java.util.function.Supplier;
  *       开启分布式计数后额度由 Redis 共享，本地计数仅在降级期间作为兜底视图。</li>
  * </ul>
  *
- * <p>{@code trunkline.quota.enabled=false}（默认）时所有方法立即返回、不访问数据库与 Redis。</p>
+ * <p>{@code trunkline.quota.enabled=false}（显式关闭）时所有方法立即返回、不访问数据库与 Redis。</p>
  *
  * @author JAiRouter Team
  * @modified Trunkline Team
@@ -216,7 +216,7 @@ public class QuotaLedgerService {
     /**
      * 账本是否启用。
      *
-     * @return {@code trunkline.quota.enabled} 的值，默认 {@code false}
+     * @return {@code trunkline.quota.enabled} 的值，默认 {@code true}
      */
     public boolean isEnabled() {
         return properties.isEnabled();
@@ -238,6 +238,19 @@ public class QuotaLedgerService {
      */
     public String backendName() {
         return distributed ? distributedBackend.name() : LocalCounterBackend.NAME;
+    }
+
+    /**
+     * 账本当前时刻（2026-12 评审：跨窗口冲正修复配套）。
+     *
+     * <p>预留凭据（{@code QuotaReservation}）据此记录预留时刻，保证结算窗口键与
+     * 预留窗口键使用<b>同一时钟</b>——若凭据用墙钟而账本（尤其测试）用可变时钟，
+     * 两者窗口起点错位，冲正会被按「槽位不存在」丢弃。</p>
+     *
+     * @return 账本时钟下的当前时刻
+     */
+    public LocalDateTime currentTime() {
+        return LocalDateTime.now(clock);
     }
 
     /**
@@ -599,9 +612,15 @@ public class QuotaLedgerService {
             if (requestDelta == 0L && tokenDelta == 0L) {
                 return;
             }
+            // 窗口键按预留时刻算（2026-12 评审修复）：预留把用量记进了预留时刻窗口的
+            // 计数器，冲正必须从同一计数器减掉。按结算时刻重算会在跨窗口边界时指向
+            // 尚不存在的槽位，冲正被 incrementLocalIfPresent 丢弃 → 配额虚占到期满。
+            // 旧构造（reservedAt=null，直调回滚路径）回落结算时刻，行为不变。
+            final LocalDateTime reference = settlement.reservedAt() != null
+                    ? settlement.reservedAt() : now;
             String failure = null;
             for (final QuotaWindow window : properties.enabledWindows()) {
-                final QuotaCounterKey key = keyOf(dimension, window, now);
+                final QuotaCounterKey key = keyOf(dimension, window, reference);
                 if (localBackend.incrementLocalIfPresent(key, requestDelta, tokenDelta) == null) {
                     continue;
                 }

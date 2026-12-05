@@ -5,6 +5,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.unreal.modelrouter.config.core.dto.*;
+import org.unreal.modelrouter.router.adapter.AdapterRegistry;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -344,6 +346,55 @@ class ServiceConfigValidatorTest {
             );
 
             assertDoesNotThrow(() -> validator.validateFallbackConfig(config));
+        }
+    }
+
+    // ========== P18-c: adapter 名写入校验（fail-soft） ==========
+
+    @Nested
+    @DisplayName("P18-c: adapter 名注册校验")
+    class AdapterNameValidationTests {
+
+        @Test
+        @DisplayName("registry 未注入时跳过名校验（fail-soft，保持原行为）")
+        void skipsCheckWhenRegistryAbsent() {
+            ServiceConfiguration config = new ServiceConfiguration(
+                "not-registered-adapter", null, null, null, null, null
+            );
+            assertDoesNotThrow(() -> validator.validateConfiguration(config));
+        }
+
+        @Test
+        @DisplayName("adapter 已注册 → 校验通过")
+        void passesForRegisteredAdapter() {
+            AdapterRegistry registry = org.mockito.Mockito.mock(AdapterRegistry.class);
+            org.mockito.Mockito.when(registry.isAdapterSupported("claude")).thenReturn(true);
+            ReflectionTestUtils.setField(validator, "adapterRegistry", registry);
+
+            ServiceConfiguration config = new ServiceConfiguration(
+                "claude", null, null, null, null, null
+            );
+            assertDoesNotThrow(() -> validator.validateConfiguration(config));
+        }
+
+        @Test
+        @DisplayName("adapter 未注册 → 抛出异常并列出可用适配器")
+        void rejectsUnregisteredAdapter() {
+            AdapterRegistry registry = org.mockito.Mockito.mock(AdapterRegistry.class);
+            org.mockito.Mockito.when(registry.isAdapterSupported("cluade")).thenReturn(false);
+            org.mockito.Mockito.when(registry.getAllAdapters())
+                    .thenReturn(java.util.Map.of("claude", org.mockito.Mockito.mock(org.unreal.modelrouter.router.adapter.ServiceCapability.class)));
+            ReflectionTestUtils.setField(validator, "adapterRegistry", registry);
+
+            ServiceConfiguration config = new ServiceConfiguration(
+                "cluade", null, null, null, null, null
+            );
+            IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validateConfiguration(config)
+            );
+            assertTrue(ex.getMessage().contains("无效的适配器类型"));
+            assertTrue(ex.getMessage().contains("claude"));
         }
     }
 }

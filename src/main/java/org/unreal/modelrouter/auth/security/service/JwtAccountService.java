@@ -46,6 +46,21 @@ public class JwtAccountService {
     private DepartmentOptionsProvider departmentOptionsProvider;
 
     /**
+     * 级联清理（可选依赖）：删账号后清该账号名下密钥。
+     *
+     * <p><b>必须用 ObjectProvider 延迟解析</b>：ApiKeyService 已字段注入本类（holder 校验），
+     * 若此处直接字段注入 ApiKeyService 会形成双向循环依赖，Spring Boot 3 默认
+     * {@code spring.main.allow-circular-references=false}，导致应用启动失败。
+     * ObjectProvider 在调用 getIfAvailable() 时才解析，打破启动期环；缺失时（极简单测上下文）返回 null。</p>
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.beans.factory.ObjectProvider<ApiKeyService> apiKeyServiceProvider;
+
+    /** 级联清理（可选依赖）：删账号后删除 users 维组织额度配置。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.unreal.modelrouter.auth.security.quota.ScopeQuotaStore scopeQuotaStore;
+
+    /**
      * 获取所有账户
      */
     public List<JwtAccountDTO> getAllAccounts() {
@@ -138,15 +153,71 @@ public class JwtAccountService {
     }
 
     /**
-     * 删除账户
+     * 删除账户，并级联清理该账号名下关联数据（密钥 + users 维组织额度）。
+     *
+     * <p>关联存储异构（密钥=内存缓存+文件落盘、额度=配置存储、账号=JPA），
+     * 无法纳入同一事务；因此顺序固定为<b>先删账号（本事务提交）后清关联</b>：
+     * 账号删除失败时不动任何关联（零损失），成功后关联清理尽力而为。</p>
      */
     @Transactional
     public void deleteAccount(final String username) {
-        jwtAccountRepository.findByUsername(username).ifPresent(entity -> {
-            jwtAccountRepository.delete(entity);
+        final boolean deleted = jwtAccountRepository.findByUsername(username)
+                .map(entity -> {
+                    jwtAccountRepository.delete(entity);
+                    return true;
+                })
+                .orElse(false);
+        if (deleted) {
             log.info("Deleted JWT account: {}", username);
-        });
+            cascadeCleanup(username);
+        }
         invalidateCachedStatus(username);
+    }
+
+    /**
+     * 级联清理账号名下密钥与用户额度（账号已删除后调用，尽力而为）。
+     *
+     * <p>失败仅留孤儿密钥/额度：孤儿额度指向不存在用户、不参与额度判定，
+     * 孤儿密钥可由管理员手工清理——均优于旧前端编排顺序（先删关联后删账号）
+     * 中途失败留下的「关联已删、账号还在」不可逆中间态。</p>
+     */
+    private void cascadeCleanup(final String username) {
+        final ApiKeyService apiKeyService = apiKeyServiceProvider != null
+                ? apiKeyServiceProvider.getIfAvailable() : null;
+        if (apiKeyService != null) {
+            try {
+                final List<String> keyIds = apiKeyService.getApiKeyCache().values().stream()
+                        .filter(ak -> username.equals(effectiveHolderOf(ak)))
+                        .map(org.unreal.modelrouter.auth.security.config.properties.ApiKey::getKeyId)
+                        .toList();
+                for (final String kid : keyIds) {
+                    try {
+                        apiKeyService.deleteApiKey(kid, "account-delete:" + username)
+                                .block(java.time.Duration.ofSeconds(5));
+                    } catch (Exception e) {
+                        log.warn("级联删除密钥失败（孤儿密钥可手工清理）: key={}, cause={}",
+                                kid, e.toString());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("级联清理密钥失败: username={}, cause={}", username, e.toString());
+            }
+        }
+        if (scopeQuotaStore != null) {
+            try {
+                scopeQuotaStore.delete(
+                        org.unreal.modelrouter.auth.security.quota.ScopeQuotaStore.configKeyFor("users"),
+                        username);
+            } catch (Exception e) {
+                log.warn("级联删除用户额度失败: username={}, cause={}", username, e.toString());
+            }
+        }
+    }
+
+    /** 密钥有效持有人：{@code holder} 优先，为空回落 {@code createdBy}（与 ApiKeyService 口径一致）。 */
+    private static String effectiveHolderOf(final org.unreal.modelrouter.auth.security.config.properties.ApiKey ak) {
+        final String holder = ak.getHolder();
+        return holder != null && !holder.isBlank() ? holder : ak.getCreatedBy();
     }
 
     /** 账户状态变更后清缓存；未装配守卫（如极简单测上下文）时静默跳过。 */

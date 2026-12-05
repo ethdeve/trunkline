@@ -172,16 +172,24 @@ public class TokenUsageExtractor {
         try {
             JsonNode jsonNode = objectMapper.readTree(bodyStr);
 
+            // P1-b: OpenAI usage / Claude usage(input_tokens/output_tokens) / Gemini usageMetadata 三形状归一
             JsonNode usage = jsonNode.has("usage") ? jsonNode.get("usage") : null;
+            JsonNode usageMeta = jsonNode.has("usageMetadata") ? jsonNode.get("usageMetadata") : null;
             long promptTokens = 0;
             long completionTokens = 0;
             long totalTokens = 0;
             long cacheHitTokens = 0;
             long cacheMissTokens = 0;
+            // P1-b: prompt/completion 字段是否显式给出（缺字段≠0 值，缺字段仍走估算兜底）
+            boolean promptKnown = false;
+            boolean completionKnown = false;
 
             if (usage != null) {
-                promptTokens = usage.has("prompt_tokens") ? usage.get("prompt_tokens").asLong() : 0;
-                completionTokens = usage.has("completion_tokens") ? usage.get("completion_tokens").asLong() : 0;
+                // P1-b: prompt/completion 兼容 OpenAI 与 Claude 命名（input_tokens/output_tokens）
+                promptKnown = usage.has("prompt_tokens") || usage.has("input_tokens");
+                completionKnown = usage.has("completion_tokens") || usage.has("output_tokens");
+                promptTokens = firstPresentLong(usage, "prompt_tokens", "input_tokens");
+                completionTokens = firstPresentLong(usage, "completion_tokens", "output_tokens");
                 totalTokens = usage.has("total_tokens") ? usage.get("total_tokens").asLong() : 0;
 
                 // v2.9.0: 提取 KV 缓存命中/未命中 token 数
@@ -204,6 +212,19 @@ public class TokenUsageExtractor {
                 if (cacheHitTokens > 0 && cacheMissTokens == 0) {
                     cacheMissTokens = Math.max(0, promptTokens - cacheHitTokens);
                 }
+            } else if (usageMeta != null) {
+                // P1-b: Gemini 原生形状 usageMetadata
+                promptKnown = usageMeta.has("promptTokenCount");
+                completionKnown = usageMeta.has("candidatesTokenCount");
+                promptTokens = usageMeta.path("promptTokenCount").asLong(0);
+                completionTokens = usageMeta.path("candidatesTokenCount").asLong(0);
+                totalTokens = usageMeta.path("totalTokenCount").asLong(0);
+            }
+
+            // P1-b: prompt/completion 两侧字段都显式给出但缺 total 时补齐（真实用量不得落入估算分支）；
+            // 仅一侧给出（如只有 prompt_tokens）时 completion 未知，仍走 #712 文本估算兜底。
+            if (totalTokens <= 0 && promptKnown && completionKnown) {
+                totalTokens = promptTokens + completionTokens;
             }
 
             // issue #712: 响应缺 usage 或 total<=0 时，不再直接放弃落库与结算
@@ -281,9 +302,24 @@ public class TokenUsageExtractor {
     }
 
     /**
+     * P1-b: 依序取第一个存在的长整型字段（兼容 OpenAI/Claude 双命名，
+     * 如 {@code prompt_tokens}/{@code input_tokens}）。
+     */
+    private static long firstPresentLong(final JsonNode node, final String... fields) {
+        for (final String field : fields) {
+            if (node.has(field)) {
+                return node.get(field).asLong(0);
+            }
+        }
+        return 0;
+    }
+
+    /**
      * 提取响应文本用于 token 估算（issue #712）.
      *
-     * <p>拼接 {@code choices[*].message.content} 全量内容；tool_calls / 多 choices
+     * <p>拼接 {@code choices[*].message.content} 全量内容；P1-b 扩展识别
+     * Claude 原生 {@code content[*].text} 与 Gemini 原生
+     * {@code candidates[*].content.parts[*].text}。tool_calls / 多 choices
      * 覆盖不全会低估（方案已知偏差，定案接受）。</p>
      *
      * @param jsonNode 响应 JSON
@@ -297,6 +333,29 @@ public class TokenUsageExtractor {
                 final JsonNode message = choice.get("message");
                 if (message != null && message.has("content") && message.get("content").isTextual()) {
                     text.append(message.get("content").asText());
+                }
+            }
+        }
+        // P1-b: Claude 原生 content[].text
+        final JsonNode content = jsonNode.get("content");
+        if (content != null && content.isArray()) {
+            for (final JsonNode block : content) {
+                if (block.has("text") && block.get("text").isTextual()) {
+                    text.append(block.get("text").asText());
+                }
+            }
+        }
+        // P1-b: Gemini 原生 candidates[].content.parts[].text
+        final JsonNode candidates = jsonNode.get("candidates");
+        if (candidates != null && candidates.isArray()) {
+            for (final JsonNode candidate : candidates) {
+                final JsonNode parts = candidate.path("content").path("parts");
+                if (parts.isArray()) {
+                    for (final JsonNode part : parts) {
+                        if (part.has("text") && part.get("text").isTextual()) {
+                            text.append(part.get("text").asText());
+                        }
+                    }
                 }
             }
         }
