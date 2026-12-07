@@ -893,7 +893,7 @@ class ExtendedSecurityAuditServiceImplTest {
                     "SCIM_USER_DELETED", "SCIM 删除用户", "diagadmin", "127.0.0.1"))
                     .verifyComplete();
 
-            // 该列仅 22 项白名单：硬写会 SQL 22030 并阻断发链
+            // 该列仅 31 项白名单：硬写会 SQL 22030 并阻断发链
             verify(auditRepository, never()).save(any(SecurityAuditEventEntity.class));
             assertEquals(1, listener.events.size());
             final AuditChainListener.AuditChainEvent snapshot = listener.events.get(0);

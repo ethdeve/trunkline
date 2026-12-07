@@ -54,6 +54,18 @@ class ApiCallHistoryControllerRbacTest {
     @InjectMocks
     private ApiCallHistoryController controller;
 
+    private static JwtAuthentication adminAuth() {
+        JwtAuthentication auth = new JwtAuthentication("admin", "token", List.of("ADMIN"));
+        auth.setAuthenticated(true);
+        return auth;
+    }
+
+    private static JwtAuthentication operatorAuth() {
+        JwtAuthentication auth = new JwtAuthentication("ops", "token", List.of("OPERATOR"));
+        auth.setAuthenticated(true);
+        return auth;
+    }
+
     // ==================== RBAC 检查 ====================
 
     @Nested
@@ -95,7 +107,7 @@ class ApiCallHistoryControllerRbacTest {
             when(callHistoryService.findById(1L)).thenReturn(Optional.of(entity));
             when(callHistoryService.decryptBodies(entity)).thenReturn(entity);
 
-            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(1L);
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(1L, adminAuth());
 
             assertNotNull(response.getBody());
             assertTrue(response.getBody().isSuccess());
@@ -110,7 +122,7 @@ class ApiCallHistoryControllerRbacTest {
         void detailNotFound() {
             when(callHistoryService.findById(999L)).thenReturn(Optional.empty());
 
-            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(999L);
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(999L, adminAuth());
 
             assertNotNull(response.getBody());
             assertFalse(response.getBody().isSuccess());
@@ -136,7 +148,7 @@ class ApiCallHistoryControllerRbacTest {
             when(callHistoryService.decryptBodies(entity)).thenReturn(entity);
             when(securityAuditService.recordEvent(any())).thenReturn(reactor.core.publisher.Mono.empty());
 
-            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(2L);
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(2L, adminAuth());
 
             assertNotNull(response.getBody());
             assertTrue(response.getBody().isSuccess());
@@ -164,11 +176,56 @@ class ApiCallHistoryControllerRbacTest {
             when(callHistoryService.findById(3L)).thenReturn(Optional.of(entity));
             when(callHistoryService.decryptBodies(entity)).thenReturn(entity);
 
-            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(3L);
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response = controller.getDetail(3L, adminAuth());
 
             assertNotNull(response.getBody());
             assertTrue(response.getBody().isSuccess());
             verifyNoInteractions(securityAuditService);
+        }
+
+        @Test
+        @DisplayName("P13：非 ADMIN 详情不解密、正文被裁剪且不记审计")
+        void nonAdminDetailRedactsBodies() {
+            ApiCallHistoryEntity entity = ApiCallHistoryEntity.builder()
+                    .id(4L)
+                    .recordLevel(RecordLevel.FULL.name())
+                    .traceId("trace-4")
+                    .requestBodyEncrypted("encrypted-request")
+                    .responseBodyEncrypted("encrypted-response")
+                    .build();
+            entity.setRequestBodyDecrypted("plain-request");
+            when(callHistoryService.findById(4L)).thenReturn(Optional.of(entity));
+
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response =
+                    controller.getDetail(4L, operatorAuth());
+
+            assertNotNull(response.getBody());
+            assertTrue(response.getBody().isSuccess());
+            assertNull(entity.getRequestBodyEncrypted(), "OPERATOR 不应拿到密文");
+            assertNull(entity.getResponseBodyEncrypted(), "OPERATOR 不应拿到密文");
+            assertNull(entity.getRequestBodyDecrypted(), "OPERATOR 不应拿到明文");
+            verify(callHistoryService, never()).decryptBodies(any());
+            verifyNoInteractions(securityAuditService);
+        }
+
+        @Test
+        @DisplayName("P13：ADMIN 详情 FULL 记录解密并记审计")
+        void adminDetailDecryptsAndAudits() {
+            ApiCallHistoryEntity entity = ApiCallHistoryEntity.builder()
+                    .id(5L)
+                    .recordLevel(RecordLevel.FULL.name())
+                    .requestBodyEncrypted("encrypted-request")
+                    .build();
+            when(callHistoryService.findById(5L)).thenReturn(Optional.of(entity));
+            when(callHistoryService.decryptBodies(entity)).thenReturn(entity);
+            when(securityAuditService.recordEvent(any())).thenReturn(reactor.core.publisher.Mono.empty());
+
+            ResponseEntity<RouterResponse<ApiCallHistoryEntity>> response =
+                    controller.getDetail(5L, adminAuth());
+
+            assertTrue(response.getBody().isSuccess());
+            verify(callHistoryService).decryptBodies(entity);
+            verify(securityAuditService).recordEvent(any());
         }
     }
 
@@ -232,11 +289,33 @@ class ApiCallHistoryControllerRbacTest {
             when(callHistoryService.query(any(CallHistoryQueryDTO.class))).thenReturn(mockPage);
 
             ResponseEntity<RouterResponse<org.springframework.data.domain.Page<ApiCallHistoryEntity>>> response =
-                    controller.query(query);
+                    controller.query(query, adminAuth());
 
             assertNotNull(response.getBody());
             assertTrue(response.getBody().isSuccess());
             verify(callHistoryService).query(query);
+        }
+
+        @Test
+        @DisplayName("P13：分页列表对非 ADMIN 裁剪正文密文字段")
+        void queryRedactsBodiesForNonAdmin() {
+            ApiCallHistoryEntity entity = ApiCallHistoryEntity.builder()
+                    .id(6L)
+                    .recordLevel(RecordLevel.FULL.name())
+                    .requestBodyEncrypted("encrypted-request")
+                    .responseBodyEncrypted("encrypted-response")
+                    .build();
+            org.springframework.data.domain.Page<ApiCallHistoryEntity> page =
+                    new org.springframework.data.domain.PageImpl<>(List.of(entity));
+            when(callHistoryService.query(any(CallHistoryQueryDTO.class))).thenReturn(page);
+
+            ResponseEntity<RouterResponse<org.springframework.data.domain.Page<ApiCallHistoryEntity>>> response =
+                    controller.query(new CallHistoryQueryDTO(), operatorAuth());
+
+            assertNotNull(response.getBody());
+            assertTrue(response.getBody().isSuccess());
+            assertNull(entity.getRequestBodyEncrypted());
+            assertNull(entity.getResponseBodyEncrypted());
         }
 
         @Test

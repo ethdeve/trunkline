@@ -110,6 +110,9 @@ public class ExcludedPathsConfig {
             // A2 SSO front-channel 第一步：登录前匿名 302 到 IdP，必须与 /sso 一同排除
             "/api/auth/jwt/sso/authorize",
             "/api/auth/jwt/validate",
+            // P17 SLA 接入：调用方手上只有一次性令牌或刷新凭据，没有任何登录态
+            "/api/auth/sla/bootstrap",
+            "/api/auth/sla/refresh",
             "/favicon.ico",
             "/.well-known"
         );

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.unreal.modelrouter.auth.security.access.AccessLevel;
 import org.unreal.modelrouter.auth.security.audit.SecurityAuditService;
 import org.unreal.modelrouter.auth.security.model.SecurityAuditEvent;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
@@ -79,13 +80,15 @@ public class ApiCallHistoryController {
     @Operation(summary = "分页查询调用历史", description = "根据条件分页查询 API 调用历史")
     public ResponseEntity<RouterResponse<Page<ApiCallHistoryEntity>>> query(
             @Parameter(description = "查询参数")
-            @ModelAttribute CallHistoryQueryDTO query) {
+            @ModelAttribute CallHistoryQueryDTO query,
+            final Authentication authentication) {
 
         if (query == null) {
             query = new CallHistoryQueryDTO();
         }
 
         Page<ApiCallHistoryEntity> result = callHistoryService.query(query);
+        redactBodies(authentication, result.getContent());
         return ResponseEntity.ok(RouterResponse.success(result));
     }
 
@@ -134,7 +137,10 @@ public class ApiCallHistoryController {
                 })
                 // JPA 为阻塞 API，必须离开 Netty EventLoop（与 QuotaMonitoringController 同口径）
                 .subscribeOn(Schedulers.boundedElastic())
-                .map(result -> ResponseEntity.ok(RouterResponse.success(result)))
+                .map(result -> {
+                    redactBodies(authentication, result.getContent());
+                    return ResponseEntity.ok(RouterResponse.success(result));
+                })
                 .onErrorResume(e -> {
                     log.error("获取我的调用记录失败", e);
                     return Mono.error(ApiException.of("INTERNAL_ERROR", "获取我的调用记录失败"));
@@ -217,32 +223,43 @@ public class ApiCallHistoryController {
     @Operation(summary = "根据 traceId 查询调用链路", description = "查询同一 traceId 下的所有调用记录")
     public ResponseEntity<RouterResponse<List<ApiCallHistoryEntity>>> findByTraceId(
             @Parameter(description = "追踪 ID")
-            @PathVariable String traceId) {
+            @PathVariable String traceId,
+            final Authentication authentication) {
 
         List<ApiCallHistoryEntity> records = callHistoryService.findByTraceId(traceId);
+        redactBodies(authentication, records);
         return ResponseEntity.ok(RouterResponse.success(records));
     }
 
     /**
-     * 查询单条记录详情（解密后）
-     * 若记录级别为 FULL，会触发 FULL_CONTENT_ACCESS 审计事件
+     * 查询单条记录详情。
+     *
+     * <p>P13 正文分权：只有 ADMIN（{@code AccessLevel.ADMIN}）才会解密正文，且只有真实解密
+     * FULL 级记录才写 {@code FULL_CONTENT_ACCESS} 审计；其余主体拿到摘要列，密文与明文均被裁掉，
+     * 且不产生审计噪音。URL 层仍由 {@code /api/call-history/** -> OPS} 控制「谁能进详情」。</p>
      */
     @GetMapping("/{id}/detail")
-    @Operation(summary = "查询记录详情", description = "根据 ID 查询单条调用历史记录，自动解密加密内容")
+    @Operation(summary = "查询记录详情", description = "根据 ID 查询单条调用历史记录；ADMIN 自动解密正文，其余主体只返回摘要")
     public ResponseEntity<RouterResponse<ApiCallHistoryEntity>> getDetail(
             @Parameter(description = "记录 ID")
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            final Authentication authentication) {
 
         return callHistoryService.findById(id)
                 .map(entity -> {
-                    // 若记录级别为 FULL，在返回前记录审计事件
-                    if (RecordLevel.FULL.name().equals(entity.getRecordLevel())) {
-                        emitFullContentAccessAudit(entity.getId());
+                    if (hasFullContentAccess(authentication)) {
+                        if (RecordLevel.FULL.name().equals(entity.getRecordLevel())) {
+                            emitFullContentAccessAudit(entity.getId());
+                        }
+                        callHistoryService.decryptBodies(entity);
+                    } else {
+                        redactBodies(authentication, entity);
                     }
-                    callHistoryService.decryptBodies(entity);
                     return ResponseEntity.ok(RouterResponse.success(entity));
                 })
-                .orElseGet(() -> ResponseEntity.status(ApiException.resolveStatus("NOT_FOUND")).body(RouterResponse.error("记录不存在: id=" + id)));
+                .orElseGet(() -> ResponseEntity
+                        .status(ApiException.resolveStatus("NOT_FOUND"))
+                        .body(RouterResponse.error("记录不存在: id=" + id)));
     }
 
     /**
@@ -252,9 +269,11 @@ public class ApiCallHistoryController {
     @Operation(summary = "获取最近的调用记录", description = "获取最近发生的 API 调用记录")
     public ResponseEntity<RouterResponse<List<ApiCallHistoryEntity>>> findRecent(
             @Parameter(description = "最大数量")
-            @RequestParam(defaultValue = "20") int limit) {
+            @RequestParam(defaultValue = "20") int limit,
+            final Authentication authentication) {
 
         List<ApiCallHistoryEntity> records = callHistoryService.findRecent(limit);
+        redactBodies(authentication, records);
         return ResponseEntity.ok(RouterResponse.success(records));
     }
 
@@ -273,9 +292,11 @@ public class ApiCallHistoryController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime,
 
             @Parameter(description = "最大数量")
-            @RequestParam(defaultValue = "50") int limit) {
+            @RequestParam(defaultValue = "50") int limit,
+            final Authentication authentication) {
 
         List<ApiCallHistoryEntity> records = callHistoryService.findErrors(startTime, endTime, limit);
+        redactBodies(authentication, records);
         return ResponseEntity.ok(RouterResponse.success(records));
     }
 
@@ -297,9 +318,11 @@ public class ApiCallHistoryController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime,
 
             @Parameter(description = "最大数量")
-            @RequestParam(defaultValue = "50") int limit) {
+            @RequestParam(defaultValue = "50") int limit,
+            final Authentication authentication) {
 
         List<ApiCallHistoryEntity> records = callHistoryService.findSlowCalls(threshold, startTime, endTime, limit);
+        redactBodies(authentication, records);
         return ResponseEntity.ok(RouterResponse.success(records));
     }
 
@@ -333,13 +356,15 @@ public class ApiCallHistoryController {
 
             @Parameter(description = "结束时间 (ISO-8601)")
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime) {
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime,
+            final Authentication authentication) {
 
         // 统计信息
         CallHistoryStatisticsDTO statistics = callHistoryService.getStatistics(startTime, endTime);
 
-        // 最近调用
+        // 最近调用（非 ADMIN 裁掉正文，避免仪表盘成为正文读取旁路）
         List<ApiCallHistoryEntity> recentCalls = callHistoryService.findRecent(10);
+        redactBodies(authentication, recentCalls);
 
         // 构建仪表盘数据
         Map<String, Object> dashboard = new HashMap<>();
@@ -390,6 +415,45 @@ public class ApiCallHistoryController {
         result.put("count", count);
 
         return ResponseEntity.ok(RouterResponse.success(result));
+    }
+
+    /**
+     * P13：正文读取权限判定。
+     *
+     * <p>社区版权限固定化，无 {@code role_permissions} 表与可配置权限码；沿用
+     * {@link AccessLevel#ADMIN} 的语义，仅 ADMIN 可解密正文。API-Key 主体携带的是
+     * {@code ROLE_<服务类型>}，不满足 ADMIN，天然读不到正文。</p>
+     */
+    private boolean hasFullContentAccess(final Authentication authentication) {
+        if (authentication == null || authentication.getAuthorities() == null) {
+            return false;
+        }
+        final List<String> roles = authentication.getAuthorities().stream()
+                .map(authority -> authority == null ? null : authority.getAuthority())
+                .filter(authority -> authority != null && authority.startsWith("ROLE_"))
+                .toList();
+        return AccessLevel.ADMIN.isSatisfiedBy(roles);
+    }
+
+    /** P13：无正文权限时裁掉密文与解密字段，只保留摘要列。 */
+    private void redactBodies(final Authentication authentication, final ApiCallHistoryEntity entity) {
+        if (entity == null || hasFullContentAccess(authentication)) {
+            return;
+        }
+        entity.setRequestBodyEncrypted(null);
+        entity.setResponseBodyEncrypted(null);
+        entity.setRequestBodyDecrypted(null);
+        entity.setResponseBodyDecrypted(null);
+    }
+
+    /** P13：批量裁剪，供列表 / trace / recent / errors / slow / dashboard 复用。 */
+    private void redactBodies(final Authentication authentication, final List<ApiCallHistoryEntity> entities) {
+        if (entities == null) {
+            return;
+        }
+        for (final ApiCallHistoryEntity entity : entities) {
+            redactBodies(authentication, entity);
+        }
     }
 
     /**

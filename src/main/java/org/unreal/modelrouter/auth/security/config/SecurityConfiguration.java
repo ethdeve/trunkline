@@ -164,6 +164,10 @@ public class SecurityConfiguration {
                 .pathMatchers(org.springframework.http.HttpMethod.POST, "/api/auth/jwt/login").permitAll()
                 // JWT验证端点允许匿名访问（用于验证令牌有效性）
                 .pathMatchers(org.springframework.http.HttpMethod.POST, "/api/auth/jwt/validate").permitAll()
+                // P17 SLA 接入（必须放在 /api/** 固定角色矩阵之前）：调用方此时没有任何登录态，
+                // 只有一次性令牌（bootstrap）或刷新凭据（refresh），匿名放行由凭据本身兜底。
+                .pathMatchers(org.springframework.http.HttpMethod.POST,
+                        "/api/auth/sla/bootstrap", "/api/auth/sla/refresh").permitAll()
                 // A2 SSO 授权入口（front-channel 302）：登录前匿名可达。
                 // 必须放在 /api/** 固定角色矩阵之前——未登记端点 fail-closed 仅 ADMIN，
                 // 否则登录页点击「使用企业 SSO 登录」会先吃 403，链路根本走不到 IdP。

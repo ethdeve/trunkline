@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.unreal.modelrouter.config.core.MonitoringProperties;
+import org.unreal.modelrouter.auth.security.audit.SecurityAuditService;
+import org.unreal.modelrouter.auth.security.model.SecurityAuditEvent;
 import org.unreal.modelrouter.monitor.monitoring.circuitbreaker.MetricsCacheAndRetry;
 import org.unreal.modelrouter.monitor.monitoring.circuitbreaker.MetricsCircuitBreaker;
 import org.unreal.modelrouter.monitor.monitoring.circuitbreaker.MetricsDegradationStrategy;
@@ -24,6 +26,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.unreal.modelrouter.common.exception.ApiException;
 import org.unreal.modelrouter.common.exception.ApiExceptions;
@@ -46,6 +49,7 @@ public class MonitoringController {
     private final MetricsDegradationStrategy degradationStrategy;
     private final MetricsCircuitBreaker circuitBreaker;
     private final ObjectProvider<SecurityAlertService> alertServiceProvider;
+    private final SecurityAuditService securityAuditService;
 
     public MonitoringController(final MonitoringProperties monitoringProperties,
                               final DynamicMonitoringConfigUpdater configUpdater,
@@ -54,7 +58,8 @@ public class MonitoringController {
                               final MetricsCacheAndRetry cacheAndRetry,
                               final MetricsDegradationStrategy degradationStrategy,
                               final MetricsCircuitBreaker circuitBreaker,
-                              final ObjectProvider<SecurityAlertService> alertServiceProvider) {
+                              final ObjectProvider<SecurityAlertService> alertServiceProvider,
+                              final SecurityAuditService securityAuditService) {
         this.monitoringProperties = monitoringProperties;
         this.configUpdater = configUpdater;
         this.errorHandler = errorHandler;
@@ -63,6 +68,7 @@ public class MonitoringController {
         this.degradationStrategy = degradationStrategy;
         this.circuitBreaker = circuitBreaker;
         this.alertServiceProvider = alertServiceProvider;
+        this.securityAuditService = securityAuditService;
     }
 
     /**
@@ -106,6 +112,7 @@ public class MonitoringController {
                     monitoringProperties.getCollectionInterval(),
                     monitoringProperties.getEnabledCategories());
             if (updated) {
+                emitMonitoringConfigAudit("ENABLED");
                 return RouterResponse.<Object>success("监控状态已更新为: " + enabled);
             } else {
                 return RouterResponse.<Object>success("监控状态无变化");
@@ -136,6 +143,7 @@ public class MonitoringController {
                     monitoringProperties.getCollectionInterval(),
                     monitoringProperties.getEnabledCategories());
             if (updated) {
+                emitMonitoringConfigAudit("PREFIX");
                 return RouterResponse.<Object>success("指标前缀已更新为: " + prefix);
             } else {
                 return RouterResponse.<Object>success("指标前缀无变化");
@@ -166,6 +174,7 @@ public class MonitoringController {
                     monitoringProperties.isEnabled(), monitoringProperties.getPrefix(),
                     interval, monitoringProperties.getEnabledCategories());
             if (updated) {
+                emitMonitoringConfigAudit("COLLECTION_INTERVAL");
                 return RouterResponse.<Object>success("收集间隔已更新为: " + interval);
             } else {
                 return RouterResponse.<Object>success("收集间隔无变化");
@@ -195,6 +204,7 @@ public class MonitoringController {
                     monitoringProperties.isEnabled(), monitoringProperties.getPrefix(),
                     monitoringProperties.getCollectionInterval(), categories);
             if (updated) {
+                emitMonitoringConfigAudit("ENABLED_CATEGORIES");
                 return RouterResponse.<Object>success("启用类别已更新为: " + categories);
             } else {
                 return RouterResponse.<Object>success("启用类别无变化");
@@ -263,6 +273,59 @@ public class MonitoringController {
             errorResponse.put("healthy", false);
             errorResponse.put("error", "健康检查失败: " + e.getMessage());
             return Mono.just(RouterResponse.<Map<String, Object>>error("健康检查失败"));
+        });
+    }
+
+    /**
+     * P15：应急操作影响面预览。
+     *
+     * <p>前端在二次确认弹窗里先调本端点，把「这次操作会影响多少条目 / 当前状态是什么」展示给
+     * 运维，确认后才真正执行。端点只读，不写任何状态；未知动作返回 400。
+     * 与 {@code /actuator/metrics/**} 的 break-glass 旁路不同，本端点走
+     * {@code /api/monitoring/**} 的固定角色矩阵。</p>
+     */
+    @GetMapping("/emergency/preview")
+    public Mono<RouterResponse<Map<String, Object>>> previewEmergencyAction(
+            @org.springframework.web.bind.annotation.RequestParam("action") final String action) {
+        return Mono.fromCallable(() -> {
+            final Map<String, Object> impact = new HashMap<>();
+            switch (action == null ? "" : action) {
+                case "clear-cache" -> {
+                    MetricsCacheAndRetry.CacheStats stats = cacheAndRetry.getCacheStats();
+                    impact.put("entries", stats.getCurrentSize());
+                    impact.put("maxSize", stats.getMaxSize());
+                    impact.put("activeRetries", stats.getActiveRetries());
+                    impact.put("queuedRetries", stats.getQueuedRetries());
+                }
+                case "reset-errors" -> {
+                    MetricsErrorHandler.MetricsErrorStats stats = errorHandler.getErrorStats();
+                    impact.put("keys", stats.getActiveErrorComponents());
+                    impact.put("degradedComponents", stats.getDegradedComponents());
+                    impact.put("totalErrors", stats.getTotalErrors());
+                }
+                case "force-recovery" -> {
+                    MetricsDegradationStrategy.DegradationStatus status = degradationStrategy.getDegradationStatus();
+                    impact.put("level", status.getLevel().name());
+                    impact.put("samplingRate", status.getSamplingRate());
+                    impact.put("autoModeEnabled", status.isAutoModeEnabled());
+                }
+                case "breaker-open", "breaker-close" -> {
+                    MetricsCircuitBreaker.CircuitBreakerStats stats = circuitBreaker.getStats();
+                    impact.put("state", stats.getState());
+                    impact.put("failureRate", stats.getFailureRate());
+                    impact.put("failureCount", stats.getFailureCount());
+                    impact.put("requestCount", stats.getRequestCount());
+                }
+                default -> throw ApiException.of("INVALID_REQUEST", "未知的预览动作: " + action);
+            }
+
+            final Map<String, Object> payload = new HashMap<>();
+            payload.put("action", action);
+            payload.put("impact", impact);
+            return RouterResponse.<Map<String, Object>>success(payload);
+        }).onErrorResume(e -> {
+            logger.error("获取应急操作影响面失败: {}", e.getMessage());
+            return Mono.just(RouterResponse.<Map<String, Object>>error("获取应急操作影响面失败"));
         });
     }
 
@@ -541,6 +604,30 @@ public class MonitoringController {
             logger.error("获取监控概览失败: {}", e.getMessage());
             return Mono.just(RouterResponse.<Map<String, Object>>error("获取监控概览失败"));
         });
+    }
+
+    /**
+     * P15：控制台监控配置写审计。
+     *
+     * <p>只覆盖 {@code /api/monitoring/config/**} 这条正式写入口；{@code /actuator/metrics/**}
+     * 是 break-glass 旁路，按既定口径不写审计（其定位是应急排障，不是配置治理）。
+     * 审计写失败只告警，不改变配置写操作的结果。</p>
+     */
+    private void emitMonitoringConfigAudit(final String field) {
+        try {
+            SecurityAuditEvent event = SecurityAuditEvent.builder()
+                    .eventId(UUID.randomUUID().toString())
+                    .eventType("MONITORING_CONFIG_CHANGED")
+                    .resource("monitoring-config")
+                    .action(field)
+                    .success(true)
+                    .build();
+            securityAuditService.recordEvent(event).subscribe(
+                    v -> logger.debug("MONITORING_CONFIG_CHANGED 审计已记录: {}", field),
+                    e -> logger.warn("记录 MONITORING_CONFIG_CHANGED 审计失败: {}", e.getMessage()));
+        } catch (Exception e) {
+            logger.warn("发送 MONITORING_CONFIG_CHANGED 审计异常: {}", e.getMessage());
+        }
     }
 
     /**

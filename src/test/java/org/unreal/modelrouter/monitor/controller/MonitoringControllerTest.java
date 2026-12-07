@@ -12,6 +12,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.unreal.modelrouter.auth.security.audit.SecurityAuditService;
 import org.unreal.modelrouter.common.exception.ApiException;
 import org.unreal.modelrouter.config.core.MonitoringProperties;
 import org.unreal.modelrouter.monitor.monitoring.circuitbreaker.MetricsCacheAndRetry;
@@ -75,6 +76,9 @@ class MonitoringControllerTest {
     @Mock
     private SecurityAlertService securityAlertService;
 
+    @Mock
+    private SecurityAuditService securityAuditService;
+
     @InjectMocks
     private MonitoringController controller;
 
@@ -87,6 +91,7 @@ class MonitoringControllerTest {
         when(monitoringProperties.getCustomTags()).thenReturn(new HashMap<>());
         when(monitoringProperties.getSampling()).thenReturn(mock(MonitoringProperties.Sampling.class));
         when(monitoringProperties.getPerformance()).thenReturn(mock(MonitoringProperties.Performance.class));
+        when(securityAuditService.recordEvent(any())).thenReturn(Mono.empty());
     }
 
     // ==================== 获取配置测试 ====================
@@ -576,6 +581,54 @@ class MonitoringControllerTest {
             when(cbStats.getState()).thenReturn("CLOSED");
             when(cbStats.getFailureRate()).thenReturn(0.0);
             when(circuitBreaker.getStats()).thenReturn(cbStats);
+        }
+    }
+
+    // ==================== P15 应急预览与配置审计 ====================
+
+    @Nested
+    @DisplayName("P15：应急影响面预览与监控配置审计")
+    class EmergencyPreviewTests {
+
+        @Test
+        @DisplayName("clear-cache 预览返回条目数与上限，不执行清空")
+        void previewClearCache() {
+            MetricsCacheAndRetry.CacheStats stats = new MetricsCacheAndRetry.CacheStats(7, 100, 1, 2);
+            when(cacheAndRetry.getCacheStats()).thenReturn(stats);
+
+            StepVerifier.create(controller.previewEmergencyAction("clear-cache"))
+                    .assertNext(response -> {
+                        assertTrue(response.isSuccess());
+                        assertEquals("clear-cache", response.getData().get("action"));
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> impact = (Map<String, Object>) response.getData().get("impact");
+                        assertEquals(7, impact.get("entries"));
+                        assertEquals(100, impact.get("maxSize"));
+                    })
+                    .verifyComplete();
+            verify(cacheAndRetry, never()).clearCache();
+        }
+
+        @Test
+        @DisplayName("未知动作返回错误响应")
+        void previewUnknownAction() {
+            StepVerifier.create(controller.previewEmergencyAction("drop-database"))
+                    .assertNext(response -> assertFalse(response.isSuccess()))
+                    .verifyComplete();
+        }
+
+        @Test
+        @DisplayName("控制台配置写成功时记 MONITORING_CONFIG_CHANGED 审计")
+        void configWriteEmitsAudit() {
+            when(configUpdater.updateBasicConfig(anyBoolean(), anyString(), any(), any())).thenReturn(true);
+
+            StepVerifier.create(controller.updateEnabled(Map.of("enabled", false)))
+                    .assertNext(response -> assertTrue(response.isSuccess()))
+                    .verifyComplete();
+
+            verify(securityAuditService).recordEvent(argThat(event ->
+                    "MONITORING_CONFIG_CHANGED".equals(event.getEventType())
+                            && "ENABLED".equals(event.getAction())));
         }
     }
 }

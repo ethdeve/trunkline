@@ -24,7 +24,8 @@
       "promptTemplates": "Prompt Templates",
       "adapterLifecycle": "Adapter Lifecycle",
       "keyApproval": "Key Approvals",
-      "usage": "Enterprise Usage"
+      "usage": "Enterprise Usage",
+      "emergency": "Emergency actions"
     },
     "monitoring": {
       "securityDashboardAlert": "One-screen view of security events and open risks. Resolutions are written to the audit hash chain; enterprise compliance package only",
@@ -32,6 +33,40 @@
       "templatesAlert": "Vendor presets shared by provider selection and the template-based wizard. No daily changes needed",
       "categoriesAlert": "Override default settings per model category. Defaults from global settings apply when empty",
       "adaptersAlert": "Chosen automatically when connecting a new vendor; only needed when a vendor API is non-standard"
+    },
+    "emergency": {
+      "alert": "Emergency actions change gateway runtime state directly. Review the impact before confirming. This break-glass surface does not write monitoring config audit",
+      "actions": {
+        "clear-cache": "Clear metrics cache",
+        "reset-errors": "Reset error state",
+        "force-recovery": "Force recovery",
+        "breaker-open": "Force breaker open",
+        "breaker-close": "Force breaker close"
+      },
+      "impact": {
+        "entries": "Cache entries",
+        "maxSize": "Cache limit",
+        "activeRetries": "Active retries",
+        "queuedRetries": "Queued retries",
+        "keys": "Error keys",
+        "degradedComponents": "Degraded components",
+        "totalErrors": "Total errors",
+        "level": "Degradation level",
+        "samplingRate": "Sampling rate",
+        "autoModeEnabled": "Auto mode",
+        "state": "Breaker state",
+        "failureRate": "Failure rate",
+        "failureCount": "Failure count",
+        "requestCount": "Request count"
+      },
+      "confirmHint": "Execute the following action?",
+      "confirm": "Execute",
+      "cancel": "Cancel",
+      "executed": "Action executed",
+      "previewFailed": "Failed to load impact; no action was taken",
+      "executeFailed": "Action failed",
+      "component": "Enter component name",
+      "operation": "Enter operation name"
     },
     "securityDashboard": {
       "locked": "Security Posture is not unlocked by the current license (enterprise compliance package)",

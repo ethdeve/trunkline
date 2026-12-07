@@ -44,6 +44,16 @@ import java.util.Optional;
 public class FixedRoleAuthorizationManager
         implements ReactiveAuthorizationManager<AuthorizationContext> {
 
+    /**
+     * P17 SLA 只读机器主体可访问的观测面前缀。
+     *
+     * <p>不新增 FixedRoleAccessPolicy 规则级别：那样会改变既有 SELF/OPS 规则的命中结果并造成回归。
+     * 这里只在授权管理器里对 SLA 主体做一次前置裁剪——GET 且命中下列前缀才放行，其余一律拒绝。</p>
+     */
+    private static final List<String> SLA_READ_PREFIXES = List.of(
+            "/api/monitoring", "/api/call-history", "/api/tracing",
+            "/api/dashboard", "/api/exceptions", "/api/models/stats", "/api/gateway/info");
+
     private final FixedRoleAccessPolicy accessPolicy;
 
     public FixedRoleAuthorizationManager(final FixedRoleAccessPolicy accessPolicy) {
@@ -56,18 +66,42 @@ public class FixedRoleAuthorizationManager
         final HttpMethod method = context.getExchange().getRequest().getMethod();
         final String path = context.getExchange().getRequest().getPath().value();
 
-        final Optional<AccessRule> rule = accessPolicy.findRule(method, path);
-        if (rule.isEmpty()) {
-            return checkUnmatched(authentication, method, path);
-        }
+        return authentication.flatMap(auth -> {
+            // P17：机器只读主体走独立裁剪，不参与 SELF/OPS/ADMIN 规则级别
+            if (isSlaReadOnly(auth)) {
+                final boolean granted = HttpMethod.GET.equals(method) && isSlaReadablePath(path);
+                log.debug("SLA 只读权限判定: method={}, path={}, decision={}", method, path, granted);
+                return Mono.just(new AuthorizationDecision(granted));
+            }
+            final Optional<AccessRule> rule = accessPolicy.findRule(method, path);
+            if (rule.isEmpty()) {
+                return checkUnmatched(Mono.just(auth), method, path);
+            }
+            final AccessLevel level = rule.get().level();
+            final Mono<AuthorizationDecision> decision = Mono.just(new AuthorizationDecision(
+                    isAuthenticated(auth) && isSatisfied(auth, level)));
+            return decision.doOnNext(d -> log.debug(
+                    "固定权限判定: method={}, path={}, level={}, decision={}",
+                    method, path, level, d.isGranted()));
+        }).defaultIfEmpty(new AuthorizationDecision(false));
+    }
 
-        final AccessLevel level = rule.get().level();
-        return authentication
-                .map(auth -> new AuthorizationDecision(
-                        isAuthenticated(auth) && isSatisfied(auth, level)))
-                .doOnNext(decision -> log.debug("固定权限判定: method={}, path={}, level={}, decision={}",
-                        method, path, level, decision.isGranted()))
-                .defaultIfEmpty(new AuthorizationDecision(false));
+    /** SLA 机器身份只从扁平 authority 判定，避免租户级角色冒充。 */
+    private static boolean isSlaReadOnly(final Authentication auth) {
+        return auth != null && roleAuthorities(auth).stream()
+                .anyMatch(role -> "ROLE_SLA_READONLY".equalsIgnoreCase(role));
+    }
+
+    private static boolean isSlaReadablePath(final String path) {
+        if (path == null) {
+            return false;
+        }
+        for (final String prefix : SLA_READ_PREFIXES) {
+            if (path.equals(prefix) || path.startsWith(prefix + "/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

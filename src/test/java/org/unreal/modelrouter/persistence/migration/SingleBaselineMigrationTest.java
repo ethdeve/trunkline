@@ -41,11 +41,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * V7（2026-12-04，P14 登录保护）建 security_login_guard_config 单行表并把审计白名单 19→22；
  * V9（2026-12-04，P16）给 exception_events 补归属两列；
  * V12（2026-12-04，P9-4）建 trace_archive 失败链路排障归档表；
- * V13（2026-12-04，P9-3）给 config_audit_log 加 trace_id 列与索引。</p>
+ * V13（2026-12-04，P9-3）给 config_audit_log 加 trace_id 列与索引；
+ * V14（2026-12-07，P13/P15/P17）扩审计白名单 22→31；
+ * V15（2026-12-07，P17）建 SLA 机器身份三表。</p>
  *
- * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 八条，
+ * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15 十条，
  * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true, 4|SQL|true, 7|SQL|true, 9|SQL|true,
- * 12|SQL|true, 13|SQL|true}。</p>
+ * 12|SQL|true, 13|SQL|true, 14|SQL|true, 15|SQL|true}。</p>
  *
  * <p>本用例替代 B4 的 {@code FlywayMigrationTest}（后者专门验存量库 V1→V4，前提已不存在）。
  * 迁移结果与实体模型的逐项一致性另由 {@code H2BaselineMatchesEntityModelTest} 与 PG 启动期
@@ -53,21 +55,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author Trunkline Team
  */
-@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4/V7/V9/V12/V13")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4/V7/V9/V12/V13/V14/V15")
 class SingleBaselineMigrationTest {
 
     private static final String PARAMS = ";DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_UPPER=FALSE";
     private static final Pattern VERSION_PATTERN = Pattern.compile("V(\\d+)__");
 
     @Test
-    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13，其他增量与存量升级包均已移除")
+    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15，其他增量与存量升级包均已移除")
     void onlyBaselineAndControlledIncrementsExist() throws IOException {
         for (String dialect : List.of("h2", "postgres")) {
-            assertEquals(List.of(1, 2, 3, 4, 7, 9, 12, 13), migrationVersions(dialect),
+            assertEquals(List.of(1, 2, 3, 4, 7, 9, 12, 13, 14, 15), migrationVersions(dialect),
                     dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql、"
                             + "V3__audit_event_type_whitelist.sql、V4__p19_config_version.sql、"
                             + "V7__login_guard_config.sql、V9__exception_ownership.sql、"
-                            + "V12__trace_archive.sql 与 V13__config_audit_trace_id.sql；"
+                            + "V12__trace_archive.sql、V13__config_audit_trace_id.sql、"
+                            + "V14__audit_event_type_expansion.sql 与 V15__sla_access.sql；"
                             + "V1 哈希须与 v0.1.0 发布标签一致，以上增量为发布后受控增量，"
                             + "不得再新增其他增量脚本（若本地构建目录有残留旧脚本，请先清理 target/classes）");
             assertNull(getClass().getResource("/db/migration/" + dialect
@@ -94,8 +97,9 @@ class SingleBaselineMigrationTest {
                 .migrate();
 
         assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true", "4|SQL|true",
-                "7|SQL|true", "9|SQL|true", "12|SQL|true", "13|SQL|true"), history(url),
-                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2、V3、V4、V7、V9、V12 与 V13 各一条");
+                "7|SQL|true", "9|SQL|true", "12|SQL|true", "13|SQL|true",
+                "14|SQL|true", "15|SQL|true"), history(url),
+                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2、V3、V4、V7、V9、V12、V13、V14 与 V15 各一条");
         assertTrue(uniqueKeyContains(url, "UK_CONFIG_DATA_KEY_VERSION", "TENANT_ID"),
                 "V2 必须把 tenant_id 纳入 config_data 唯一键");
 
@@ -145,6 +149,16 @@ class SingleBaselineMigrationTest {
                 "V13 必须给 config_audit_log 加 trace_id");
         assertTrue(indexExists(url, "IDX_CONFIG_AUDIT_TRACE_ID"),
                 "V13 必须为 config_audit_log.trace_id 建反查索引");
+        // V15（P17）：SLA 机器身份三表
+        assertTrue(tableExists(url, "SLA_SERVICE_ACCOUNTS"), "V15 必须建 sla_service_accounts 表");
+        assertTrue(tableExists(url, "SLA_BOOTSTRAP_TOKENS"), "V15 必须建 sla_bootstrap_tokens 表");
+        assertTrue(tableExists(url, "SLA_REFRESH_TOKENS"), "V15 必须建 sla_refresh_tokens 表");
+        for (String column : List.of("TOKEN_HASH", "EXPIRES_AT", "USED_AT", "REVOKED_AT", "ALLOWED_IP")) {
+            assertTrue(columnExists(url, "SLA_BOOTSTRAP_TOKENS", column),
+                    "V15 一次性令牌表缺列 " + column);
+        }
+        assertTrue(columnExists(url, "SLA_REFRESH_TOKENS", "ABSOLUTE_EXPIRES_AT"),
+                "V15 refresh 表必须有绝对有效期列，防滚动续期等于永不过期");
     }
 
     // ==================== helpers ====================

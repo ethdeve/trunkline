@@ -541,7 +541,7 @@ public class ExtendedSecurityAuditServiceImpl implements ExtendedSecurityAuditSe
                 saved = auditRepository.save(entity);
             } else {
                 // 身份生命周期 / SCIM / KMS / 审批 / DATA_ERASURE 等事件按设计只进 B1 哈希链，
-                // 不写 security_audit——该列 H2 enum / PG CHECK 仅含 PERSISTABLE_TYPES 的 22 项，
+                // 不写 security_audit——该列 H2 enum / PG CHECK 仅含 PERSISTABLE_TYPES 的 31 项，
                 // 硬写会报 SQL 22030 并阻断发链（见 AuditEventType javadoc）。
                 // 跳过 JPA save 时 @PrePersist 不触发，手动补齐派生字段保证链上快照完整。
                 entity.prePersist();

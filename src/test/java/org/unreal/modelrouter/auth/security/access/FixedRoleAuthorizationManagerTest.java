@@ -390,6 +390,47 @@ class FixedRoleAuthorizationManagerTest {
         }
     }
 
+    @Nested
+    @DisplayName("P17 SLA 只读机器主体：仅观测面 GET 放行，其余 fail-closed")
+    class SlaReadOnly {
+
+        @Test
+        @DisplayName("SLA_READONLY 访问观测面 GET → 放行")
+        void slaAllowedObservabilityGet() {
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/monitoring/config").isGranted());
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/call-history").isGranted());
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/tracing/trace-1").isGranted());
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/dashboard/summary").isGranted());
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/gateway/info").isGranted());
+        }
+
+        @Test
+        @DisplayName("SLA_READONLY 写操作与未登记观测面 → 全部拒绝")
+        void slaDeniedWritesAndUnknownPaths() {
+            assertFalse(decide(jwt("SLA_READONLY"), "POST", "/api/monitoring/errors/reset").isGranted());
+            assertFalse(decide(jwt("SLA_READONLY"), "PUT", "/api/monitoring/config/enabled?enabled=true").isGranted());
+            assertFalse(decide(jwt("SLA_READONLY"), "GET", "/api/tenants").isGranted());
+            assertFalse(decide(jwt("SLA_READONLY"), "GET", "/api/accounts").isGranted());
+            assertFalse(decide(jwt("SLA_READONLY"), "DELETE", "/api/call-history/1").isGranted());
+        }
+
+        @Test
+        @DisplayName("正文详情在 URL 层放行只读面，正文裁剪由控制器 ADMIN 门控兜底（双层防线）")
+        void detailPathUrlLayerGranted() {
+            // /api/call-history/{id}/detail 命中只读前缀，URL 层放行；
+            // FULL 正文仍由 ApiCallHistoryController 的 ADMIN-only 分权裁剪（见 ApiCallHistoryControllerRbacTest）。
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/call-history/1/detail").isGranted());
+        }
+
+        @Test
+        @DisplayName("OPERATOR / ADMIN 既有权限零回归——SLA 裁剪只作用于 SLA 主体")
+        void existingRolesUnaffected() {
+            assertTrue(decide(jwt("OPERATOR"), "GET", "/api/call-history").isGranted());
+            assertTrue(decide(jwt("ADMIN"), "POST", "/api/monitoring/errors/reset").isGranted());
+            assertFalse(decide(jwt("USER"), "GET", "/api/monitoring/config").isGranted());
+        }
+    }
+
     /**
      * URL 矩阵放行不等于请求能成功：项目启用了方法级安全，控制器上的
      * {@code @PreAuthorize} 是第二道闸门。2026-11-09 的故障正是两道闸门口径不一致

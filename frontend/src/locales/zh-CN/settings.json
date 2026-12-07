@@ -24,7 +24,8 @@
       "promptTemplates": "提示词模板",
       "adapterLifecycle": "适配器生命周期",
       "keyApproval": "密钥审批",
-      "usage": "企业用量总览"
+      "usage": "企业用量总览",
+      "emergency": "应急操作"
     },
     "monitoring": {
       "securityDashboardAlert": "一屏查看安全事件与待处理风险；风险处置会写入审计哈希链，仅企业合规包可用",
@@ -32,6 +33,40 @@
       "templatesAlert": "各厂商的预设信息：接入管理选厂商、向导「从模板创建」都用它。日常不用改，新厂商出了官方预设才需要来看",
       "categoriesAlert": "给每类模型单独调整默认设置。不调整就用全局配置的默认值",
       "adaptersAlert": "接新厂商时自动选好，只有厂商接口不标准才需要来这里手动配"
+    },
+    "emergency": {
+      "alert": "应急操作会直接改变网关运行时状态，执行前务必确认影响面。此处仅用于排障，不写监控配置审计",
+      "actions": {
+        "clear-cache": "清空指标缓存",
+        "reset-errors": "重置错误状态",
+        "force-recovery": "强制恢复正常",
+        "breaker-open": "强制开启熔断",
+        "breaker-close": "强制关闭熔断"
+      },
+      "impact": {
+        "entries": "缓存条目",
+        "maxSize": "缓存上限",
+        "activeRetries": "进行中重试",
+        "queuedRetries": "排队重试",
+        "keys": "错误键数",
+        "degradedComponents": "降级组件数",
+        "totalErrors": "累计错误",
+        "level": "当前降级级别",
+        "samplingRate": "当前采样率",
+        "autoModeEnabled": "自动模式",
+        "state": "熔断状态",
+        "failureRate": "失败率",
+        "failureCount": "失败次数",
+        "requestCount": "请求数"
+      },
+      "confirmHint": "确认执行以下操作？",
+      "confirm": "确认执行",
+      "cancel": "取消",
+      "executed": "操作已执行",
+      "previewFailed": "获取影响面失败，操作未执行",
+      "executeFailed": "操作执行失败",
+      "component": "请输入组件名",
+      "operation": "请输入操作名"
     },
     "securityDashboard": {
       "locked": "当前许可证未解锁安全态势中心（企业合规包）",
