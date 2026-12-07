@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/当前版本-0.2.0-blue?style=flat-square" alt="版本 0.2.0">
+  <img src="https://img.shields.io/badge/当前版本-0.2.5-blue?style=flat-square" alt="版本 0.2.5">
   <img src="https://img.shields.io/badge/开源协议-Apache--2.0-green?style=flat-square" alt="Apache 2.0">
 </p>
 
@@ -49,9 +49,9 @@
 - **智能** —— 自动帮您挑模型、省钱、省时间；
 - **安全** —— 权限、脱敏、留痕都在，让企业放心用。
 
-## 现在已经能用（v0.2.0）
+## 现在已经能用（v0.2.5）
 
-Trunkline 不是概念演示。下面这些能力在 **0.2.0 版本里已经可以实际使用**：
+Trunkline 不是概念演示。下面这些能力在 **0.2.5 版本里已经可以实际使用**：
 
 **日常调用，一个入口就够了**
 - 不管模型在您自己的机器上还是云端，应用只认一个地址；已经用 OpenAI 方式写好的程序，把连接地址换成 Trunkline 就能跑，原来的代码基本不用动。
@@ -77,7 +77,7 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.0 版本里已经可�
 **0.2.0 新增**
 - 内置主流模型的能力画像，可按厂商 / 用途查看筛选，现场也能通过 SPI 覆盖基线数据。
 - 场景向导按用途一键生成模型池与路由规则，支持先预览再应用，生成结果可直接用于真实调用。
-- 新增置顶「平台总览」页，汇总平台指标、用量趋势与按用户 / 部门 / 租户的月度排行。
+- 新增置顶「平台总览」页，汇总平台指标、用量趋势与按用户 / 部门的月度排行。
 
 ## 界面长这样
 
@@ -115,14 +115,14 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.0 版本里已经可�
 
 ## 整体规划
 
-下面是 Trunkline 的整体规划。其中不少能力在 0.2.0 已经可用（见上一节）；标着「待补 / 待建 / 规划中」的，是后续版本要补齐的部分。
+下面是 Trunkline 的整体规划。其中不少能力在 0.2.5 已经可用（见上一节）；标着「待补 / 待建 / 规划中」的，是后续版本要补齐的部分。
 
 ### 一、易用层：配得快
 
 | 能力 | 说的是什么 | 目前进度 |
 |------|-----------|---------|
-| 一键创建虚拟模型 | 选一个用途（比如「客服问答」），系统自动配好背后用哪些模型、怎么分配 | 0.2.0 已提供（场景向导自动建池 + 规则） |
-| 能力画像库 | 主流模型各自擅长什么，写清楚给您看，不用自己一个个试 | 0.2.0 已提供（内置基线 + SPI 覆盖） |
+| 一键创建虚拟模型 | 选一个用途（比如「客服问答」），系统自动配好背后用哪些模型、怎么分配 | 0.2.0 起提供（场景向导自动建池 + 规则） |
+| 能力画像库 | 主流模型各自擅长什么，写清楚给您看，不用自己一个个试 | 0.2.0 起提供（内置基线 + SPI 覆盖） |
 | 接入向导增强 | 贴一个密钥进去，自动认出这是哪家的模型 | 待补 |
 | 配置模板市场 | 常见场景都预设好了，一键套用 | 待补 |
 | 视频 / 多模态补齐 | 不只是文字，图片、语音、视频也能走 | 规划中 |
@@ -155,7 +155,7 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.0 版本里已经可�
 | MCP / 工具网关 | 把各种工具能力统一接进来 | 待建 |
 | 多语言 SDK / 开放 API | 各种编程语言都能方便地接入 | 规划中 |
 
-> 以上「目前进度」是 0.2.0 版本的实际状况，会随版本更新。
+> 以上「目前进度」是 0.2.5 版本的实际状况，会随版本更新。
 
 ## 怎么装、怎么开始用
 
@@ -172,12 +172,12 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 
 | 您的电脑 | 下载这个文件 | 怎么打开 |
 |---------|-------------|---------|
-| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.2.0-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
-| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.2.0-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
-| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.2.0-macos-arm64.tar.gz` | 解压后双击 `start.command` |
-| Mac（Intel 芯片） | `Trunkline-0.2.0-macos-x64.tar.gz` | 解压后双击 `start.command` |
-| Linux（x64） | `Trunkline-0.2.0-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
-| Linux（ARM / aarch64） | `Trunkline-0.2.0-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
+| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.2.5-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
+| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.2.5-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
+| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.2.5-macos-arm64.tar.gz` | 解压后双击 `start.command` |
+| Mac（Intel 芯片） | `Trunkline-0.2.5-macos-x64.tar.gz` | 解压后双击 `start.command` |
+| Linux（x64） | `Trunkline-0.2.5-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
+| Linux（ARM / aarch64） | `Trunkline-0.2.5-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
 
 > **不知道自己电脑是哪种？** Windows 打开「设置 → 系统 → 关于」看"系统类型"；Mac 点左上角苹果图标 →「关于本机」，Apple 芯片会写明是 M 系列。
 
@@ -203,15 +203,15 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 docker run -d --name trunkline -p 8080:8080 \
   -v trunkline-data:/app/data \
   -e JWT_SECRET="换成您自己的至少32位随机密钥" \
-  ghcr.io/wjy2027/trunkline:0.2.0
+  ghcr.io/wjy2027/trunkline:0.2.5
 ```
 
-> 官方镜像 `ghcr.io/wjy2027/trunkline:0.2.0` 已发布到 GHCR（同时打 `latest` 标签，支持 linux/amd64 与 linux/arm64 双架构）。也可自行构建：`docker build --build-arg VERSION=0.2.0 -f Dockerfile.optimized -t trunkline:0.2.0 .`
+> 官方镜像 `ghcr.io/wjy2027/trunkline:0.2.5` 已发布到 GHCR（同时打 `latest` 标签，支持 linux/amd64 与 linux/arm64 双架构）。也可自行构建：`docker build --build-arg VERSION=0.2.5 -f Dockerfile.optimized -t trunkline:0.2.5 .`
 
 **jar 包（服务器已装 Java 17 及以上）**
 
 ```bash
-java -jar trunkline-0.2.0.jar
+java -jar trunkline-0.2.5.jar
 ```
 
 **从源码构建**
@@ -220,8 +220,10 @@ java -jar trunkline-0.2.0.jar
 
 ```bash
 ./mvnw clean package -DskipTests
-java -jar target/trunkline-0.2.0.jar
+java -jar target/trunkline-0.2.5.jar
 ```
+
+**需要多副本部署？** 见 [多副本部署基线](deploy/README.md)：共享数据库 / Redis 前置条件、启动 fail-fast 自检，以及用于拦截配额放大的验收清单。
 
 ### 第一次打开，照着做三步
 
@@ -256,6 +258,7 @@ java -jar target/trunkline-0.2.0.jar
 |------|------|
 | v0.1.0 | 打好底子：首启向导、去掉默认管理员、清理旧东西、统一品牌（已完成） |
 | v0.2.0 | 配得更快：模型能力画像、一键创建虚拟模型 |
+| v0.2.5 | 多副本配置热重载、认证/审计与追踪加固 |
 | v0.3.0 | 看得更清：智能告警诊断与用量看板 |
 | v0.4.0 | 选得更准：语义路由、省钱省时、问题缓存 |
 | v0.5.0 | 守得更牢：防注入、防越权 |

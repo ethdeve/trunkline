@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 通过 GitHub REST API 上传 6 个安装包到指定 Release
-# 用法： bash scripts/github-upload/upload-release-assets.sh [版本号，如 0.2.0]
+# 用法： bash scripts/github-upload/upload-release-assets.sh [版本号，如 0.2.5]
 #   版本号省略时从 pom.xml 顶层 <version> 读取；TAG 自动拼成 v<版本>。
 # token 通过环境变量 GITHUB_TOKEN 或同目录 token.txt 提供（脚本内也会读取 _TOKEN_PLACEHOLDER）
 # 走 api.github.com / uploads.github.com，绕开网页上传报错。

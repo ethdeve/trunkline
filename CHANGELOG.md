@@ -4,7 +4,13 @@ English · [中文](CHANGELOG-ZH.md)
 
 This project follows Semantic Versioning. Only released capabilities are recorded here; see [README](README.md) for what comes next.
 
-## Unreleased
+## v0.2.5 — Reliable multi-replica operation (2026-12-07)
+
+### Highlights
+
+- **Multi-replica config hot-reload**: configuration changes propagate across replicas through Redis pub/sub with a polling fallback, covering six version lines. A fail-fast startup self-check refuses to boot when replica count and shared-state settings disagree.
+- **Hardened authentication and audit**: audit persistence now routes identity lifecycle events to the audit-chain hook only, keeping them out of the fixed-schema security audit table. A circular bean dependency in account deletion was removed.
+- **Quota and tracing hardening**: quota ledger defaults aligned, trace archival and config-audit trace correlation added, and health probes separated from readiness.
 
 ### Behavior changes
 

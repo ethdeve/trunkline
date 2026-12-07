@@ -28,9 +28,9 @@ upload_one() {
   python -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("  RESULT: id=",d.get("id")," name=",d.get("name")," size=",d.get("size")," msg=",d.get("message",""))' "$resp" >> "$LOG" 2>&1 || echo "  RAW: $(head -c 300 "$resp")" >> "$LOG"
 }
 
-upload_one "target/dist-linux/Trunkline-0.2.0-linux-x64.tar.gz"
-upload_one "target/dist-linux/Trunkline-0.2.0-linux-aarch64.tar.gz"
-upload_one "target/dist-mac/Trunkline-0.2.0-macos-arm64.tar.gz"
-upload_one "target/dist-mac/Trunkline-0.2.0-macos-x64.tar.gz"
+upload_one "target/dist-linux/Trunkline-0.2.5-linux-x64.tar.gz"
+upload_one "target/dist-linux/Trunkline-0.2.5-linux-aarch64.tar.gz"
+upload_one "target/dist-mac/Trunkline-0.2.5-macos-arm64.tar.gz"
+upload_one "target/dist-mac/Trunkline-0.2.5-macos-x64.tar.gz"
 
 echo "ALL_REST_UPLOADS_DONE" >> "$LOG"

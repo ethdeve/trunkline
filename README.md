@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/version-0.2.5-blue?style=flat-square" alt="Version 0.2.5">
   <img src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square" alt="Apache 2.0">
 </p>
 
@@ -49,9 +49,9 @@ Three words sum up what we aim for:
 - **Intelligent** — it picks models for you, saves money, and saves time.
 - **Secure** — permissions, masking, and audit trails come built in, so enterprises can adopt it with confidence.
 
-## Working today (v0.2.0)
+## Working today (v0.2.5)
 
-Trunkline is not a concept demo. Everything below is **already usable in version 0.2.0**:
+Trunkline is not a concept demo. Everything below is **already usable in version 0.2.5**:
 
 **One entry point for everyday calls**
 - Whether a model runs on your own machines or in the cloud, your app talks to one address. If your code already calls models the OpenAI way, just change the connection address — your existing code mostly stays as it is.
@@ -77,7 +77,7 @@ Trunkline is not a concept demo. Everything below is **already usable in version
 **New in 0.2.0**
 - Browse built-in capability profiles for mainstream models, filter by vendor or purpose, and override the baseline through an SPI when needed.
 - Pick a purpose in the scenario wizard to generate a model pool and routing rules, preview them, then apply and call through the generated configuration.
-- A top-level Overview page unifies platform metrics, usage trends and monthly rankings by user, department and tenant.
+- A top-level Overview page unifies platform metrics, usage trends and monthly rankings by user and department.
 
 ## What it looks like
 
@@ -115,14 +115,14 @@ Enough talk — here is the actual console.
 
 ## Overall roadmap
 
-Here is the overall product roadmap. Many items are already available in 0.2.0 (see above); ones marked "pending" or "planned" are what later releases will add.
+Here is the overall product roadmap. Many items are already available in 0.2.5 (see above); ones marked "pending" or "planned" are what later releases will add.
 
 ### 1 · Simplicity — set up fast
 
 | Capability | What it means in practice | Where it stands |
 |------------|---------------------------|-----------------|
-| One-click virtual models | Pick a purpose (say "customer support") and the system builds the model pool and routing rules for you | Available in 0.2.0 (scenario wizard) |
-| Capability profiles | A clear guide to what each mainstream model is good at, so you don't have to try them all | Available in 0.2.0 (built-in baseline + SPI override) |
+| One-click virtual models | Pick a purpose (say "customer support") and the system builds the model pool and routing rules for you | Available since 0.2.0 (scenario wizard) |
+| Capability profiles | A clear guide to what each mainstream model is good at, so you don't have to try them all | Available since 0.2.0 (built-in baseline + SPI override) |
 | Smarter onboarding | Paste a key and the system figures out which provider it belongs to | Pending |
 | Configuration templates | Common scenarios are pre-set — apply one with a single click | Pending |
 | Video / multimodal support | Not just text: images, audio and video too | Planned |
@@ -155,7 +155,7 @@ Here is the overall product roadmap. Many items are already available in 0.2.0 (
 | MCP / tool gateway | Bring all kinds of tool capabilities through one door | Pending |
 | Multi-language SDK / open API | Easy to connect from any programming language | Planned |
 
-> "Where it stands" reflects version 0.2.0 and will be updated as releases go out.
+> "Where it stands" reflects version 0.2.5 and will be updated as releases go out.
 
 ## How to install and get started
 
@@ -172,12 +172,12 @@ Windows, macOS and Linux all have ready-to-run packages. **The runtime is bundle
 
 | Your computer | Download this file | How to open it |
 |---------------|--------------------|----------------|
-| Windows (most desktops / laptops, x64) | `Trunkline-0.2.0-win-x64-portable.zip` | Unzip, double-click `Trunkline.exe` |
-| Windows (Snapdragon Copilot+ PCs, Surface ARM models) | `Trunkline-0.2.0-win-arm64-portable.zip` | Unzip, double-click `启动.bat` |
-| Mac (Apple silicon M1/M2/M3/M4) | `Trunkline-0.2.0-macos-arm64.tar.gz` | Unzip, double-click `start.command` |
-| Mac (Intel) | `Trunkline-0.2.0-macos-x64.tar.gz` | Unzip, double-click `start.command` |
-| Linux (x64) | `Trunkline-0.2.0-linux-x64.tar.gz` | Unzip, run `./start.sh` |
-| Linux (ARM / aarch64) | `Trunkline-0.2.0-linux-aarch64.tar.gz` | Unzip, run `./start.sh` |
+| Windows (most desktops / laptops, x64) | `Trunkline-0.2.5-win-x64-portable.zip` | Unzip, double-click `Trunkline.exe` |
+| Windows (Snapdragon Copilot+ PCs, Surface ARM models) | `Trunkline-0.2.5-win-arm64-portable.zip` | Unzip, double-click `启动.bat` |
+| Mac (Apple silicon M1/M2/M3/M4) | `Trunkline-0.2.5-macos-arm64.tar.gz` | Unzip, double-click `start.command` |
+| Mac (Intel) | `Trunkline-0.2.5-macos-x64.tar.gz` | Unzip, double-click `start.command` |
+| Linux (x64) | `Trunkline-0.2.5-linux-x64.tar.gz` | Unzip, run `./start.sh` |
+| Linux (ARM / aarch64) | `Trunkline-0.2.5-linux-aarch64.tar.gz` | Unzip, run `./start.sh` |
 
 > **Not sure which one you have?** On Windows, open Settings → System → About and check "System type"; on a Mac, click the Apple icon → About This Mac — Apple silicon models list an M-series chip.
 
@@ -203,15 +203,15 @@ This section is for operators and developers who want to run Trunkline on a serv
 docker run -d --name trunkline -p 8080:8080 \
   -v trunkline-data:/app/data \
   -e JWT_SECRET="replace-with-your-own-32-char-secret" \
-  ghcr.io/wjy2027/trunkline:0.2.0
+  ghcr.io/wjy2027/trunkline:0.2.5
 ```
 
-> The official image `ghcr.io/wjy2027/trunkline:0.2.0` is published to GHCR (also tagged `latest`, multi-arch: linux/amd64 + linux/arm64). You can also build it yourself: `docker build --build-arg VERSION=0.2.0 -f Dockerfile.optimized -t trunkline:0.2.0 .`
+> The official image `ghcr.io/wjy2027/trunkline:0.2.5` is published to GHCR (also tagged `latest`, multi-arch: linux/amd64 + linux/arm64). You can also build it yourself: `docker build --build-arg VERSION=0.2.5 -f Dockerfile.optimized -t trunkline:0.2.5 .`
 
 **jar (server already has Java 17+)**
 
 ```bash
-java -jar trunkline-0.2.0.jar
+java -jar trunkline-0.2.5.jar
 ```
 
 **Build from source**
@@ -220,8 +220,10 @@ With **Java 17 or newer**, clone the repo and run:
 
 ```bash
 ./mvnw clean package -DskipTests
-java -jar target/trunkline-0.2.0.jar
+java -jar target/trunkline-0.2.5.jar
 ```
+
+**Running more than one instance?** Follow the [multi-replica deployment guide](deploy/README.md) — it covers the shared database / Redis prerequisites, the fail-fast self-check, and the acceptance checklist that catches quota amplification.
 
 ### First launch: three steps
 
@@ -256,6 +258,7 @@ We move forward one release at a time. This is a rough outline, not a fixed prom
 |---------|-------|
 | v0.1.0 | Laying the foundation: first-run wizard, no default admin, legacy cleanup, brand unification (released) |
 | v0.2.0 | Faster setup: model capability profiles, one-click virtual models |
+| v0.2.5 | Multi-replica config hot-reload, hardened auth/audit and tracing |
 | v0.3.0 | See more clearly: smart alert diagnostics and usage dashboards |
 | v0.4.0 | Better choices: semantic routing, cost / latency optimization, semantic caching |
 | v0.5.0 | Stronger guardrails: injection and privilege-abuse protection |
