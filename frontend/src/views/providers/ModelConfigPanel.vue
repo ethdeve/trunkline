@@ -63,6 +63,13 @@
         <el-icon><Download /></el-icon>
       </el-button>
 
+      <!-- 企业工具栏动作位（如「同步价格」）：OSS 仅提供空挂载位，业务 UI 全在企业侧 -->
+      <EnterpriseSlot
+        kind="model-config-toolbar-action"
+        :ctx="{ canWrite, onChanged: refreshAll }"
+        :enabled="priceSyncToolbarEnabled"
+      />
+
       <!-- 批量操作条：选中后浮现 -->
       <div v-if="canWrite && selectedRows.length > 0" class="batch-bar">
         <span class="batch-bar__count">
@@ -628,6 +635,9 @@ const canWrite = computed(() => hasPermission('config:instances:write'))
 const pricingRulesEnabled = computed(
   () => enterpriseStore.billing && enterpriseStore.isEnabled('pricingAdvanced')
 )
+
+/** 工具栏企业动作位门控：价格同步随 billing 功能位（外联开关在企业后端守卫） */
+const priceSyncToolbarEnabled = computed(() => enterpriseStore.billing)
 
 // ---------- #9 数据出境：OSS 只留功能位门控 + 宿主回调，业务 UI 全在企业子应用 ----------
 const residencyEnabled = computed(() => enterpriseStore.isEnabled('dataClassification'))

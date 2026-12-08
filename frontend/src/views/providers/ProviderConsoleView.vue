@@ -132,11 +132,31 @@
                 </template>
               </el-table-column>
 
-              <el-table-column :label="t('v.pc.t032')" width="110" align="center" fixed="right">
+              <el-table-column :label="t('v.pc.t032')" width="250" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" type="primary" plain @click="openModels(row)">
                     {{ t('v.pc.t008') }}
                   </el-button>
+                  <el-button
+                    v-if="canWrite"
+                    size="small"
+                    type="success"
+                    plain
+                    @click="openAddModelsFor(row)"
+                  >
+                    {{ t('v.pc.t019') }}
+                  </el-button>
+                  <!-- 价格同步入口：由企业子应用渲染（供应商级拉取+差异审阅）；社区版空位 -->
+                  <EnterpriseSlot
+                    kind="provider-price-sync-action"
+                    :ctx="{
+                      providerId: Number(row.id),
+                      providerName: String(row.name),
+                      canWrite: canWrite,
+                      onChanged: reloadCatalog
+                    }"
+                    :enabled="priceSyncEnabled"
+                  />
                 </template>
               </el-table-column>
             </el-table>
@@ -434,9 +454,11 @@ import {
   Connection, Promotion, Money, Search, Plus, Refresh
 } from '@element-plus/icons-vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
+import EnterpriseSlot from '@/components/EnterpriseSlot.vue'
 import ModelConfigPanel from './ModelConfigPanel.vue'
 import ModelCategoryPicker from './ModelCategoryPicker.vue'
 import { usePermission } from '@/composables/usePermission'
+import { useEnterpriseStore } from '@/stores/enterprise'
 import { useProviderTemplatePresets } from '@/composables/useProviderTemplatePresets'
 import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import { extractDomain, type ProviderPreset } from '@/constants/providerPresets'
@@ -463,7 +485,10 @@ const router = useRouter()
 const route = useRoute()
 const { hasPermission } = usePermission()
 const { t } = useI18n()
+const enterpriseStore = useEnterpriseStore()
 const canWrite = computed(() => hasPermission('config:instances:write'))
+/** 价格同步入口依赖计费功能位（与价格列同源），未解锁时宿主不挂载该 slot。 */
+const priceSyncEnabled = computed(() => enterpriseStore.billing && canWrite.value)
 
 /**
  * 旧 tab 名 → 现 tab 名映射。
@@ -533,6 +558,8 @@ onMounted(() => {
   if (aliased) {
     router.replace({ query: { ...route.query, tab: aliased } })
   }
+  // 价格同步 slot 的 enabled 依赖 feature 位；提前加载，社区版拿到空对象也无副作用。
+  void enterpriseStore.ensureLoaded()
 })
 
 // ---------- 供应商列表 ----------
@@ -898,9 +925,14 @@ const currentProvider = ref<ProviderCatalogItem | null>(null)
 const providerModels = ref<any[]>([])
 const drawerTitle = computed(() => t('v.pc.x011', { name: currentProvider.value?.name || '' }))
 
-const openModels = async (row: ProviderCatalogItem) => {
+/**
+ * 载入指定供应商的模型列表并设为当前供应商（不打开抽屉）。
+ *
+ * <p>抽屉入口与接入厂商操作列入口共用：追加模型时需按「该供应商已接入的模型」
+ * 排除重复勾选，因此操作列入口必须先等待本函数完成，再打开追加弹窗。</p>
+ */
+const loadProviderModels = async (row: ProviderCatalogItem) => {
   currentProvider.value = row
-  modelsVisible.value = true
   try {
     const res = await getProviderModels(row.id)
     providerModels.value = res.data?.success ? (res.data.data || []) : []
@@ -908,6 +940,11 @@ const openModels = async (row: ProviderCatalogItem) => {
     ElMessage.error(error?.message || t('v.pc.t082'))
     providerModels.value = []
   }
+}
+
+const openModels = async (row: ProviderCatalogItem) => {
+  modelsVisible.value = true
+  await loadProviderModels(row)
 }
 
 // ---------- 添加模型（已接入供应商追加） ----------
@@ -935,6 +972,17 @@ const openAddModels = async () => {
   addedModelAutoTypes.value = {}
   addedModels.value = []
   await rediscoverModels()
+}
+
+/**
+ * 接入厂商操作列入口：打开「添加模型」弹窗。
+ *
+ * <p>与抽屉内「添加模型」按钮共用同一套逻辑；唯一差别是此处要先加载该供应商的
+ * 已接入模型列表（joinedModelNames 依赖它去重），抽屉入口则已在 openModels 中加载过。</p>
+ */
+const openAddModelsFor = async (row: ProviderCatalogItem) => {
+  await loadProviderModels(row)
+  await openAddModels()
 }
 
 /** 重新发现上游模型（并同步逐模型分类） */

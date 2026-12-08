@@ -57,6 +57,10 @@ export type EnterpriseSlotKind =
   | 'residency-cell'
   /** 模型配置页单价列内的「高级规则」入口：宿主只给模型名，弹窗/业务 UI 全在企业侧 */
   | 'pricing-rules-entry'
+  /** 接入厂商操作列内的「价格同步」入口：宿主只给供应商 id，拉取/审阅/写入全在企业侧 */
+  | 'provider-price-sync-action'
+  /** 模型配置页工具栏的通用企业动作位（如「同步价格」）：宿主只给权限与刷新回调 */
+  | 'model-config-toolbar-action'
 
 /** 单价列高级计价入口上下文；模型名与 model_price 主键一致（实例名） */
 export interface PricingRulesEntryCtx {
@@ -65,6 +69,32 @@ export interface PricingRulesEntryCtx {
   flatPriceInput?: number
   flatPriceOutput?: number
   flatPriceCacheInput?: number
+}
+
+/**
+ * 接入厂商「价格同步」入口上下文。宿主只传供应商标识与写权限，
+ * 上游价格探测、倍率换算、差异审阅与写入全在企业侧完成；OSS 不含业务语义。
+ */
+export interface ProviderPriceSyncCtx {
+  /** 供应商主键（对应 ModelProviderEntity.id / ProviderCatalogDTO.id） */
+  providerId: number
+  /** 供应商名（仅用于企业侧弹窗标题展示，宿主不解释） */
+  providerName: string
+  /** 宿主已判定的写权限，企业侧不再重复取权限 */
+  canWrite: boolean
+  /** 企业侧采纳价格后通知宿主刷新供应商行数据 */
+  onChanged: () => void
+}
+
+/**
+ * 模型配置页工具栏通用企业动作位上下文。宿主只给权限与刷新回调，
+ * 具体动作（选供应商、拉价、审阅、写入）全在企业侧；OSS 不含业务语义。
+ */
+export interface ModelConfigToolbarActionCtx {
+  /** 宿主已判定的写权限，企业侧不再重复取权限 */
+  canWrite: boolean
+  /** 企业侧动作完成后通知宿主刷新页面数据 */
+  onChanged: () => void
 }
 
 /** 操作列 / 编辑弹窗的区域设置入口上下文。宿主只传数据与回调，不提供企业 API 或文案。 */
@@ -99,6 +129,8 @@ export type EnterpriseSlotCtx =
   | ResidencyHeaderCtx
   | ResidencyCellCtx
   | PricingRulesEntryCtx
+  | ProviderPriceSyncCtx
+  | ModelConfigToolbarActionCtx
 
 export interface EnterpriseModule {
   manifest: {
