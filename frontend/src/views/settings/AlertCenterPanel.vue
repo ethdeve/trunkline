@@ -13,6 +13,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PageSkeleton from '@/components/PageSkeleton.vue'
+import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import {
   queryAlerts,
   markAlertState,
@@ -21,6 +22,10 @@ import {
 } from '@/api/monitoringAlert'
 
 const { t } = useI18n()
+
+// 表格内部竖向滚动（表头吸顶），不再把整页撑高出外层滚动条
+const alertTableRef = ref()
+const { maxHeight: tableMaxHeight } = useTableMaxHeight(alertTableRef)
 
 const loading = ref(false)
 const items = ref<AlertItem[]>([])
@@ -34,14 +39,27 @@ const alertType = ref('')
 const timeRange = ref<string[] | null>(null)
 const includeHandled = ref(false)
 
-const severityOptions = ['ALL', 'HIGH', 'MEDIUM', 'LOW']
+const severityOptions = ['ALL', 'HIGH', 'WARNING', 'MEDIUM', 'LOW']
 
 const severityLabel = (value: string) =>
   t(`settings.alerts.severity.${value || 'UNKNOWN'}`)
 const severityTag = (value: string) =>
-  value === 'HIGH' ? 'danger' : value === 'MEDIUM' ? 'warning' : 'info'
+  value === 'HIGH' ? 'danger'
+    : value === 'WARNING' || value === 'MEDIUM' ? 'warning'
+      : 'info'
 const statusLabel = (value: string) =>
   t(`settings.alerts.status.${value || 'OPEN'}`)
+// 状态流转约束：OPEN 可确认；已确认/静默中不可再确认；RESOLVED 为终态不可再处理
+const canAck = (row: AlertItem) => !row.status || row.status === 'OPEN'
+const canMute = (row: AlertItem) => row.status !== 'RESOLVED' && row.status !== 'MUTED'
+const canResolve = (row: AlertItem) => row.status !== 'RESOLVED'
+// 配额告警 alertType 有可读映射；未知类型（含既有 4 类安全告警未登记时）回落原文
+const alertTypeLabel = (value: string) => {
+  if (!value) return '—'
+  const key = `settings.alerts.alertTypes.${value}`
+  const translated = t(key)
+  return translated === key ? value : translated
+}
 
 async function load() {
   loading.value = true
@@ -186,7 +204,7 @@ onMounted(() => void load())
       :title="t('settings.alerts.truncated', { scanned })"
     />
 
-    <el-table :data="items" v-loading="loading" size="small" row-key="eventId">
+    <el-table ref="alertTableRef" :data="items" v-loading="loading" size="small" row-key="eventId" :max-height="tableMaxHeight">
       <el-table-column prop="timestamp" :label="t('settings.alerts.columns.time')" width="170" />
       <el-table-column :label="t('settings.alerts.columns.severity')" width="100">
         <template #default="{ row }">
@@ -195,7 +213,11 @@ onMounted(() => void load())
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="alertType" :label="t('settings.alerts.columns.type')" width="190" />
+      <el-table-column :label="t('settings.alerts.columns.type')" width="190">
+        <template #default="{ row }">
+          {{ alertTypeLabel(row.alertType) }}
+        </template>
+      </el-table-column>
       <el-table-column :label="t('settings.alerts.columns.detail')" min-width="280">
         <template #default="{ row }">
           <div class="alert-title">{{ row.title || '—' }}</div>
@@ -213,15 +235,15 @@ onMounted(() => void load())
       </el-table-column>
       <el-table-column :label="t('settings.alerts.columns.actions')" width="180" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" size="small" :disabled="submitting"
+          <el-button link type="primary" size="small" :disabled="submitting || !canAck(row)"
             @click="acknowledge(row)">
             {{ t('settings.alerts.actions.ack') }}
           </el-button>
-          <el-button link type="warning" size="small" :disabled="submitting"
+          <el-button link type="warning" size="small" :disabled="submitting || !canMute(row)"
             @click="openMuteDialog(row)">
             {{ t('settings.alerts.actions.mute') }}
           </el-button>
-          <el-button link type="success" size="small" :disabled="submitting"
+          <el-button link type="success" size="small" :disabled="submitting || !canResolve(row)"
             @click="resolve(row)">
             {{ t('settings.alerts.actions.resolve') }}
           </el-button>

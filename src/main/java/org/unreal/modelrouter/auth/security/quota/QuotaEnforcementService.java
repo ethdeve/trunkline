@@ -861,6 +861,42 @@ public class QuotaEnforcementService {
     }
 
     /**
+     * 分组（虚拟模型池）维度的只读限额视图（配额告警扫描用，QA-1）。
+     *
+     * <p>与 {@link #readApiKeyQuota(String)} 对称：用 {@code Optional} 区分「池不存在 /
+     * 未配置限额」（empty）与「池存在」（present，哪怕限额全 0 = 不限），让告警扫描
+     * 不把配置缺失误判为「不限额」而静默跳过。</p>
+     *
+     * @param groupId 分组（池）名称
+     * @return 限额视图；解析器未装配 / 池不存在 / 读取异常时 empty
+     */
+    public Optional<GroupQuotaView> readGroupQuota(final String groupId) {
+        final QuotaLimitSet limits = resolveGroupLimit(groupId);
+        return limits == null ? Optional.empty() : Optional.of(new GroupQuotaView(limits));
+    }
+
+    /**
+     * 模型（实例）维度的只读限额视图（配额告警扫描用，QA-1）。
+     *
+     * <p>与 {@link #resolveModelLimit(String)} 对称的只读包装，保持三对象入口一致。</p>
+     *
+     * @param model 模型（实例）名称
+     * @return 限额视图；解析器未装配 / 模型不存在 / 读取异常时 empty
+     */
+    public Optional<ModelQuotaView> readModelQuota(final String model) {
+        final QuotaLimitSet limits = resolveModelLimit(model);
+        return limits == null ? Optional.empty() : Optional.of(new ModelQuotaView(limits));
+    }
+
+    /** 分组维度只读限额视图（QA-1 配额告警扫描）。 */
+    public record GroupQuotaView(QuotaLimitSet limits) {
+    }
+
+    /** 模型维度只读限额视图（QA-1 配额告警扫描）。 */
+    public record ModelQuotaView(QuotaLimitSet limits) {
+    }
+
+    /**
      * 按 API Key ID 解析限额配置（沿用管理侧 {@code ApiKeyQuotaService} 的索引方式）。
      *
      * @param apiKeyId API Key ID

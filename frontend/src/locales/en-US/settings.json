@@ -141,6 +141,14 @@
       "mutedUntil": "Mute until",
       "mutedUntilHint": "Muted alerts are hidden from the default list and reappear automatically after the deadline",
       "mutedUntilRequired": "Choose a mute deadline",
+      "alertTypes": {
+        "AUTH_FAILURE_SPIKE": "Auth failure spike",
+        "SUSPICIOUS_IP_ACTIVITY": "Suspicious IP activity",
+        "SANITIZATION_ANOMALY": "Sanitization anomaly",
+        "JWT_ANOMALY": "JWT anomaly",
+        "QUOTA_THRESHOLD_REACHED": "Quota · Threshold Reached",
+        "QUOTA_FORECAST_EXHAUST": "Quota · Exhaust Forecast"
+      },
       "status": {
         "OPEN": "Open",
         "ACK": "Acknowledged",
@@ -150,6 +158,7 @@
       "severity": {
         "ALL": "All",
         "HIGH": "High",
+        "WARNING": "Warning",
         "MEDIUM": "Medium",
         "LOW": "Low",
         "UNKNOWN": "Unknown"

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.auth.security.config.properties.ApiKey;
 import org.unreal.modelrouter.auth.security.dto.ApiKeyUpdateRequest;
 import org.unreal.modelrouter.auth.security.model.UsageStatistics;
+import org.unreal.modelrouter.auth.security.quota.QuotaAlertEvaluator;
 import org.unreal.modelrouter.auth.security.quota.QuotaLedgerService;
 import org.unreal.modelrouter.auth.security.quota.QuotaLimits;
 import org.unreal.modelrouter.auth.security.quota.QuotaUsage;
@@ -488,9 +489,13 @@ public class ApiKeyQuotaService {
                 ? (double) todayTokenUsage / dailyTokenLimit * 100
                 : -1;
 
-            double thresholdPercent = quotaAlertThreshold * 100;
-            alertTriggered = (dailyRequestUsagePercent >= 0 && dailyRequestUsagePercent >= thresholdPercent)
-                || (dailyTokenUsagePercent >= 0 && dailyTokenUsagePercent >= thresholdPercent);
+            // QA-1：判定口径统一到 QuotaAlertEvaluator（单一真相源）。
+            // 原实现 threshold=0 时 thresholdPercent=0、pct>=0 恒真会误触发；
+            // 统一口径下 threshold<=0 = 禁用告警（表单滑杆 0 即关），与告警扫描一致。
+            alertTriggered = QuotaAlertEvaluator.isThresholdTriggered(
+                    dailyRequestLimit, quotaAlertThreshold, todayRequestCount)
+                || QuotaAlertEvaluator.isThresholdTriggered(
+                    dailyTokenLimit, quotaAlertThreshold, todayTokenUsage);
         }
 
         /** 计算剩余量：限额为 0 表示不限制（-1），否则 max(0, limit - used) */

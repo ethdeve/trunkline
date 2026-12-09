@@ -141,6 +141,14 @@
       "mutedUntil": "静默至",
       "mutedUntilHint": "静默期内告警不显示在默认列表，到期后自动恢复",
       "mutedUntilRequired": "请选择静默到期时间",
+      "alertTypes": {
+        "AUTH_FAILURE_SPIKE": "认证失败突增",
+        "SUSPICIOUS_IP_ACTIVITY": "可疑 IP 活动",
+        "SANITIZATION_ANOMALY": "脱敏操作异常",
+        "JWT_ANOMALY": "JWT 令牌异常",
+        "QUOTA_THRESHOLD_REACHED": "配额告警 · 阈值达到",
+        "QUOTA_FORECAST_EXHAUST": "配额告警 · 触顶预测"
+      },
       "status": {
         "OPEN": "待处理",
         "ACK": "已确认",
@@ -150,6 +158,7 @@
       "severity": {
         "ALL": "全部",
         "HIGH": "高",
+        "WARNING": "警告",
         "MEDIUM": "中",
         "LOW": "低",
         "UNKNOWN": "未知"

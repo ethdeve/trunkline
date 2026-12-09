@@ -38,12 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("O12 定时任务分布式锁覆盖审计")
 class ScheduledTaskLockAuditTest {
 
-    /** 已知受 ScheduledTaskLock 保护的类（4 类 5 处：AuditLogCleanupTask×2 / ApiKeyRotationScheduler / SecurityLogArchiveService / SecurityAlertScheduler）。 */
+    /** 已知受 ScheduledTaskLock 保护的类（AuditLogCleanupTask×2 / ApiKeyRotationScheduler / SecurityLogArchiveService / SecurityAlertScheduler / QuotaAlertScheduler）。 */
     private static final Set<String> PROTECTED_CLASSES = Set.of(
             "org.unreal.modelrouter.auth.security.audit.AuditLogCleanupTask",
             "org.unreal.modelrouter.auth.security.service.ApiKeyRotationScheduler",
             "org.unreal.modelrouter.auth.security.service.SecurityLogArchiveService",
-            "org.unreal.modelrouter.monitor.monitoring.security.SecurityAlertScheduler"
+            "org.unreal.modelrouter.monitor.monitoring.security.SecurityAlertScheduler",
+            "org.unreal.modelrouter.monitor.monitoring.quota.QuotaAlertScheduler"
     );
 
     /**
