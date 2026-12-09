@@ -207,7 +207,24 @@ public record QuotaDimension(String tenantId, String apiKeyId, String userId, St
      * @return 归一化后的维度
      */
     public static QuotaDimension ofGroup(final String groupId) {
-        return new QuotaDimension(null, null, null, null, null, groupId);
+        return ofGroup(groupId, TENANT_SENTINEL);
+    }
+
+    /**
+     * 指定分组与归属租户的维度（多租户账本打标）。
+     *
+     * <p>与 {@link #ofGroup(String)} 的区别仅在于租户维度：本方法显式写入归属租户，
+     * 使分组桶账本行带正确 {@code tenant_id}、能被行级过滤器按租户读到。池名是
+     * 「租户内唯一、跨租户可重名」（{@code PoolSelector.poolsByTenant}），若仍用
+     * default 哨兵，A/B 两租户的同名池会写进同一条唯一键相同的账本行导致用量串号。
+     * 传 {@code null}/空串归一为 {@link #TENANT_SENTINEL}（单租户 default）。</p>
+     *
+     * @param groupId  分组（池）名称，可为 {@code null}
+     * @param tenantId 归属租户（来自请求属性 / TenantContextHolder）
+     * @return 归一化后的维度
+     */
+    public static QuotaDimension ofGroup(final String groupId, final String tenantId) {
+        return new QuotaDimension(tenantId, null, null, null, null, groupId);
     }
 
     /**
@@ -235,7 +252,23 @@ public record QuotaDimension(String tenantId, String apiKeyId, String userId, St
      * @return 归一化后的维度
      */
     public static QuotaDimension ofGroupAndModel(final String groupId, final String model) {
-        return new QuotaDimension(null, null, null, null, model, groupId);
+        return ofGroupAndModel(groupId, model, TENANT_SENTINEL);
+    }
+
+    /**
+     * 「分组 + 实例 + 租户」维度（成员桶多租户打标）。
+     *
+     * <p>与 {@link #ofGroupAndModel(String, String)} 的区别仅在于租户维度：选实例后补记的
+     * 成员桶行同样要带正确 {@code tenant_id}，否则跨租户同名池的成员明细会串号／读不到。
+     * 桶语义（分组桶 vs 成员桶互斥）与旧签名完全一致。</p>
+     *
+     * @param groupId  分组（池）名称，可为 {@code null}
+     * @param model    实例名称，可为 {@code null}
+     * @param tenantId 归属租户，来自请求属性（成员桶补记在 boundedElastic 线程，ThreadLocal 已丢失）
+     * @return 归一化后的维度
+     */
+    public static QuotaDimension ofGroupAndModel(final String groupId, final String model, final String tenantId) {
+        return new QuotaDimension(tenantId, null, null, null, model, groupId);
     }
 
     /**
@@ -245,7 +278,22 @@ public record QuotaDimension(String tenantId, String apiKeyId, String userId, St
      * @return 归一化后的维度
      */
     public static QuotaDimension ofModel(final String model) {
-        return new QuotaDimension(null, null, null, null, model, null);
+        return ofModel(model, TENANT_SENTINEL);
+    }
+
+    /**
+     * 指定模型与归属租户的维度（模型桶多租户打标）。
+     *
+     * <p>与 {@link #ofModel(String)} 的区别仅在于租户维度：厂商模型（实例）维度的账本行
+     * 同样要带正确 {@code tenant_id}，避免跨租户同名实例串号。传 {@code null}/空串归一为
+     * {@link #TENANT_SENTINEL}。</p>
+     *
+     * @param model    模型（实例）名称，可为 {@code null}
+     * @param tenantId 归属租户，来自请求属性
+     * @return 归一化后的维度
+     */
+    public static QuotaDimension ofModel(final String model, final String tenantId) {
+        return new QuotaDimension(tenantId, null, null, null, model, null);
     }
 
     /**

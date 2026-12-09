@@ -166,6 +166,21 @@ public interface QuotaLedgerRepository extends JpaRepository<QuotaLedgerEntity, 
     int deleteByGroupId(@Param("groupId") String groupId);
 
     /**
+     * 删除指定租户某分组的全部账本行（多租户隔离重置）。
+     *
+     * <p>非 default 租户按 (groupId, tenantId) 精确删除；default 场景调用方走
+     * {@link #deleteByGroupId(String)} 不过滤，兼容存量 default 行。</p>
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户
+     * @return 删除行数
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM QuotaLedgerEntity q WHERE q.groupId = :groupId AND q.tenantId = :tenantId")
+    int deleteByGroupIdAndTenantId(@Param("groupId") String groupId, @Param("tenantId") String tenantId);
+
+    /**
      * 删除某个模型（已接入模型 / 实例）的全部账本行（模型配额重置）。
      *
      * @param model 模型（实例）名称
@@ -175,6 +190,21 @@ public interface QuotaLedgerRepository extends JpaRepository<QuotaLedgerEntity, 
     @Transactional
     @Query("DELETE FROM QuotaLedgerEntity q WHERE q.model = :model")
     int deleteByModel(@Param("model") String model);
+
+    /**
+     * 删除指定租户某模型的全部账本行（多租户隔离版）。
+     *
+     * <p>与 {@link #deleteByModel(String)} 的 default 通配口径一致：调用方显式传 default
+     * 时不过滤租户，兼容存量 default 行。</p>
+     *
+     * @param model    模型（实例）名称
+     * @param tenantId 归属租户
+     * @return 删除行数
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM QuotaLedgerEntity q WHERE q.model = :model AND q.tenantId = :tenantId")
+    int deleteByModelAndTenantId(@Param("model") String model, @Param("tenantId") String tenantId);
 
     /**
      * 删除指定窗口类型中早于截止时间的账本行（保留期清理）。

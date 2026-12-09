@@ -108,6 +108,20 @@ public interface QuotaCounterBackend {
     }
 
     /**
+     * 删除指定租户某分组的全部计数（多租户隔离版）。
+     *
+     * <p>默认实现忽略租户、转发到旧签名——兼容不感知租户的后端实现；感知租户的后端
+     * （如 Redis，key 首段为租户）应覆写本方法按租户精确删除。</p>
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户
+     * @return 删除的桶数量
+     */
+    default Mono<Long> resetByGroup(final String groupId, final String tenantId) {
+        return resetByGroup(groupId);
+    }
+
+    /**
      * 删除某个模型（已接入模型 / 实例）的全部计数（模型配额重置）。
      *
      * @param model 模型（实例）名称
@@ -115,6 +129,20 @@ public interface QuotaCounterBackend {
      */
     default Mono<Long> resetByModel(final String model) {
         return Mono.just(0L);
+    }
+
+    /**
+     * 删除指定租户某模型的全部计数（多租户隔离版）。
+     *
+     * <p>默认实现忽略租户、转发到旧签名——兼容不感知租户的后端实现；感知租户的后端
+     * （如 Redis，key 首段为租户）应覆写本方法按租户精确删除。</p>
+     *
+     * @param model    模型（实例）名称
+     * @param tenantId 归属租户
+     * @return 删除的桶数量
+     */
+    default Mono<Long> resetByModel(final String model, final String tenantId) {
+        return resetByModel(model);
     }
 
     /**

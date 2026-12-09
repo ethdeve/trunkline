@@ -300,22 +300,25 @@ public class QuotaMonitoringController {
         final List<Map<String, Object>> results = new ArrayList<>();
 
         // 分组视图：返回「分组含组内明细」，聚合行与明细行口径互斥
+        // 租户隔离（2026-12-09 评审补漏）：必须把 tenantId 透传到分组口径，
+        // 否则跨租户同名池的聚合行与成员桶会一起返回（matchesTenant 对 default 通配）。
+        // 调用方缺省 tenantId 仍为通配——管理台既有「全租户观测」语义逐字不变。
         if (groupId != null && !groupId.isBlank()) {
             if (model != null && !model.isBlank()) {
                 // 指定模型：只返回该实例的组内明细行
-                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(groupId)) {
+                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(groupId, tenantId)) {
                     if (targetWindows.contains(usage.window()) && model.equals(usage.dimension().model())) {
                         results.add(usageToMap(usage, SCOPE_MEMBER));
                     }
                 }
             } else {
                 // 未指定模型：聚合行（分组总用量）+ 组内明细行（按实例拆分）
-                for (final QuotaUsage usage : ledgerService.usageByGroupAggregate(groupId)) {
+                for (final QuotaUsage usage : ledgerService.usageByGroupAggregate(groupId, tenantId)) {
                     if (targetWindows.contains(usage.window())) {
                         results.add(usageToMap(usage, SCOPE_GROUP));
                     }
                 }
-                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(groupId)) {
+                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(groupId, tenantId)) {
                     if (targetWindows.contains(usage.window())) {
                         results.add(usageToMap(usage, SCOPE_MEMBER));
                     }

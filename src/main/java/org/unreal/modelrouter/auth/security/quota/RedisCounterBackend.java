@@ -227,6 +227,26 @@ public final class RedisCounterBackend implements QuotaCounterBackend {
     }
 
     @Override
+    public Mono<Long> resetByGroup(final String groupId, final String tenantId) {
+        // default 租户（单租户 / 存量）走旧逻辑不过滤租户段；非 default 按 key 首段精确匹配
+        if (tenantId == null || tenantId.isEmpty()
+                || QuotaDimension.TENANT_SENTINEL.equals(tenantId)) {
+            return resetByGroup(groupId);
+        }
+        if (groupId == null || groupId.isEmpty()) {
+            return Mono.just(0L);
+        }
+        final String tenantSegment = sanitize(tenantId);
+        final String groupSegment = sanitize(groupId);
+        final String pattern = properties.distributedKeyPrefix() + ':' + tenantSegment + ":*:*:*:" + groupSegment + ":*:*";
+        return deleteMatching(pattern, key -> {
+            final String[] segments = segmentsOf(key);
+            return segments != null && segments.length == KEY_SEGMENTS
+                    && tenantSegment.equals(segments[0]) && groupSegment.equals(segments[5]);
+        });
+    }
+
+    @Override
     public Mono<Long> resetByModel(final String model) {
         if (model == null || model.isEmpty()) {
             return Mono.just(0L);
@@ -240,6 +260,29 @@ public final class RedisCounterBackend implements QuotaCounterBackend {
         return deleteMatching(pattern, key -> {
             final String[] segments = segmentsOf(key);
             return segments != null && modelSegment.equals(segments[4]);
+        });
+    }
+
+    @Override
+    public Mono<Long> resetByModel(final String model, final String tenantId) {
+        // default / 空租户退回无租户版：兼容单租户与存量 default 行
+        if (tenantId == null || tenantId.isEmpty()
+                || QuotaDimension.TENANT_SENTINEL.equals(tenantId)) {
+            return resetByModel(model);
+        }
+        if (model == null || model.isEmpty()) {
+            return Mono.just(0L);
+        }
+        final String tenantSegment = sanitize(tenantId);
+        final String modelSegment = sanitize(model);
+        // 与无租户版同款单模式：末段通配跨冒号，一次覆盖 7 段（旧）与 8 段（新）格式，
+        // 避免两套模式互相重叠导致同一 key 被删除两次、计数翻倍。
+        final String pattern = properties.distributedKeyPrefix() + ':' + tenantSegment
+                + ":*:*:*:" + modelSegment + ":*";
+        return deleteMatching(pattern, key -> {
+            final String[] segments = segmentsOf(key);
+            return segments != null && tenantSegment.equals(segments[0])
+                    && modelSegment.equals(segments[4]);
         });
     }
 

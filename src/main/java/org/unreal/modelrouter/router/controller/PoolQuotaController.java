@@ -20,6 +20,7 @@ import org.unreal.modelrouter.auth.security.quota.QuotaLedgerService;
 import org.unreal.modelrouter.auth.security.quota.QuotaLimitSet;
 import org.unreal.modelrouter.auth.security.quota.QuotaUsage;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
+import org.unreal.modelrouter.enterprise.config.TenantContextHolder;
 import org.unreal.modelrouter.router.pool.PoolSelector;
 import org.unreal.modelrouter.router.pool.model.PoolDefinition;
 import reactor.core.publisher.Mono;
@@ -95,6 +96,9 @@ public class PoolQuotaController {
                     + "usage 为分组聚合口径，members 为组内按实例拆分的明细")
     public Mono<RouterResponse<Map<String, Object>>> getPoolQuotaUsage(
             @PathVariable("poolName") final String poolName) {
+        // 租户必须在进入 boundedElastic 前、事件循环线程上捕获：TenantContextHolder 的
+        // ThreadLocal 切到 boundedElastic 后丢失（回落 default 会让多租户读成通配）。
+        final String tenantId = TenantContextHolder.currentTenantId();
         return Mono.fromCallable(() -> {
             final PoolDefinition pool = requirePool(poolName);
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -105,7 +109,7 @@ public class PoolQuotaController {
             final List<Map<String, Object>> members = new ArrayList<>();
             if (ledgerService.isEnabled()) {
                 // 分组聚合口径：只统计分组桶行（model 为空），与分组级限额判定口径一致
-                for (final QuotaUsage usage : ledgerService.usageByGroupAggregate(poolName)) {
+                for (final QuotaUsage usage : ledgerService.usageByGroupAggregate(poolName, tenantId)) {
                     final Map<String, Object> row = new LinkedHashMap<>();
                     row.put("window", usage.window().name());
                     row.put("windowStart", usage.windowStart().toString());
@@ -114,7 +118,7 @@ public class PoolQuotaController {
                     usages.add(row);
                 }
                 // 组内明细口径：只统计成员桶行（model = 实例名），与聚合口径互斥
-                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(poolName)) {
+                for (final QuotaUsage usage : ledgerService.usageByGroupMembers(poolName, tenantId)) {
                     final Map<String, Object> row = new LinkedHashMap<>();
                     row.put("model", usage.dimension().model());
                     row.put("window", usage.window().name());
@@ -144,9 +148,11 @@ public class PoolQuotaController {
             description = "重置指定分组（池）在全部窗口的请求数/Token 计数")
     public Mono<RouterResponse<Map<String, Object>>> resetPoolQuota(
             @PathVariable("poolName") final String poolName) {
+        // 与 getPoolQuotaUsage 同：租户在事件循环线程捕获，避免切到 boundedElastic 后丢失
+        final String tenantId = TenantContextHolder.currentTenantId();
         return Mono.fromCallable(() -> {
             requirePool(poolName);
-            final int cleared = ledgerService.resetByDimension(QuotaDimension.ofGroup(poolName));
+            final int cleared = ledgerService.resetByDimension(QuotaDimension.ofGroup(poolName, tenantId));
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("poolName", poolName);
             result.put("cleared", cleared);

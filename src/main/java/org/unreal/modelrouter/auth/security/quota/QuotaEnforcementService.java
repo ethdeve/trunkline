@@ -432,11 +432,15 @@ public class QuotaEnforcementService {
                 }
 
                 if (groupId != null && !groupId.isEmpty()) {
-                    dimensions.add(QuotaDimension.ofGroup(groupId));
+                    // 多租户隔离：池名租户内唯一、跨租户可重名，分组桶必须带归属租户
+                    // （否则 A/B 同名池的账本唯一键前两项相同 → 写进同一行串号）。
+                    // tenantId 已在上方从请求属性 / ThreadLocal 解析，与 API Key 维度同源。
+                    dimensions.add(QuotaDimension.ofGroup(groupId, tenantId));
                     limits.add(resolveGroupLimit(groupId));
                 }
                 if (model != null && !model.isEmpty()) {
-                    dimensions.add(QuotaDimension.ofModel(model));
+                    // 模型桶同理打租户标，避免跨租户同名实例串号
+                    dimensions.add(QuotaDimension.ofModel(model, tenantId));
                     limits.add(resolveModelLimit(model));
                 }
 

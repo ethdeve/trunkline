@@ -919,10 +919,10 @@ public class QuotaLedgerService {
             return 0;
         }
         if (scope.groupId() != null && !scope.groupId().isEmpty()) {
-            return resetByGroupId(scope.groupId());
+            return resetByGroupId(scope.groupId(), scope.tenantId());
         }
         if (scope.model() != null && !scope.model().isEmpty()) {
-            return resetByModel(scope.model());
+            return resetByModel(scope.model(), scope.tenantId());
         }
         if (scope.apiKeyId() != null && !scope.apiKeyId().isEmpty()) {
             return reset(scope.apiKeyId());
@@ -937,24 +937,48 @@ public class QuotaLedgerService {
      * @return 清理条数
      */
     private int resetByGroupId(final String groupId) {
-        int cleared = localBackend.resetLocalByGroupId(groupId);
+        return resetByGroupId(groupId, QuotaDimension.TENANT_SENTINEL);
+    }
+
+    /**
+     * 重置指定租户某分组的全部账本（本地槽位 + 数据库快照 + 分布式计数）。
+     *
+     * <p>{@code tenantId} 为 default 时三层均退化为不过滤租户（清全部同名池）——兼容
+     * 单租户与存量 default 行；非 default 时只清该租户的槽位 / 行 / Redis key。</p>
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户
+     * @return 清理条数
+     */
+    private int resetByGroupId(final String groupId, final String tenantId) {
+        final boolean tenantScoped = tenantId != null && !tenantId.isEmpty()
+                && !QuotaDimension.TENANT_SENTINEL.equals(tenantId);
+        int cleared = tenantScoped
+                ? localBackend.resetLocalByGroupId(groupId, tenantId)
+                : localBackend.resetLocalByGroupId(groupId);
         try {
-            cleared += repository.deleteByGroupId(groupId);
+            cleared += tenantScoped
+                    ? repository.deleteByGroupIdAndTenantId(groupId, tenantId)
+                    : repository.deleteByGroupId(groupId);
         } catch (Exception e) {
-            log.warn("配额账本 reset(分组) 删除数据库快照失败（本地槽位已清空）: groupId={}, error={}", groupId, e.toString());
+            log.warn("配额账本 reset(分组) 删除数据库快照失败（本地槽位已清空）: groupId={}, tenantId={}, error={}",
+                    groupId, tenantId, e.toString());
         }
         if (distributed) {
             try {
-                cleared += (int) nullToZero(executeRedis(() -> distributedBackend.resetByGroup(groupId)));
+                cleared += (int) nullToZero(executeRedis(() -> tenantScoped
+                        ? distributedBackend.resetByGroup(groupId, tenantId)
+                        : distributedBackend.resetByGroup(groupId)));
             } catch (Exception e) {
                 final String reason = classify(e);
                 metrics.recordDegradation(reason);
                 markDegraded(reason);
-                log.warn("配额账本 reset(分组) 删除分布式计数失败（本地槽位与快照已清空）: groupId={}, reason={}, error={}",
-                    groupId, reason, e.toString());
+                log.warn("配额账本 reset(分组) 删除分布式计数失败（本地槽位与快照已清空）: groupId={}, tenantId={}, reason={}, error={}",
+                    groupId, tenantId, reason, e.toString());
             }
         }
-        log.info("配额账本已重置(分组): groupId={}, 清理条数={}, backend={}", groupId, cleared, backendName());
+        log.info("配额账本已重置(分组): groupId={}, tenantId={}, 清理条数={}, backend={}",
+                groupId, tenantId, cleared, backendName());
         return cleared;
     }
 
@@ -965,24 +989,48 @@ public class QuotaLedgerService {
      * @return 清理条数
      */
     private int resetByModel(final String model) {
-        int cleared = localBackend.resetLocalByModel(model);
+        return resetByModel(model, QuotaDimension.TENANT_SENTINEL);
+    }
+
+    /**
+     * 重置指定租户某模型的全部账本（本地槽位 + 数据库快照 + 分布式计数）。
+     *
+     * <p>{@code tenantId} 为 default / null / 空串时三层均退化为不过滤租户——兼容
+     * 单租户与存量 default 行；非 default 时只清该租户的槽位 / 行 / Redis key。</p>
+     *
+     * @param model    模型（实例）名称
+     * @param tenantId 归属租户
+     * @return 清理条数
+     */
+    private int resetByModel(final String model, final String tenantId) {
+        final boolean tenantScoped = tenantId != null && !tenantId.isEmpty()
+                && !QuotaDimension.TENANT_SENTINEL.equals(tenantId);
+        int cleared = tenantScoped
+                ? localBackend.resetLocalByModel(model, tenantId)
+                : localBackend.resetLocalByModel(model);
         try {
-            cleared += repository.deleteByModel(model);
+            cleared += tenantScoped
+                    ? repository.deleteByModelAndTenantId(model, tenantId)
+                    : repository.deleteByModel(model);
         } catch (Exception e) {
-            log.warn("配额账本 reset(模型) 删除数据库快照失败（本地槽位已清空）: model={}, error={}", model, e.toString());
+            log.warn("配额账本 reset(模型) 删除数据库快照失败（本地槽位已清空）: model={}, tenantId={}, error={}",
+                    model, tenantId, e.toString());
         }
         if (distributed) {
             try {
-                cleared += (int) nullToZero(executeRedis(() -> distributedBackend.resetByModel(model)));
+                cleared += (int) nullToZero(executeRedis(() -> tenantScoped
+                        ? distributedBackend.resetByModel(model, tenantId)
+                        : distributedBackend.resetByModel(model)));
             } catch (Exception e) {
                 final String reason = classify(e);
                 metrics.recordDegradation(reason);
                 markDegraded(reason);
-                log.warn("配额账本 reset(模型) 删除分布式计数失败（本地槽位与快照已清空）: model={}, reason={}, error={}",
-                    model, reason, e.toString());
+                log.warn("配额账本 reset(模型) 删除分布式计数失败（本地槽位与快照已清空）: model={}, tenantId={}, reason={}, error={}",
+                        model, tenantId, reason, e.toString());
             }
         }
-        log.info("配额账本已重置(模型): model={}, 清理条数={}, backend={}", model, cleared, backendName());
+        log.info("配额账本已重置(模型): model={}, tenantId={}, 清理条数={}, backend={}",
+                model, tenantId, cleared, backendName());
         return cleared;
     }
 
@@ -1028,11 +1076,24 @@ public class QuotaLedgerService {
      * @return 用量列表（按窗口类型、窗口起点降序排序）
      */
     public List<QuotaUsage> usageByGroupAggregate(final String groupId) {
+        return usageByGroupAggregate(groupId, QuotaDimension.TENANT_SENTINEL);
+    }
+
+    /**
+     * 查询指定租户某分组的聚合用量（多租户隔离版）。
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户；{@code default} 视为通配（兼容存量行与单租户）
+     * @return 用量列表
+     */
+    public List<QuotaUsage> usageByGroupAggregate(final String groupId, final String tenantId) {
         if (!isEnabled() || groupId == null || groupId.isEmpty()) {
             return List.of();
         }
-        return usageByScope(QuotaDimension.ofGroup(groupId),
-            dimension -> groupId.equals(dimension.groupId()) && dimension.model().isEmpty());
+        return usageByScope(QuotaDimension.ofGroup(groupId, tenantId),
+            dimension -> groupId.equals(dimension.groupId())
+                    && dimension.model().isEmpty()
+                    && matchesTenant(dimension, tenantId));
     }
 
     /**
@@ -1046,11 +1107,24 @@ public class QuotaLedgerService {
      * @return 用量列表（按窗口类型、窗口起点降序排序）
      */
     public List<QuotaUsage> usageByGroupMembers(final String groupId) {
+        return usageByGroupMembers(groupId, QuotaDimension.TENANT_SENTINEL);
+    }
+
+    /**
+     * 查询指定租户某分组的组内明细用量（多租户隔离版）。
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户；{@code default} 视为通配（兼容存量行与单租户）
+     * @return 用量列表
+     */
+    public List<QuotaUsage> usageByGroupMembers(final String groupId, final String tenantId) {
         if (!isEnabled() || groupId == null || groupId.isEmpty()) {
             return List.of();
         }
-        return usageByScope(QuotaDimension.ofGroup(groupId),
-            dimension -> groupId.equals(dimension.groupId()) && !dimension.model().isEmpty());
+        return usageByScope(QuotaDimension.ofGroup(groupId, tenantId),
+            dimension -> groupId.equals(dimension.groupId())
+                    && !dimension.model().isEmpty()
+                    && matchesTenant(dimension, tenantId));
     }
 
     /**
@@ -1149,6 +1223,12 @@ public class QuotaLedgerService {
      * @return 全部非空字段均相等时返回 {@code true}
      */
     private static boolean matchesScope(final QuotaDimension dimension, final QuotaDimension scope) {
+        // 租户维度：scope 指定非 default 租户时精确匹配，default 哨兵视为通配。
+        // 通配语义是兼容关键——存量账本行 tenant_id 全是 default、单租户查询 scope 也是 default，
+        // 若 default 参与精确匹配会把这些行全过滤掉导致读数归零。
+        if (!matchesTenant(dimension, scope.tenantId())) {
+            return false;
+        }
         if (!scope.apiKeyId().isEmpty() && !scope.apiKeyId().equals(dimension.apiKeyId())) {
             return false;
         }
@@ -1160,6 +1240,27 @@ public class QuotaLedgerService {
         }
         // 指定了分组但未指定模型：只命中分组桶行（model 为空），排除组内成员明细行
         return scope.groupId().isEmpty() || dimension.model().isEmpty();
+    }
+
+    /**
+     * 租户维度匹配：scope 指定非 default 租户时精确匹配，default 哨兵视为通配（不过滤）。
+     *
+     * <p><b>为什么 default 是通配而非精确值</b>：多租户租户隔离漏洞修复前落库的存量账本行
+     * {@code tenant_id} 全是 {@code default}；单租户 / 社区版运行实例以及未传租户的老调用点
+     * 构造的 scope 也是 default。若 default 参与精确匹配，这些行会被全部过滤掉 → 读数归零。
+     * 因此仅当 scope 显式带非 default 租户（多租户场景）时才按租户精确隔离；default 通配保持
+     * 单租户行为逐字不变，存量行自然过期后自动消失。</p>
+     *
+     * @param dimension 账本行维度
+     * @param tenantScope 查询 scope 的租户（{@code default} / null / 空串均视为通配）
+     * @return 租户匹配时 {@code true}
+     */
+    private static boolean matchesTenant(final QuotaDimension dimension, final String tenantScope) {
+        if (tenantScope == null || tenantScope.isEmpty()
+                || QuotaDimension.TENANT_SENTINEL.equals(tenantScope)) {
+            return true;
+        }
+        return tenantScope.equals(dimension.tenantId());
     }
 
     /**

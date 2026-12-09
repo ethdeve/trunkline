@@ -326,6 +326,19 @@ public final class QuotaReservation {
     }
 
     /**
+     * 本次预留的归属租户（2026-12-09 评审补强）。
+     *
+     * <p>显式暴露租户，避免调用方依赖「首维度恒为 {@code ofApiKey(keyId, tenantId)}」这一
+     * 隐式契约——后续维度顺序调整时，选实例后的成员桶 / 模型桶取租户的调用点无需跟着改。
+     * 凭据随请求跨线程传递，取值不依赖 ThreadLocal。</p>
+     *
+     * @return 租户 ID（缺省为 {@link QuotaDimension#TENANT_SENTINEL}）
+     */
+    public String tenantId() {
+        return dimension().tenantId();
+    }
+
+    /**
      * 是否已完成结算（成功或回滚）。
      *
      * @return 已结算返回 {@code true}

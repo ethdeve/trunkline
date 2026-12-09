@@ -280,16 +280,52 @@ public final class LocalCounterBackend implements QuotaCounterBackend {
     }
 
     /**
+     * 删除指定租户某分组的全部本地槽位（多租户隔离版）。
+     *
+     * <p>{@code tenantId} 为 {@code default} 时退化为不过滤（清全部同名池槽位）——兼容
+     * 单租户与存量 default 槽位；非 default 时只清该租户的槽位。</p>
+     *
+     * @param groupId  分组（池）名称
+     * @param tenantId 归属租户
+     * @return 删除的槽位数
+     */
+    public int resetLocalByGroupId(final String groupId, final String tenantId) {
+        if (groupId == null || groupId.isEmpty()) {
+            return 0;
+        }
+        final boolean tenantScoped = tenantId != null && !tenantId.isEmpty()
+                && !QuotaDimension.TENANT_SENTINEL.equals(tenantId);
+        return resetLocalMatching(key -> groupId.equals(key.dimension().groupId())
+                && (!tenantScoped || tenantId.equals(key.dimension().tenantId())));
+    }
+
+    /**
      * 删除某个模型（已接入模型 / 实例）的全部本地槽位。
      *
      * @param model 模型（实例）名称
      * @return 删除的槽位数
      */
     public int resetLocalByModel(final String model) {
+        return resetLocalByModel(model, QuotaDimension.TENANT_SENTINEL);
+    }
+
+    /**
+     * 删除指定租户某模型的全部本地槽位（多租户隔离版）。
+     *
+     * <p>{@code tenantId} 为 default / null / 空串时退化为不过滤租户——兼容单租户与存量槽位。</p>
+     *
+     * @param model    模型（实例）名称
+     * @param tenantId 归属租户
+     * @return 删除的槽位数
+     */
+    public int resetLocalByModel(final String model, final String tenantId) {
         if (model == null || model.isEmpty()) {
             return 0;
         }
-        return resetLocalMatching(key -> model.equals(key.dimension().model()));
+        final boolean tenantScoped = tenantId != null && !tenantId.isEmpty()
+                && !QuotaDimension.TENANT_SENTINEL.equals(tenantId);
+        return resetLocalMatching(key -> model.equals(key.dimension().model())
+                && (!tenantScoped || tenantId.equals(key.dimension().tenantId())));
     }
 
     /**

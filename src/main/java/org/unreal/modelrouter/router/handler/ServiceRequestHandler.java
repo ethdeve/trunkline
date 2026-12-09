@@ -1049,7 +1049,11 @@ public class ServiceRequestHandler {
             // 未命中任何分组：不是分组路由（规则锁定实例等内部路径），不补记维度
             return;
         }
-        reservation.appendDimension(QuotaDimension.ofGroupAndModel(groupId, instanceName));
+        // 成员桶补记发生在 boundedElastic 线程（TenantContextHolder ThreadLocal 已丢失），
+        // 租户从预留凭据显式取（QuotaReservation.tenantId()）——它与分组桶写入时
+        // 解析的是同一个租户，随凭据跨线程传递，保证成员桶与分组桶租户完全一致。
+        final String tenantId = reservation.tenantId();
+        reservation.appendDimension(QuotaDimension.ofGroupAndModel(groupId, instanceName, tenantId));
     }
 
     /**
@@ -1096,8 +1100,10 @@ public class ServiceRequestHandler {
             // 未配置额度/限速：没有可判定的限制，不建模型维度账本行
             return Optional.empty();
         }
+        // 厂商模型桶同成员桶：租户从预留凭据显式取，避免 boundedElastic 线程 ThreadLocal 丢失
+        final String tenantId = reservation.tenantId();
         final Optional<QuotaLimitViolation> violation =
-                reservation.appendDimensionWithLimits(QuotaDimension.ofModel(instanceName), limits);
+                reservation.appendDimensionWithLimits(QuotaDimension.ofModel(instanceName, tenantId), limits);
         if (violation.isPresent()) {
             logger.warn("厂商模型额度超限，返回 429: model={}, {}",
                     instanceName, violation.get().describeDetailed());

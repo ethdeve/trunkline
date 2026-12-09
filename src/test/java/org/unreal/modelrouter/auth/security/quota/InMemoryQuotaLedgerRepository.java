@@ -152,9 +152,24 @@ public final class InMemoryQuotaLedgerRepository implements InvocationHandler {
                               final LocalDateTime windowStart,
                               final long requests,
                               final long tokens) {
+        seedWithGroupAndTenant(QuotaDimension.TENANT_SENTINEL, groupId, apiKeyId, userId,
+                serviceType, model, windowType, windowStart, requests, tokens);
+    }
+
+    /** 带归属租户的 seed（多租户隔离测试用）。 */
+    public void seedWithGroupAndTenant(final String tenantId,
+                                       final String groupId,
+                                       final String apiKeyId,
+                                       final String userId,
+                                       final String serviceType,
+                                       final String model,
+                                       final String windowType,
+                                       final LocalDateTime windowStart,
+                                       final long requests,
+                                       final long tokens) {
         final QuotaLedgerEntity entity = QuotaLedgerEntity.builder()
             .id(nextId++)
-            .tenantId(QuotaDimension.TENANT_SENTINEL)
+            .tenantId(tenantId)
             .apiKeyId(apiKeyId)
             .userId(userId)
             .serviceType(serviceType)
@@ -204,8 +219,12 @@ public final class InMemoryQuotaLedgerRepository implements InvocationHandler {
                 return deleteByApiKeyId((String) args[0]);
             case "deleteByGroupId":
                 return deleteByGroupId((String) args[0]);
+            case "deleteByGroupIdAndTenantId":
+                return deleteByGroupIdAndTenantId((String) args[0], (String) args[1]);
             case "deleteByModel":
                 return deleteByModel((String) args[0]);
+            case "deleteByModelAndTenantId":
+                return deleteByModelAndTenantId((String) args[0], (String) args[1]);
             case "deleteExpired":
                 return deleteExpired((String) args[0], (LocalDateTime) args[1]);
             case "save":
@@ -285,10 +304,34 @@ public final class InMemoryQuotaLedgerRepository implements InvocationHandler {
         return keys.size();
     }
 
+    private int deleteByGroupIdAndTenantId(final String groupId, final String tenantId) {
+        final List<String> keys = new ArrayList<>();
+        for (final Map.Entry<String, QuotaLedgerEntity> entry : rows.entrySet()) {
+            final QuotaLedgerEntity e = entry.getValue();
+            if (groupId.equals(e.getGroupId()) && tenantId.equals(e.getTenantId())) {
+                keys.add(entry.getKey());
+            }
+        }
+        keys.forEach(rows::remove);
+        return keys.size();
+    }
+
     private int deleteByModel(final String model) {
         final List<String> keys = new ArrayList<>();
         for (final Map.Entry<String, QuotaLedgerEntity> entry : rows.entrySet()) {
             if (model.equals(entry.getValue().getModel())) {
+                keys.add(entry.getKey());
+            }
+        }
+        keys.forEach(rows::remove);
+        return keys.size();
+    }
+
+    private int deleteByModelAndTenantId(final String model, final String tenantId) {
+        final List<String> keys = new ArrayList<>();
+        for (final Map.Entry<String, QuotaLedgerEntity> entry : rows.entrySet()) {
+            final QuotaLedgerEntity e = entry.getValue();
+            if (model.equals(e.getModel()) && tenantId.equals(e.getTenantId())) {
                 keys.add(entry.getKey());
             }
         }
