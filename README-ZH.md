@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/当前版本-0.2.5-blue?style=flat-square" alt="版本 0.2.5">
+  <img src="https://img.shields.io/badge/当前版本-0.3.0-blue?style=flat-square" alt="版本 0.3.0">
   <img src="https://img.shields.io/badge/开源协议-Apache--2.0-green?style=flat-square" alt="Apache 2.0">
 </p>
 
@@ -49,9 +49,9 @@
 - **智能** —— 自动帮您挑模型、省钱、省时间；
 - **安全** —— 权限、脱敏、留痕都在，让企业放心用。
 
-## 现在已经能用（v0.2.5）
+## 现在已经能用（v0.3.0）
 
-Trunkline 不是概念演示。下面这些能力在 **0.2.5 版本里已经可以实际使用**：
+Trunkline 不是概念演示。下面这些能力在 **0.3.0 版本里已经可以实际使用**：
 
 **日常调用，一个入口就够了**
 - 不管模型在您自己的机器上还是云端，应用只认一个地址；已经用 OpenAI 方式写好的程序，把连接地址换成 Trunkline 就能跑，原来的代码基本不用动。
@@ -73,11 +73,6 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.5 版本里已经可�
 - 三步初始化向导，没有默认账号、默认密码，装完自己设，别人拿不到现成入口。
 - 控制台说人话，分「我的 / 团队 / 系统」三块：员工看自己的，运维管团队，管理员管全局。
 - 改配置即时生效，不用重启服务；界面支持亮色/暗色和中英双语。
-
-**0.2.0 新增**
-- 内置主流模型的能力画像，可按厂商 / 用途查看筛选，现场也能通过 SPI 覆盖基线数据。
-- 场景向导按用途一键生成模型池与路由规则，支持先预览再应用，生成结果可直接用于真实调用。
-- 新增置顶「平台总览」页，汇总平台指标、用量趋势与按用户 / 部门的月度排行。
 
 ## 界面长这样
 
@@ -115,7 +110,7 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.5 版本里已经可�
 
 ## 整体规划
 
-下面是 Trunkline 的整体规划。其中不少能力在 0.2.5 已经可用（见上一节）；标着「待补 / 待建 / 规划中」的，是后续版本要补齐的部分。
+下面是 Trunkline 的整体规划。其中不少能力在 0.3.0 已经可用（见上一节）；标着「待补 / 待建 / 规划中」的，是后续版本要补齐的部分。
 
 ### 一、易用层：配得快
 
@@ -151,11 +146,11 @@ Trunkline 不是概念演示。下面这些能力在 **0.2.5 版本里已经可�
 |------|-----------|---------|
 | 用量可观测 | 每个模型用了多少 token，明明白白 | 已有 |
 | 效果评测台 | 让模型们自动跑分比一比，用数据说话 | 待建 |
-| 智能告警诊断 | 不只告诉您「坏了」，还说清楚为什么坏 | 已有基础 |
+| 智能告警诊断 | 不只告诉您「坏了」，还说清楚为什么坏 | 0.3.0 起提供：告警可筛选、可处理，额度快用完会提前提醒 |
 | MCP / 工具网关 | 把各种工具能力统一接进来 | 待建 |
 | 多语言 SDK / 开放 API | 各种编程语言都能方便地接入 | 规划中 |
 
-> 以上「目前进度」是 0.2.5 版本的实际状况，会随版本更新。
+> 以上「目前进度」是 0.3.0 版本的实际状况，会随版本更新。
 
 ## 怎么装、怎么开始用
 
@@ -172,12 +167,12 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 
 | 您的电脑 | 下载这个文件 | 怎么打开 |
 |---------|-------------|---------|
-| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.2.5-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
-| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.2.5-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
-| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.2.5-macos-arm64.tar.gz` | 解压后双击 `start.command` |
-| Mac（Intel 芯片） | `Trunkline-0.2.5-macos-x64.tar.gz` | 解压后双击 `start.command` |
-| Linux（x64） | `Trunkline-0.2.5-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
-| Linux（ARM / aarch64） | `Trunkline-0.2.5-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
+| Windows（多数台式机 / 笔记本，x64） | `Trunkline-0.3.0-win-x64-portable.zip` | 解压后双击 `Trunkline.exe` |
+| Windows（骁龙 Copilot+ PC、Surface 等 ARM 机型） | `Trunkline-0.3.0-win-arm64-portable.zip` | 解压后双击 `启动.bat` |
+| Mac（Apple 芯片 M1/M2/M3/M4） | `Trunkline-0.3.0-macos-arm64.tar.gz` | 解压后双击 `start.command` |
+| Mac（Intel 芯片） | `Trunkline-0.3.0-macos-x64.tar.gz` | 解压后双击 `start.command` |
+| Linux（x64） | `Trunkline-0.3.0-linux-x64.tar.gz` | 解压后运行 `./start.sh` |
+| Linux（ARM / aarch64） | `Trunkline-0.3.0-linux-aarch64.tar.gz` | 解压后运行 `./start.sh` |
 
 > **不知道自己电脑是哪种？** Windows 打开「设置 → 系统 → 关于」看"系统类型"；Mac 点左上角苹果图标 →「关于本机」，Apple 芯片会写明是 M 系列。
 
@@ -203,15 +198,15 @@ Windows、macOS、Linux 都有现成安装包，**运行需要的环境已经打
 docker run -d --name trunkline -p 8080:8080 \
   -v trunkline-data:/app/data \
   -e JWT_SECRET="换成您自己的至少32位随机密钥" \
-  ghcr.io/wjy2027/trunkline:0.2.5
+  ghcr.io/wjy2027/trunkline:0.3.0
 ```
 
-> 官方镜像 `ghcr.io/wjy2027/trunkline:0.2.5` 已发布到 GHCR（同时打 `latest` 标签，支持 linux/amd64 与 linux/arm64 双架构）。也可自行构建：`docker build --build-arg VERSION=0.2.5 -f Dockerfile.optimized -t trunkline:0.2.5 .`
+> 官方镜像 `ghcr.io/wjy2027/trunkline:0.3.0` 已发布到 GHCR（同时打 `latest` 标签，支持 linux/amd64 与 linux/arm64 双架构）。也可自行构建：`docker build --build-arg VERSION=0.3.0 -f Dockerfile.optimized -t trunkline:0.3.0 .`
 
 **jar 包（服务器已装 Java 17 及以上）**
 
 ```bash
-java -jar trunkline-0.2.5.jar
+java -jar trunkline-0.3.0.jar
 ```
 
 **从源码构建**
@@ -220,7 +215,7 @@ java -jar trunkline-0.2.5.jar
 
 ```bash
 ./mvnw clean package -DskipTests
-java -jar target/trunkline-0.2.5.jar
+java -jar target/trunkline-0.3.0.jar
 ```
 
 **需要多副本部署？** 见 [多副本部署基线](deploy/README.md)：共享数据库 / Redis 前置条件、启动 fail-fast 自检，以及用于拦截配额放大的验收清单。
@@ -259,7 +254,7 @@ java -jar target/trunkline-0.2.5.jar
 | v0.1.0 | 打好底子：首启向导、去掉默认管理员、清理旧东西、统一品牌（已完成） |
 | v0.2.0 | 配得更快：模型能力画像、一键创建虚拟模型 |
 | v0.2.5 | 多副本配置热重载、认证/审计与追踪加固 |
-| v0.3.0 | 看得更清：智能告警诊断与用量看板 |
+| v0.3.0 | 看得更清：智能告警诊断与用量看板（已完成） |
 | v0.4.0 | 选得更准：语义路由、省钱省时、问题缓存 |
 | v0.5.0 | 守得更牢：防注入、防越权 |
 | v0.6.0 | 更聪明：故障自动降级、新旧模型自动调流量 |

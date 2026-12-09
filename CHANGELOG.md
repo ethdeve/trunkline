@@ -4,6 +4,14 @@ English · [中文](CHANGELOG-ZH.md)
 
 This project follows Semantic Versioning. Only released capabilities are recorded here; see [README](README.md) for what comes next.
 
+## v0.3.0 — See more clearly: alerts you can act on, and a heads-up before you run out (2026-12-09)
+
+### What's new
+
+- **Alerts have a home of their own.** Instead of digging through records, you get a list you can browse and filter. Mark an alert as handled, silence it for a while, or reopen it. Handling an alert keeps the list and the alert count honest.
+- **A warning before you hit your limit.** The overview shows roughly when an API key will use up its allowance, based on recent usage — and stays quiet when there isn't enough data to make a sensible guess.
+- **Quota alerts.** You can now get alerted when a key, a model pool, or a provider is close to its limit. This is off by default, so you can try it before turning it on.
+
 ## v0.2.5 — Reliable multi-replica operation (2026-12-07)
 
 ### Highlights
