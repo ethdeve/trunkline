@@ -13,6 +13,7 @@ import HeaderCards from './components/HeaderCards.vue'
 import ServiceStatusBar from './components/ServiceStatusBar.vue'
 import TodoPanel from './components/TodoPanel.vue'
 import UsageCharts from './components/UsageCharts.vue'
+import QuotaForecastCard from './components/QuotaForecastCard.vue'
 import RankingPanel, { type DeptUsageRow } from './components/RankingPanel.vue'
 import type { TokenUsageStatistics, UserStats } from '@/types/tokenUsage'
 
@@ -78,6 +79,9 @@ const tenantTop = computed<TenantUsageRow[] | null>(() => {
 async function load() {
   loading.value = true
   try {
+    // 能力探测就绪后再判门控（ensureLoaded 幂等）：社区版 billing=false 时
+    // 绝不请求 /v1/enterprise/usage/overview——OSS 版端点不存在，必然 404 刷控制台错误。
+    await enterpriseStore.ensureLoaded()
     // 三批取数彼此独立降级，任一批失败不影响另一批
     const [headData, statusData] = await Promise.all([
       fetchOverviewHead(),
@@ -90,7 +94,9 @@ async function load() {
     // 排行数据源：accounts（部门映射，ADMIN 级）+ 企业租户 overview（billing 门控），各自 fail-soft
     const [accountsRes, tenantRes] = await Promise.allSettled([
       getJwtAccounts(),
-      fetchTenantUsageRanking()
+      // 企业版才装配的端点：billing 未解锁直接短路不发请求（多租户判断只影响卡片显示，
+      // 不影响请求——企业版单租户也要拉数据，交给 showTenantCard 隐藏整卡）
+      enterpriseStore.billing ? fetchTenantUsageRanking() : Promise.resolve(null)
     ])
     if (accountsRes.status === 'fulfilled') {
       deptByUser.value = new Map(
@@ -121,6 +127,9 @@ onMounted(load)
 
     <!-- 区块 D2：模型用量 Top5 + 按用途类型分布（与排行行换位） -->
     <UsageCharts :cur="head.cur" :trend="trend" section="models" />
+
+    <!-- 区块 D3：配额触顶预测（v0.3.0「看得更清」V0-3，只读 OPS） -->
+    <QuotaForecastCard />
 
     <!-- 区块 B：六项状态条（网关 / 厂商 / 模型 / 熔断 / 异常 / 账本）——移至页面底部 -->
     <ServiceStatusBar :data="status" />

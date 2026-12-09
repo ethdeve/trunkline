@@ -491,6 +491,48 @@ class QuotaEnforcementServiceTest {
                 null, maxTokens, null, null, null, null, null, null, null, null);
     }
 
+    // ==================== readApiKeyQuota（v0.3.0 只读限额入口） ====================
+
+    @Test
+    @DisplayName("readApiKeyQuota：Key 不存在返回 Optional.empty，不冒充 UNLIMITED")
+    void readApiKeyQuotaShouldDistinguishMissingKey() {
+        final Optional<QuotaEnforcementService.ApiKeyQuotaView> view =
+                enforcementService.readApiKeyQuota("no-such-key");
+
+        assertTrue(view.isEmpty(), "Key 不存在必须是 empty，而非 UNLIMITED 全 0");
+    }
+
+    @Test
+    @DisplayName("readApiKeyQuota：Key 存在但全 0 限额返回 ApiKeyQuotaView(UNLIMITED)，与不存在可区分")
+    void readApiKeyQuotaShouldReturnUnlimitedForZeroLimits() {
+        registerApiKey(0L, 0L, 0);
+
+        final Optional<QuotaEnforcementService.ApiKeyQuotaView> view =
+                enforcementService.readApiKeyQuota(KEY_ID);
+
+        assertTrue(view.isPresent(), "Key 存在（即使全 0 限额）必须不是 empty");
+        assertEquals(QuotaLimitSet.UNLIMITED, view.get().limits());
+    }
+
+    @Test
+    @DisplayName("readApiKeyQuota：携带 Key 归属租户，供预测服务构造账本维度桶")
+    void readApiKeyQuotaShouldCarryTenantId() {
+        apiKeyCache.put(KEY_HASH, ApiKey.builder()
+                .keyId(KEY_ID)
+                .keyHash(KEY_HASH)
+                .dailyRequestLimit(10L)
+                .tenantId("t-9")
+                .build());
+        keyIdIndex.put(KEY_ID, KEY_HASH);
+
+        final Optional<QuotaEnforcementService.ApiKeyQuotaView> view =
+                enforcementService.readApiKeyQuota(KEY_ID);
+
+        assertTrue(view.isPresent());
+        assertEquals("t-9", view.get().tenantId());
+        assertEquals(10L, view.get().limits().maxRequests(QuotaWindow.DAY));
+    }
+
     private void seedUsage(final long requests, final long tokensPerRequest) {
         for (long i = 0; i < requests; i++) {
             ledgerService.reserve(QuotaRequest.of(QuotaDimension.ofApiKey(KEY_ID), tokensPerRequest));

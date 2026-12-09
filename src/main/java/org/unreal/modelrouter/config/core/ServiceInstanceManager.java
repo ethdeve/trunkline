@@ -297,7 +297,7 @@ public class ServiceInstanceManager {
         resetInstanceHealthStateAfterChange(entity);
 
         // 保存版本
-        saveVersion("添加服务实例: " + request.getName());
+        saveVersion("添加厂商模型: " + request.getName());
         
         return convertToDTO(saved);
     }
@@ -380,7 +380,7 @@ public class ServiceInstanceManager {
                 id, circuitBreakerKey, instanceUrl);
 
         // 保存版本
-        saveVersion("更新服务实例: " + instanceName);
+        saveVersion("更新厂商模型: " + instanceName);
 
         return convertToDTO(saved);
     }
@@ -554,7 +554,7 @@ public class ServiceInstanceManager {
         resetInstanceHealthStateAfterChange(entity);
 
         // 保存版本
-        saveVersion("删除服务实例: " + instanceName);
+        saveVersion("删除厂商模型: " + instanceName);
     }
 
     /**
@@ -634,7 +634,7 @@ public class ServiceInstanceManager {
         }
         if (updated > 0) {
             log.info("Cascaded provider key change to {} instances of provider {}", updated, providerId);
-            saveVersion("供应商更换Key级联更新 " + updated + " 个实例");
+            saveVersion("供应商更换 Key，级联更新 " + updated + " 个厂商模型");
         }
         return updated;
     }
@@ -662,7 +662,7 @@ public class ServiceInstanceManager {
         }
         if (updated > 0) {
             log.info("Cascaded provider status -> {} to {} instances of provider {}", target, updated, providerId);
-            saveVersion("供应商" + (active ? "启用" : "停用") + "级联更新 " + updated + " 个实例");
+            saveVersion("供应商" + (active ? "启用" : "停用") + "，级联更新 " + updated + " 个厂商模型");
         }
         return updated;
     }
@@ -680,7 +680,7 @@ public class ServiceInstanceManager {
         }
         if (!instances.isEmpty()) {
             log.info("Unlinked {} instances from deleted provider {}", instances.size(), providerId);
-            saveVersion("删除供应商，解绑 " + instances.size() + " 个实例");
+            saveVersion("删除供应商，解绑 " + instances.size() + " 个厂商模型");
         }
         return instances.size();
     }

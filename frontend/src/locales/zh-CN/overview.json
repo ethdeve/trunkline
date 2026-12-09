@@ -78,6 +78,44 @@
       "usersN": "{n} 名成员",
       "deptUnassigned": "未分配部门",
       "empty": "本月暂无用量数据"
+    },
+    "forecast": {
+      "title": "配额触顶预测",
+      "selectKey": "选择 API Key",
+      "refresh": "刷新",
+      "loadFailed": "预测查询失败，请稍后重试",
+      "noKeys": "暂无 API Key 可预测",
+      "noData": "暂无预测数据",
+      "window": {
+        "MINUTE": "每分钟",
+        "HOUR": "每小时",
+        "DAY": "每天",
+        "MONTH": "每月"
+      },
+      "colMetric": "指标",
+      "colUsage": "已用 / 限额",
+      "colBurnRate": "消耗速率",
+      "colExhaustedAt": "预计耗尽时间",
+      "colConfidence": "置信度",
+      "metricRequests": "请求数",
+      "metricTokens": "Token",
+      "unlimited": "不限",
+      "perMinute": "/分钟",
+      "noExhaustTime": "本窗口内不会耗尽",
+      "confidence": {
+        "HIGH": "高",
+        "MEDIUM": "中",
+        "LOW": "低"
+      },
+      "reasonLedgerDisabled": "配额账本未启用，无法预测",
+      "reasonKeyNotFound": "该 API Key 不存在或已删除",
+      "reasonNoUsage": "当前窗口暂无用量记录，暂无法预测",
+      "reasonUnlimited": "未设限额",
+      "reasonExhausted": "本窗口额度已用满",
+      "reasonNoConsumption": "本窗口尚无消耗",
+      "reasonLowConfidence": "窗口刚开局，样本不足",
+      "reasonNextWindow": "按当前速率本窗口内不会耗尽",
+      "note": "预测基于本窗口累计均值，只在本自然窗口内有效，跨窗口不外推"
     }
   }
 }

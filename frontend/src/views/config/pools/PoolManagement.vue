@@ -654,6 +654,14 @@ const loadAllInstances = async () => {
 
 /** 拉取价格与额度目录（按厂商模型名计价），仅用于创建清单的价格分层展示 */
 const loadPriceCatalog = async () => {
+  // 单价目录属商业能力：社区版（billing 未解锁）绝不请求 /config/prices/catalog，
+  // 否则端点不存在必然 404 并刷控制台错误（方案 3.6 / DoD 8：不渲染、也不 404）。
+  // ensureLoaded 幂等，与 ModelConfigPanel 同一门控口径。
+  await enterpriseStore.ensureLoaded()
+  if (!enterpriseStore.billing) {
+    priceMeta.value = {}
+    return
+  }
   try {
     const res = await getPriceCatalog()
     const list = (res.data?.data || []) as ModelPriceCatalogItem[]

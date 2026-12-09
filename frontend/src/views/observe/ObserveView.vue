@@ -50,14 +50,21 @@ const CAN_MANAGE_TRACE = 'tracing:config:manage'
 
 const canTrace = computed(() => hasPermission(CAN_TRACE))
 const canManageTracing = computed(() => hasPermission(CAN_MANAGE_TRACE))
-const showManagement = ref(false)
+const route = useRoute()
+const router = useRouter()
+
+// 高级区展开态：支持 manage=1 深链（Dashboard「追踪管理」入口跳转后自动展开）
+const showManagement = ref(route.query.manage === '1')
+watch(
+  () => route.query.manage,
+  v => {
+    showManagement.value = v === '1'
+  }
+)
 // 权限被回收时收起高级区，避免残留展开态
 watch(canManageTracing, allowed => {
   if (!allowed) showManagement.value = false
 })
-
-const route = useRoute()
-const router = useRouter()
 
 const _TABS = ['history', 'analysis'] as const
 type TabKey = (typeof _TABS)[number]

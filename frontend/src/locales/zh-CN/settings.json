@@ -25,14 +25,16 @@
       "adapterLifecycle": "适配器生命周期",
       "keyApproval": "密钥审批",
       "usage": "企业用量总览",
-      "emergency": "应急操作"
+      "emergency": "应急操作",
+      "alerts": "告警中心"
     },
     "monitoring": {
       "securityDashboardAlert": "一屏查看安全事件与待处理风险；风险处置会写入审计哈希链，仅企业合规包可用",
       "persistenceAlert": "网关重启后数据不丢，靠的是把数据存到共享存储。存哪里是一次性部署决策（Redis / 自带数据库 / 本机文件），装好后无需再改；单机部署不用管这页",
       "templatesAlert": "各厂商的预设信息：接入管理选厂商、向导「从模板创建」都用它。日常不用改，新厂商出了官方预设才需要来看",
       "categoriesAlert": "给每类模型单独调整默认设置。不调整就用全局配置的默认值",
-      "adaptersAlert": "接新厂商时自动选好，只有厂商接口不标准才需要来这里手动配"
+      "adaptersAlert": "接新厂商时自动选好，只有厂商接口不标准才需要来这里手动配",
+      "alertsAlert": "按级别和类型查看近 7 天的安全告警；列表有扫描上限，提示缩小时间窗时不是全量结果"
     },
     "emergency": {
       "alert": "应急操作会直接改变网关运行时状态，执行前务必确认影响面。此处仅用于排障，不写监控配置审计",
@@ -43,6 +45,14 @@
         "breaker-open": "强制开启熔断",
         "breaker-close": "强制关闭熔断"
       },
+      "hints": {
+        "clear-cache": "监控图表数值滞留不清或明显失真时使用；仅清空内存中的指标缓存，统计从零重新累积，不影响调用与路由",
+        "reset-errors": "某组件持续报错但故障已排除时使用；需填写组件与操作名，仅清除对应错误计数",
+        "force-recovery": "服务卡在熔断/半开状态、手动验证已恢复时使用；强制将服务状态置回正常",
+        "breaker-open": "上游持续异常需要立即止损时使用；开启后对应服务的调用会被快速拒绝",
+        "breaker-close": "熔断误触发且上游已恢复时使用；关闭熔断恢复调用放行"
+      },
+      "safeHint": "点击任一按钮不会立即执行：系统会先展示该操作的影响面，并要求二次确认后才真正执行",
       "impact": {
         "entries": "缓存条目",
         "maxSize": "缓存上限",
@@ -113,6 +123,52 @@
         "reconciliation": "用量对账",
         "moderation": "内容审核",
         "license": "许可证校验"
+      }
+    },
+    "alerts": {
+      "title": "告警中心",
+      "refresh": "刷新",
+      "loadFailed": "告警列表加载失败",
+      "alertTypePlaceholder": "告警类型（留空为全部）",
+      "rangeSeparator": "至",
+      "startPlaceholder": "开始时间",
+      "endPlaceholder": "结束时间",
+      "truncated": "仅扫描最近 {scanned} 条告警，请缩小时间窗获取更早记录",
+      "empty": "当前筛选条件下暂无告警",
+      "showHandled": "显示已处理",
+      "markSuccess": "处置已记录",
+      "markFailed": "处置失败，请重试",
+      "mutedUntil": "静默至",
+      "mutedUntilHint": "静默期内告警不显示在默认列表，到期后自动恢复",
+      "mutedUntilRequired": "请选择静默到期时间",
+      "status": {
+        "OPEN": "待处理",
+        "ACK": "已确认",
+        "MUTED": "已静默",
+        "RESOLVED": "已解决"
+      },
+      "severity": {
+        "ALL": "全部",
+        "HIGH": "高",
+        "MEDIUM": "中",
+        "LOW": "低",
+        "UNKNOWN": "未知"
+      },
+      "columns": {
+        "time": "时间",
+        "severity": "级别",
+        "type": "告警类型",
+        "detail": "说明",
+        "clientIp": "来源 IP",
+        "threshold": "阈值",
+        "status": "状态",
+        "actions": "操作"
+      },
+      "actions": {
+        "ack": "确认",
+        "mute": "静默",
+        "resolve": "解决",
+        "cancel": "取消"
       }
     },
     "enterpriseAlert": {

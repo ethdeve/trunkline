@@ -25,14 +25,16 @@
       "adapterLifecycle": "Adapter Lifecycle",
       "keyApproval": "Key Approvals",
       "usage": "Enterprise Usage",
-      "emergency": "Emergency actions"
+      "emergency": "Emergency actions",
+      "alerts": "Alert center"
     },
     "monitoring": {
       "securityDashboardAlert": "One-screen view of security events and open risks. Resolutions are written to the audit hash chain; enterprise compliance package only",
       "persistenceAlert": "The gateway keeps data after restart by storing it in shared storage. Where to store is a one-time deployment decision (Redis / built-in database / local files); standalone deployments can ignore this tab",
       "templatesAlert": "Vendor presets shared by provider selection and the template-based wizard. No daily changes needed",
       "categoriesAlert": "Override default settings per model category. Defaults from global settings apply when empty",
-      "adaptersAlert": "Chosen automatically when connecting a new vendor; only needed when a vendor API is non-standard"
+      "adaptersAlert": "Chosen automatically when connecting a new vendor; only needed when a vendor API is non-standard",
+      "alertsAlert": "Review recent security alerts by severity and type. The list has a scan cap; shrink the time window when prompted to see older records"
     },
     "emergency": {
       "alert": "Emergency actions change gateway runtime state directly. Review the impact before confirming. This break-glass surface does not write monitoring config audit",
@@ -43,6 +45,14 @@
         "breaker-open": "Force breaker open",
         "breaker-close": "Force breaker close"
       },
+      "hints": {
+        "clear-cache": "Use when monitoring charts show stale or distorted numbers; only clears the in-memory metrics cache, statistics re-accumulate from zero, calls and routing are unaffected",
+        "reset-errors": "Use when a component keeps reporting errors but the fault has been fixed; requires component and operation names, clears only the matching error counters",
+        "force-recovery": "Use when a service is stuck in breaker/half-open state and manual verification confirms recovery; forces the service state back to normal",
+        "breaker-open": "Use when an upstream keeps failing and you need to stop the bleeding immediately; calls to the affected service will be rejected fast",
+        "breaker-close": "Use when a breaker was tripped by mistake and the upstream has recovered; closes the breaker and restores traffic"
+      },
+      "safeHint": "Clicking any button does NOT execute immediately: the system first shows the impact of the action and requires a second confirmation before it takes effect",
       "impact": {
         "entries": "Cache entries",
         "maxSize": "Cache limit",
@@ -113,6 +123,52 @@
         "reconciliation": "Usage reconciliation",
         "moderation": "Content moderation",
         "license": "License check"
+      }
+    },
+    "alerts": {
+      "title": "Alert center",
+      "refresh": "Refresh",
+      "loadFailed": "Failed to load alerts",
+      "alertTypePlaceholder": "Alert type (empty for all)",
+      "rangeSeparator": "to",
+      "startPlaceholder": "Start time",
+      "endPlaceholder": "End time",
+      "truncated": "Only the latest {scanned} alerts were scanned. Shrink the time window to see older records",
+      "empty": "No alerts match the current filters",
+      "showHandled": "Show handled",
+      "markSuccess": "Status updated",
+      "markFailed": "Failed to update status, please retry",
+      "mutedUntil": "Mute until",
+      "mutedUntilHint": "Muted alerts are hidden from the default list and reappear automatically after the deadline",
+      "mutedUntilRequired": "Choose a mute deadline",
+      "status": {
+        "OPEN": "Open",
+        "ACK": "Acknowledged",
+        "MUTED": "Muted",
+        "RESOLVED": "Resolved"
+      },
+      "severity": {
+        "ALL": "All",
+        "HIGH": "High",
+        "MEDIUM": "Medium",
+        "LOW": "Low",
+        "UNKNOWN": "Unknown"
+      },
+      "columns": {
+        "time": "Time",
+        "severity": "Severity",
+        "type": "Alert type",
+        "detail": "Detail",
+        "clientIp": "Client IP",
+        "threshold": "Threshold",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "actions": {
+        "ack": "Acknowledge",
+        "mute": "Mute",
+        "resolve": "Resolve",
+        "cancel": "Cancel"
       }
     },
     "enterpriseAlert": {

@@ -13,6 +13,7 @@ import org.unreal.modelrouter.auth.security.quota.FakeReactiveRedisTemplate;
 import org.unreal.modelrouter.auth.security.quota.InMemoryQuotaLedgerRepository;
 import org.unreal.modelrouter.auth.security.quota.QuotaCounterMetrics;
 import org.unreal.modelrouter.auth.security.quota.QuotaDimension;
+import org.unreal.modelrouter.auth.security.quota.QuotaEnforcementService;
 import org.unreal.modelrouter.auth.security.quota.QuotaLedgerService;
 import org.unreal.modelrouter.auth.security.quota.QuotaProperties;
 import org.unreal.modelrouter.auth.security.quota.QuotaRequest;
@@ -20,6 +21,9 @@ import org.unreal.modelrouter.auth.security.quota.QuotaWindow;
 import org.unreal.modelrouter.auth.security.quota.RedisCounterBackend;
 import org.unreal.modelrouter.auth.security.service.ApiKeyService;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
+import org.unreal.modelrouter.common.exception.ApiException;
+import org.unreal.modelrouter.monitor.dto.QuotaForecastResponse;
+import org.unreal.modelrouter.monitor.monitoring.quota.QuotaForecastService;
 import org.unreal.modelrouter.persistence.jpa.entity.QuotaLedgerEntity;
 import org.unreal.modelrouter.persistence.jpa.repository.QuotaLedgerRepository;
 import reactor.core.publisher.Mono;
@@ -44,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -78,7 +83,7 @@ class QuotaMonitoringControllerTest {
                 repo.proxy(), quotaProperties,
                 Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE));
         controller = new QuotaMonitoringController(ledgerService, quotaProperties,
-                QuotaCounterMetrics.noop(), null);
+                QuotaCounterMetrics.noop(), null, null);
     }
 
     // ==================== 我的密钥自助用量端点 ====================
@@ -88,7 +93,7 @@ class QuotaMonitoringControllerTest {
     void myUsageEnforcesOwnership() {
         final ApiKeyService apiKeyService = Mockito.mock(ApiKeyService.class);
         final QuotaMonitoringController mineController = new QuotaMonitoringController(
-                ledgerService, quotaProperties, QuotaCounterMetrics.noop(), apiKeyService);
+                ledgerService, quotaProperties, QuotaCounterMetrics.noop(), apiKeyService, null);
         final Authentication alice = new UsernamePasswordAuthenticationToken(
                 "alice", "token", List.of(new SimpleGrantedAuthority("ROLE_USER")));
         Mockito.when(apiKeyService.isOwnedBy("alice", "key-other")).thenReturn(false);
@@ -112,12 +117,41 @@ class QuotaMonitoringControllerTest {
     void myUsageRejectsAnonymous() {
         final ApiKeyService apiKeyService = Mockito.mock(ApiKeyService.class);
         final QuotaMonitoringController mineController = new QuotaMonitoringController(
-                ledgerService, quotaProperties, QuotaCounterMetrics.noop(), apiKeyService);
+                ledgerService, quotaProperties, QuotaCounterMetrics.noop(), apiKeyService, null);
 
         final ResponseEntity<RouterResponse<List<Map<String, Object>>>> denied =
                 mineController.getMyUsage("key-mine", "MONTH", null).block();
         assertNotNull(denied);
         assertEquals(HttpStatus.FORBIDDEN, denied.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("GET /forecast - 非法 window 返回 INVALID_REQUEST（400）")
+    void forecastRejectsInvalidWindow() {
+        final ApiException error = assertThrows(ApiException.class,
+                () -> controller.getForecast("key-1", "WEEK").block());
+        assertEquals("INVALID_REQUEST", error.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("GET /forecast - 合法 window 走预测服务返回 items")
+    void forecastReturnsItems() {
+        final ApiKeyService keyService = Mockito.mock(ApiKeyService.class);
+        Mockito.when(keyService.getApiKeyCache()).thenReturn(Map.of());
+        Mockito.when(keyService.getKeyIdIndex()).thenReturn(Map.of());
+        final Clock clock = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
+        final QuotaEnforcementService enforcementService =
+                new QuotaEnforcementService(ledgerService, quotaProperties, keyService, clock);
+        final QuotaForecastService forecastService =
+                new QuotaForecastService(enforcementService, ledgerService, clock);
+        final QuotaMonitoringController forecastController = new QuotaMonitoringController(
+                ledgerService, quotaProperties, QuotaCounterMetrics.noop(), null, forecastService);
+
+        final RouterResponse<QuotaForecastResponse> response = forecastController
+                .getForecast("key-1", "DAY").block();
+        assertNotNull(response);
+        // Key 不在索引 → API_KEY_NOT_FOUND（items 为空但 reason 明确，不抛 5xx）
+        assertEquals("API_KEY_NOT_FOUND", response.getData().reason());
     }
 
     // ==================== status 端点 ====================
@@ -350,7 +384,7 @@ class QuotaMonitoringControllerTest {
         distributedLedger.reserve(QuotaRequest.of(QuotaDimension.ofApiKey("redis-key"), 100));
         final QuotaMonitoringController distributedController =
                 new QuotaMonitoringController(distributedLedger, distributedProperties,
-                        QuotaCounterMetrics.noop(), null);
+                        QuotaCounterMetrics.noop(), null, null);
 
         final AtomicReference<Mono<ResponseEntity<RouterResponse<List<Map<String, Object>>>>>> pending =
                 new AtomicReference<>();

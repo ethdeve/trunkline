@@ -78,6 +78,44 @@
       "usersN": "{n} members",
       "deptUnassigned": "Unassigned",
       "empty": "No usage data this month"
+    },
+    "forecast": {
+      "title": "Quota Exhaustion Forecast",
+      "selectKey": "Select API Key",
+      "refresh": "Refresh",
+      "loadFailed": "Forecast query failed, please retry later",
+      "noKeys": "No API Key available for forecast",
+      "noData": "No forecast data",
+      "window": {
+        "MINUTE": "Per minute",
+        "HOUR": "Per hour",
+        "DAY": "Per day",
+        "MONTH": "Per month"
+      },
+      "colMetric": "Metric",
+      "colUsage": "Used / Limit",
+      "colBurnRate": "Burn rate",
+      "colExhaustedAt": "Estimated exhaustion",
+      "colConfidence": "Confidence",
+      "metricRequests": "Requests",
+      "metricTokens": "Tokens",
+      "unlimited": "Unlimited",
+      "perMinute": "/min",
+      "noExhaustTime": "Will not exhaust within this window",
+      "confidence": {
+        "HIGH": "High",
+        "MEDIUM": "Medium",
+        "LOW": "Low"
+      },
+      "reasonLedgerDisabled": "Quota ledger is disabled; forecast unavailable",
+      "reasonKeyNotFound": "This API Key does not exist or has been deleted",
+      "reasonNoUsage": "No usage recorded in the current window; forecast unavailable",
+      "reasonUnlimited": "No limit configured",
+      "reasonExhausted": "Quota exhausted for this window",
+      "reasonNoConsumption": "No consumption yet in this window",
+      "reasonLowConfidence": "Window just started; insufficient samples",
+      "reasonNextWindow": "Will not exhaust within this window at the current rate",
+      "note": "Forecast is based on the cumulative average of the current window and never extrapolates beyond it"
     }
   }
 }

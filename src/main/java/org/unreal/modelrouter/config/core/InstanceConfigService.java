@@ -231,7 +231,7 @@ public class InstanceConfigService {
 
         // 使用智能版本控制 - 只创建一个版本
         String userId = SecurityUtils.getCurrentUserId();
-        String description = String.format("批量更新服务 %s 的 %d 个实例", serviceType, operations.size());
+        String description = String.format("批量更新 %s 的 %d 个厂商模型", serviceType, operations.size());
         saveAsNewVersionIfChanged(currentConfig, description, userId);
 
         refreshRuntimeConfig();

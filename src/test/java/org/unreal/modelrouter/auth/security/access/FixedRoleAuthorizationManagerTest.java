@@ -405,6 +405,14 @@ class FixedRoleAuthorizationManagerTest {
         }
 
         @Test
+        @DisplayName("S1 已拍板维持可见：SLA 可 GET 告警列表，但不可写状态")
+        void slaAlertVisibility() {
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/monitoring/alerts").isGranted());
+            assertTrue(decide(jwt("SLA_READONLY"), "GET", "/api/monitoring/alerts/evt-1").isGranted());
+            assertFalse(decide(jwt("SLA_READONLY"), "PUT", "/api/monitoring/alerts/evt-1/state").isGranted());
+        }
+
+        @Test
         @DisplayName("SLA_READONLY 写操作与未登记观测面 → 全部拒绝")
         void slaDeniedWritesAndUnknownPaths() {
             assertFalse(decide(jwt("SLA_READONLY"), "POST", "/api/monitoring/errors/reset").isGranted());

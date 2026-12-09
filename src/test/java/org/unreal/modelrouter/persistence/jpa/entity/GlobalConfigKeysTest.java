@@ -39,6 +39,13 @@ class GlobalConfigKeysTest {
     }
 
     @Test
+    @DisplayName("告警处理状态 → 全局共享（与全局审计表、SLA 机器身份同口径）")
+    void alertStateIsGlobal() {
+        assertTrue(GlobalConfigKeys.isGlobal("security.alert-state"),
+                "告警状态以审计 eventId 为键，必须落 __shared__ 单一行，不能随租户漂移");
+    }
+
+    @Test
     @DisplayName("组织维额度配置 → 全局共享（额度定义是平台级策略）")
     void orgScopeQuotaKeysAreGlobal() {
         assertTrue(GlobalConfigKeys.isGlobal("quota.scope.users"));

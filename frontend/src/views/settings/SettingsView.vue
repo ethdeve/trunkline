@@ -29,6 +29,7 @@ import AuditLogManagement from '@/views/security/AuditLogManagement.vue'
 import VersionManagement from '@/views/config/VersionManagement.vue'
 import StatePersistenceManagement from '@/views/config/StatePersistenceManagement.vue'
 import EmergencyActionsPanel from '@/views/settings/EmergencyActionsPanel.vue'
+import AlertCenterPanel from '@/views/settings/AlertCenterPanel.vue'
 import ProviderTemplateManagement from '@/views/settings/ProviderTemplateManagement.vue'
 import ServiceManagement from '@/views/config/ServiceManagement.vue'
 import AdapterManagement from '@/views/config/AdapterManagement.vue'
@@ -61,6 +62,7 @@ type SubKey =
   | 'securityReport'
   | 'persistence'
   | 'emergency'
+  | 'alerts'
   | 'securityDashboard'
   | 'tenants'
   | 'license'
@@ -76,7 +78,7 @@ const GROUPS: { key: GroupKey; sub: SubKey[] }[] = [
   { key: 'access', sub: ['accounts', 'groupRoles'] },
   { key: 'modelConfig', sub: ['providerTemplates', 'modelCategories', 'protocolAdapters', 'promptTemplates', 'adapterLifecycle'] },
   { key: 'auditVersions', sub: ['audit', 'versions', 'evidence', 'archive', 'securityReport'] },
-  { key: 'monitoring', sub: ['persistence', 'emergency', 'securityDashboard'] },
+  { key: 'monitoring', sub: ['persistence', 'emergency', 'alerts', 'securityDashboard'] },
   { key: 'tenants', sub: ['tenants'] },
   { key: 'enterprise', sub: ['license', 'reconciliation', 'agentTools', 'guardrails', 'alertChannels', 'keyApproval', 'usage'] }
 ]
@@ -125,6 +127,7 @@ const SUB_COMPONENTS: Record<SubKey, Component> = {
   securityReport: entPage('securityReport'),
   persistence: StatePersistenceManagement,
   emergency: EmergencyActionsPanel,
+  alerts: AlertCenterPanel,
   securityDashboard: entPage('securityDashboard'),
   tenants: entPage('tenants'),
   license: entPage('license'),
@@ -143,6 +146,7 @@ const SUB_ALERTS: Partial<Record<SubKey, string>> = {
   protocolAdapters: 'settings.monitoring.adaptersAlert',
   persistence: 'settings.monitoring.persistenceAlert',
   emergency: 'settings.emergency.alert',
+  alerts: 'settings.monitoring.alertsAlert',
   securityDashboard: 'settings.monitoring.securityDashboardAlert',
   evidence: 'settings.enterpriseAlert.evidence',
   archive: 'settings.enterpriseAlert.archive',

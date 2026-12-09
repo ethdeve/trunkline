@@ -77,17 +77,28 @@ async function handleAction(action: EmergencyAction) {
 
 <template>
   <div class="emergency-panel">
-    <el-alert type="warning" :closable="false" :title="t('settings.emergency.alert')" />
+    <!-- 页签级说明由 SettingsView SUB_ALERTS 统一渲染，此处不再重复 -->
     <div class="emergency-actions">
-      <el-button
+      <el-tooltip
         v-for="action in ACTIONS"
         :key="action"
-        type="warning"
-        plain
-        @click="handleAction(action)"
+        :content="t(`settings.emergency.hints.${action}`)"
+        placement="top"
+        :show-after="150"
       >
-        {{ actionLabel(action) }}
-      </el-button>
+        <el-button type="warning" plain @click="handleAction(action)">
+          {{ actionLabel(action) }}
+        </el-button>
+      </el-tooltip>
+    </div>
+    <div class="emergency-hints">
+      <div v-for="action in ACTIONS" :key="action" class="emergency-hint-item">
+        <span class="emergency-hint-name">{{ actionLabel(action) }}</span>
+        {{ t(`settings.emergency.hints.${action}`) }}
+      </div>
+      <div class="emergency-hint-item emergency-hint-safe">
+        {{ t('settings.emergency.safeHint') }}
+      </div>
     </div>
   </div>
 </template>
@@ -100,6 +111,25 @@ async function handleAction(action: EmergencyAction) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 4px;
+}
+.emergency-hints {
   margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.emergency-hint-item {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.emergency-hint-name {
+  color: var(--el-text-color-primary);
+  font-weight: 500;
+  margin-right: 6px;
+}
+.emergency-hint-safe {
+  color: var(--el-text-color-secondary);
+  margin-top: 4px;
 }
 </style>

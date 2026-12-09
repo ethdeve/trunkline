@@ -57,7 +57,10 @@ public final class GlobalConfigKeys {
             // 列表/认证侧按 scope 与 Key.tenantId 过滤（不靠存储行隔离）。
             // 必须落 __shared__ 单一行——若按租户分行，60s 无上下文刷新只读 default 行，
             // 会把其它租户 Key 从全局内存缓存剔除（创建后约 60 秒即 401）。
-            "security.api-keys"
+            "security.api-keys",
+            // 告警处理状态（v0.3.0 V0-2）：以审计 eventId 为键的状态视图，
+            // 与全局审计表、SLA 全局机器身份同口径，不能随租户漂移。
+            "security.alert-state"
     );
 
     /**

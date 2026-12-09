@@ -38,6 +38,11 @@
       "viewAll": "查看全部",
       "viewDetail": "详情",
       "drawerTitle": "追踪详情",
+      "errorDialog": {
+        "title": "错误列表",
+        "time": "时间",
+        "apiPath": "API 路径"
+      },
       "columns": {
         "serviceName": "服务名称",
         "traces": "调用量",

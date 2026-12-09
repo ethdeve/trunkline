@@ -23,7 +23,7 @@
         <el-icon><Refresh /></el-icon>
         {{ t('tracing.dashboard.refresh') }}
       </el-button>
-      <el-button @click="goToSearch">
+      <el-button @click="goToHistory">
         <el-icon><Search /></el-icon>
         {{ t('tracing.dashboard.searchTraces') }}
       </el-button>
@@ -56,7 +56,7 @@
           </el-card>
         </el-col>
         <el-col :xs="24" :sm="12" :md="6">
-          <el-card class="metric-card" shadow="hover" @click="goToSearch('error')">
+          <el-card class="metric-card metric-card--clickable" shadow="hover" @click="openErrorTraces">
             <div class="metric-content">
               <div class="metric-icon danger">
                 <el-icon><Warning /></el-icon>
@@ -140,7 +140,7 @@
           <div class="service-stats-section">
             <div class="section-header">
               <h4>{{ t('tracing.dashboard.serviceStatistics') }}</h4>
-              <el-button text type="primary" @click="goToSearch">{{ t('tracing.dashboard.viewAll') }}</el-button>
+              <el-button text type="primary" @click="goToHistory">{{ t('tracing.dashboard.viewAll') }}</el-button>
             </div>
             <el-table
               ref="serviceStatsTableRef"
@@ -219,7 +219,7 @@
               <div class="chart-wrapper">
                 <div class="chart-header">
                   <h4>{{ t('tracing.dashboard.chart.slowestTraces') }}</h4>
-                  <el-button text type="primary" @click="goToSearch">{{ t('tracing.dashboard.viewAll') }}</el-button>
+                  <el-button text type="primary" @click="goToHistory">{{ t('tracing.dashboard.viewAll') }}</el-button>
                 </div>
                 <el-table :data="slowTraces" style="width: 100%" size="small" max-height="300">
                   <el-table-column prop="operationName" :label="t('tracing.dashboard.columns.operation')" show-overflow-tooltip />
@@ -298,6 +298,42 @@
     </el-card>
   </PageSkeleton>
 
+  <!-- 错误追踪下钻弹窗：与「错误追踪」统计卡同源同口径（hasError=true） -->
+  <el-dialog
+    v-model="errorDialogVisible"
+    :title="`${t('tracing.dashboard.errorTraces')} · ${t('tracing.dashboard.errorDialog.title')}`"
+    width="860px"
+  >
+    <el-table :data="errorList" v-loading="errorLoading" empty-text=" ">
+      <el-table-column :label="t('tracing.dashboard.errorDialog.time')" width="170">
+        <template #default="{ row }">{{ formatDateTime(row.startTime) }}</template>
+      </el-table-column>
+      <el-table-column prop="traceId" label="Trace ID" width="150" show-overflow-tooltip />
+      <el-table-column prop="serviceName" :label="t('tracing.dashboard.columns.service')" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="operationName" :label="t('tracing.dashboard.columns.operation')" min-width="160" show-overflow-tooltip />
+      <el-table-column prop="apiPath" :label="t('tracing.dashboard.errorDialog.apiPath')" min-width="180" show-overflow-tooltip />
+      <el-table-column :label="t('tracing.dashboard.columns.duration')" width="100">
+        <template #default="{ row }">{{ Math.round(row.duration || 0) }} ms</template>
+      </el-table-column>
+      <el-table-column :label="t('tracing.dashboard.columns.action')" width="80" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" size="small" @click.stop="viewErrorTrace(row)">
+            {{ t('tracing.dashboard.viewDetail') }}
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <el-pagination
+      v-if="errorTotal > ERROR_PAGE_SIZE"
+      class="error-dialog-pagination"
+      layout="prev, pager, next"
+      :total="errorTotal"
+      :page-size="ERROR_PAGE_SIZE"
+      :current-page="errorPage"
+      @current-change="handleErrorCodePageChange"
+    />
+  </el-dialog>
+
   <!-- 追踪详情抽屉 -->
   <el-drawer
     v-model="traceDetailVisible"
@@ -327,7 +363,8 @@ import {
   getLatencyAnalysis,
   getErrorAnalysis,
   getThroughputAnalysis,
-  getRecentTraces
+  getRecentTraces,
+  searchTraces
 } from '@/api/tracing'
 import TraceDetail from './components/TraceDetail.vue'
 import PageSkeleton from '@/components/PageSkeleton.vue'
@@ -852,20 +889,75 @@ const handleTabChange = (tab: string) => {
   })
 }
 
-const goToSearch = (filter?: string) => {
-  const query: any = {}
-  if (filter === 'error') {
-    query.hasError = 'true'
-  }
-  router.push({ name: 'tracing-search', query })
-}
-
+// tracing-search / tracing-management 命名路由已于 2026-11-06 治理移除（高级查询 tab 删除、
+// 追踪管理收编进调用观测页权限折叠面板），push 死路由名会在控制台抛 TypeError。
+// 管理入口 → 调用观测页 manage=1 深链展开权限折叠面板
 const goToManagement = () => {
-  router.push({ name: 'tracing-management' })
+  router.push({ path: '/observability', query: { manage: '1' } })
 }
 
-const handleServiceRowClick = (row: any) => {
-  router.push({ name: 'tracing-search', query: { serviceName: row.name } })
+// 服务行下钻：跳调用观测页「调用历史」tab（serviceName 过滤深链暂不支持，仅做页面跳转）
+const handleServiceRowClick = (_row: any) => {
+  router.push({ path: '/observability' })
+}
+
+// 「搜索追踪 / 查看全部」入口：跳调用观测页「调用历史」tab
+const goToHistory = () => {
+  router.push({ path: '/observability' })
+}
+
+// ===== 错误追踪下钻（口径与「错误追踪」统计卡同源：/tracing/query/search hasError=true）=====
+const errorDialogVisible = ref(false)
+const errorLoading = ref(false)
+const errorList = ref<any[]>([])
+const errorTotal = ref(0)
+const errorPage = ref(1)
+const ERROR_PAGE_SIZE = 20
+
+const openErrorTraces = () => {
+  errorDialogVisible.value = true
+  errorPage.value = 1
+  loadErrorTraces()
+}
+
+const loadErrorTraces = async () => {
+  errorLoading.value = true
+  try {
+    // 与统计卡共用同一时间窗口与数据源，保证「点开的列表」和「卡片数字」一致
+    const window = resolveWindow()
+    const response = await searchTraces({
+      hasError: true,
+      startTime: window.startTime,
+      endTime: window.endTime,
+      page: errorPage.value,
+      size: ERROR_PAGE_SIZE
+    })
+    const data = response.data?.data || response.data || {}
+    errorList.value = Array.isArray(data.traces) ? data.traces : []
+    errorTotal.value = Number(data.total) || 0
+  } catch (error) {
+    console.error('加载错误追踪列表失败:', error)
+    errorList.value = []
+    errorTotal.value = 0
+  } finally {
+    errorLoading.value = false
+  }
+}
+
+const handleErrorCodePageChange = (page: number) => {
+  errorPage.value = page
+  loadErrorTraces()
+}
+
+const formatDateTime = (value: any) => {
+  if (!value) return '-'
+  const d = new Date(typeof value === 'number' ? value : String(value))
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString()
+}
+
+const viewErrorTrace = (row: any) => {
+  selectedTrace.value = row
+  traceDetailVisible.value = true
 }
 
 const viewTraceDetail = (trace: any) => {
@@ -918,6 +1010,13 @@ onBeforeUnmount(() => {
 
 .metric-card {
   height: 120px;
+}
+.metric-card--clickable {
+  cursor: pointer;
+}
+.error-dialog-pagination {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 
 .metric-content {

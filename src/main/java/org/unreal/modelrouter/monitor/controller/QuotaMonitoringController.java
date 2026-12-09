@@ -18,6 +18,9 @@ import org.unreal.modelrouter.auth.security.quota.QuotaUsage;
 import org.unreal.modelrouter.auth.security.quota.QuotaWindow;
 import org.unreal.modelrouter.auth.security.service.ApiKeyService;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
+import org.unreal.modelrouter.common.exception.ApiException;
+import org.unreal.modelrouter.monitor.dto.QuotaForecastResponse;
+import org.unreal.modelrouter.monitor.monitoring.quota.QuotaForecastService;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -57,6 +60,7 @@ public class QuotaMonitoringController {
     private final QuotaProperties quotaProperties;
     private final QuotaCounterMetrics metrics;
     private final ApiKeyService apiKeyService;
+    private final QuotaForecastService forecastService;
 
     /**
      * 构造配额监控控制器.
@@ -65,15 +69,18 @@ public class QuotaMonitoringController {
      * @param quotaProperties 配额配置
      * @param metrics         配额计数指标
      * @param apiKeyService   API Key 归属查询（仅「我的密钥」自助端点使用）
+     * @param forecastService 配额触顶预测服务（v0.3.0，仅 /forecast 端点使用）
      */
     public QuotaMonitoringController(final QuotaLedgerService ledgerService,
                                      final QuotaProperties quotaProperties,
                                      final QuotaCounterMetrics metrics,
-                                     final ApiKeyService apiKeyService) {
+                                     final ApiKeyService apiKeyService,
+                                     final QuotaForecastService forecastService) {
         this.ledgerService = ledgerService;
         this.quotaProperties = quotaProperties;
         this.metrics = metrics;
         this.apiKeyService = apiKeyService;
+        this.forecastService = forecastService;
     }
 
     /**
@@ -218,6 +225,38 @@ public class QuotaMonitoringController {
         }
         // 只放行 apiKeyId 一个维度：其余维度置空，避免自助端点退化成跨员工观测面
         return doGetUsage(null, apiKeyId, null, null, null, null, window);
+    }
+
+    /**
+     * 查询 API Key 配额触顶预测（v0.3.0「看得更清」V0-3，只读）.
+     *
+     * <p>按本窗口累计均值估算额度耗尽时间，只在本自然窗口内预测、跨窗口不外推；
+     * 边界（账本未启用 / Key 不存在 / 无账本数据）经 {@code reason} 表达，不抛 5xx。
+     * 组织维（USER / DEPARTMENT / TENANT）预测放 0.3.x。</p>
+     *
+     * @param apiKeyId API Key ID（必填）
+     * @param window   窗口类型（MINUTE / HOUR / DAY / MONTH，缺省 HOUR，非法值 400）
+     * @return 预测响应（items + reason）
+     */
+    @GetMapping("/forecast")
+    @Operation(summary = "查询配额触顶预测",
+            description = "按本窗口累计均值估算 API Key 额度耗尽时间（只读）；"
+                    + "窗口仅限 MINUTE/HOUR/DAY/MONTH，跨窗口不外推")
+    public Mono<RouterResponse<QuotaForecastResponse>> getForecast(
+            @RequestParam final String apiKeyId,
+            @RequestParam(defaultValue = "HOUR") final String window) {
+        final QuotaWindow parsed = QuotaWindow.parse(window).orElse(null);
+        if (parsed == null) {
+            return Mono.error(ApiException.of("INVALID_REQUEST",
+                    "非法窗口类型: " + window + "（仅限 MINUTE/HOUR/DAY/MONTH）"));
+        }
+        return forecastService.forecast(apiKeyId, parsed)
+                .map(RouterResponse::success)
+                .onErrorResume(e -> {
+                    log.warn("配额触顶预测查询失败: apiKeyId={}, window={}, error={}",
+                            apiKeyId, parsed, e.toString());
+                    return Mono.error(ApiException.of("INTERNAL_ERROR", "配额预测查询失败"));
+                });
     }
 
     /**

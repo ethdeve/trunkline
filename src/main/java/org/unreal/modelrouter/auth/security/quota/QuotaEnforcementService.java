@@ -824,6 +824,39 @@ public class QuotaEnforcementService {
     }
 
     /**
+     * 只读视图：某个 API Key 的限额集合与其归属租户（v0.3.0 配额触顶预测专用）。
+     *
+     * <p>与 {@link #limitsOf(ApiKey)} 的区别在于显式携带 {@code tenantId}：预测服务构造
+     * 账本维度桶时需要它（{@link QuotaDimension#ofApiKey(String, String)}），
+     * 否则多租户行级过滤下读不到该 Key 的账本行。</p>
+     *
+     * @param limits   限额集合（各窗口 {@code <= 0} 表示不限）
+     * @param tenantId Key 归属租户，可为 {@code null}（单租户部署）
+     */
+    public record ApiKeyQuotaView(QuotaLimitSet limits, String tenantId) {
+    }
+
+    /**
+     * 只读查询某个 API Key 的限额视图（不进入判定链路、不写账本）。
+     *
+     * <p><b>必须用 {@code Optional} 区分「Key 不存在」与「Key 存在但不限额」</b>：
+     * {@link #resolveApiKey(String)} 找不到 Key 时返回 {@code null}，而
+     * {@link #limitsOf(ApiKey)} 对 {@code null} 返回 {@link QuotaLimitSet#UNLIMITED}（全 0）——
+     * 若直接返回 {@code QuotaLimitSet}，调用方会把「Key 没找到」误判为「不限额」，
+     * {@code API_KEY_NOT_FOUND} 语义永远无法表达。</p>
+     *
+     * @param apiKeyId API Key ID
+     * @return 限额视图；Key 不存在或索引读取异常时返回 {@link Optional#empty()}
+     */
+    public Optional<ApiKeyQuotaView> readApiKeyQuota(final String apiKeyId) {
+        final ApiKey apiKey = resolveApiKey(apiKeyId);
+        if (apiKey == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new ApiKeyQuotaView(limitsOf(apiKey), apiKey.getTenantId()));
+    }
+
+    /**
      * 按 API Key ID 解析限额配置（沿用管理侧 {@code ApiKeyQuotaService} 的索引方式）。
      *
      * @param apiKeyId API Key ID

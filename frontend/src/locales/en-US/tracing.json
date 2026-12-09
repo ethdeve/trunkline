@@ -38,6 +38,11 @@
       "viewAll": "View All",
       "viewDetail": "Details",
       "drawerTitle": "Trace Details",
+      "errorDialog": {
+        "title": "Error list",
+        "time": "Time",
+        "apiPath": "API Path"
+      },
       "columns": {
         "serviceName": "Service",
         "traces": "Calls",

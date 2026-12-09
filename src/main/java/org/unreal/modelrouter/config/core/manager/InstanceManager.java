@@ -265,7 +265,7 @@ public class InstanceManager {
         // 添加版本元数据
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("operation", "deleteInstance");
-        metadata.put("operationDetail", "删除服务实例：" + instanceId);
+        metadata.put("operationDetail", "删除厂商模型：" + instanceId);
         metadata.put("serviceType", serviceType);
         metadata.put("instanceId", instanceId);
         metadata.put("timestamp", System.currentTimeMillis());
@@ -401,7 +401,7 @@ public class InstanceManager {
             // 添加版本元数据
             Map<String, Object> metadata = new HashMap<>();
             metadata.put("operation", "updateInstance");
-            metadata.put("operationDetail", "更新服务实例：" + instanceConfig.name() + "@" + instanceConfig.baseUrl());
+            metadata.put("operationDetail", "更新厂商模型：" + instanceConfig.name() + "@" + instanceConfig.baseUrl());
             metadata.put("serviceType", serviceType);
             metadata.put("instanceId", instanceId);
             metadata.put("instanceName", instanceConfig.name());

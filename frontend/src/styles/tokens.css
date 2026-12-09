@@ -35,6 +35,14 @@
   --ja-bg-card: #ffffff;
   --ja-bg-overlay: #ffffff;
   --ja-bg-mask: rgba(15, 35, 34, 0.5);
+  /* 内嵌浅层背景（提示条/灰态锁/步骤卡等），暗色见 html.dark */
+  --ja-bg-secondary: #f5f6f8;
+  --ja-fill-color-light: #f5f7fa;
+  --ja-bg-primary: #ffffff;
+  --ja-fill-color: #f0f2f5;
+  --ja-bg-subtle: rgba(0, 0, 0, 0.03);
+  --ja-border-color: #e5e7eb;
+  --ja-text-tertiary: #6b7d7c;
 
   /* ========== 边框（规格：--border rgba(16,38,38,.08) 系） ========== */
   --ja-border: rgba(16, 38, 38, 0.14);
@@ -130,6 +138,15 @@ html.dark {
   --ja-bg-card: #1d1e1f;
   --ja-bg-overlay: #1d1e1f;
   --ja-bg-mask: rgba(0, 0, 0, 0.7);
+  /* 内嵌浅层背景：此前未定义，暗色下组件 fallback 走浅色 #f5f6f8/#f5f7fa 导致白底块
+     （切换租户控件 / 我的密钥说明卡 / 快速上手步骤卡 / 账单提示条 / 数据密级灰态锁） */
+  --ja-bg-secondary: #1d1e1f;
+  --ja-fill-color-light: #262727;
+  --ja-bg-primary: #1d1e1f;
+  --ja-fill-color: #262727;
+  --ja-bg-subtle: rgba(255, 255, 255, 0.06);
+  --ja-border-color: #414243;
+  --ja-text-tertiary: #8d9095;
 
   /* 边框 */
   --ja-border: #4c4d4f;

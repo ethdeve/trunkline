@@ -206,3 +206,51 @@ export const getMyQuotaUsage = async (
   )
   return response.data.data ?? []
 }
+
+// ==================== 配额触顶预测（v0.3.0「看得更清」V0-3） ====================
+
+/** 预测单条读数（REQUESTS / TOKENS 各一条，MINUTE 窗口只有 REQUESTS） */
+export interface QuotaForecastItem {
+  dimension: string
+  apiKeyId: string
+  window: string
+  metric: 'REQUESTS' | 'TOKENS' | string
+  requestLimit: number
+  tokenLimit: number
+  used: number
+  /** 不限时为 -1 */
+  remaining: number
+  /** 本窗口累计均值 / 分钟（非滑动瞬时速率） */
+  burnRatePerMinute: number
+  /** null = 本窗口不会耗尽 / 样本不足 / 不限（见 reason） */
+  exhaustedAt: string | null
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW' | string
+  /** null | UNLIMITED | EXHAUSTED | NO_CONSUMPTION | LOW_CONFIDENCE | NEXT_WINDOW_NO_EXHAUST */
+  reason: string | null
+}
+
+export interface QuotaForecastResponse {
+  items: QuotaForecastItem[]
+  /** null | LEDGER_DISABLED | API_KEY_NOT_FOUND | NO_USAGE */
+  reason: string | null
+}
+
+/**
+ * 查询 API Key 配额触顶预测（只读，OPS）
+ * GET /api/monitoring/quota/forecast?apiKeyId=&window=
+ * window 仅限 MINUTE/HOUR/DAY/MONTH（非法值后端 400）；边界经 reason 表达，不抛 5xx。
+ */
+export const getQuotaForecast = async (
+  apiKeyId: string,
+  window = 'HOUR'
+): Promise<QuotaForecastResponse | null> => {
+  try {
+    const response = await request.get<RouterResponse<QuotaForecastResponse>>(
+      '/monitoring/quota/forecast',
+      { params: { apiKeyId, window } }
+    )
+    return response.data.data ?? null
+  } catch {
+    return null
+  }
+}
