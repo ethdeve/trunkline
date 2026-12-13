@@ -46,6 +46,86 @@ public class ProviderPriceWeighter {
     }
 
     /**
+     * T4.1 S1 软权重·加权随机口径（2026-12-13 接线）：按渠道单价<b>调整成员有效权重</b>.
+     *
+     * <p>{@link #orderByPrice} 的纯排序对 random/weighted-random 类策略（按 weight 加权随机、
+     * 与顺序无关）不产生偏向，故路由接线使用本方法：候选<b>全部有价</b>时，最贵成员权重保持
+     * 不变，其余成员按 {@code maxPrice / price} 倍数放大权重（上限 {@value #MAX_WEIGHT_SCALE}
+     * 倍截断、下限 1），使选中概率 ∝ weight 向低价渠道偏移；任一成员无价 / 开关关 / 依赖缺失
+     * 时逐元素原样返回（fail-soft，可用性不受影响）。健康/延迟硬约束在调用方前置。</p>
+     *
+     * <p>不改入参列表对象与其元素：对每个成员做 {@code copy()} 后覆盖 weight（与池路由
+     * resolveCandidates 的 copy 纪律一致，避免污染共享配置对象）。不改计价口径（不变量 2）。</p>
+     *
+     * @param model     模型/池名（传给 {@link ChannelPriceProvider#resolve} 作参考）
+     * @param instances 已收敛候选（健康过滤后）
+     * @return 权重调整后的新列表（元素为副本）；无需调整时返回入参列表本身
+     */
+    public List<ModelRouterProperties.ModelInstance> applyPriceWeights(
+            final String model, final List<ModelRouterProperties.ModelInstance> instances) {
+        if (!isEnabled() || instances == null || instances.size() < 2) {
+            return instances;
+        }
+        final ChannelPriceProvider provider = priceProviderProvider != null
+                ? priceProviderProvider.getIfAvailable() : null;
+        if (provider == null) {
+            return instances;
+        }
+        final BigDecimal[] prices = new BigDecimal[instances.size()];
+        BigDecimal maxPrice = null;
+        for (int i = 0; i < instances.size(); i++) {
+            BigDecimal price = null;
+            try {
+                price = provider.resolve(model, providerOf(instances.get(i))).orElse(null);
+            } catch (final RuntimeException e) {
+                price = null;
+            }
+            prices[i] = price;
+            if (price != null && price.signum() > 0
+                    && (maxPrice == null || price.compareTo(maxPrice) > 0)) {
+                maxPrice = price;
+            }
+        }
+        // 任一成员无价 / 全部同价 → 不调整（保持 fail-soft 与公平性）
+        if (maxPrice == null) {
+            return instances;
+        }
+        boolean allPriced = true;
+        for (final BigDecimal p : prices) {
+            if (p == null || p.signum() <= 0) {
+                allPriced = false;
+                break;
+            }
+        }
+        if (!allPriced) {
+            return instances;
+        }
+        boolean uniform = true;
+        for (final BigDecimal p : prices) {
+            if (p.compareTo(maxPrice) != 0) {
+                uniform = false;
+                break;
+            }
+        }
+        if (uniform) {
+            return instances;
+        }
+        final List<ModelRouterProperties.ModelInstance> result = new ArrayList<>(instances.size());
+        for (int i = 0; i < instances.size(); i++) {
+            final ModelRouterProperties.ModelInstance inst = instances.get(i);
+            final BigDecimal scaled = maxPrice.divide(prices[i], 4, java.math.RoundingMode.HALF_UP);
+            final double scale = Math.min(scaled.doubleValue(), MAX_WEIGHT_SCALE);
+            final ModelRouterProperties.ModelInstance copy = inst.copy();
+            copy.setWeight((int) Math.max(1, Math.round(inst.getWeight() * scale)));
+            result.add(copy);
+        }
+        return result;
+    }
+
+    /** 单成员权重放大上限（防极端价差把流量几乎全部压向单渠道）。 */
+    public static final double MAX_WEIGHT_SCALE = 8.0;
+
+    /**
      * 按渠道单价软权重重排候选（纯函数，不改入参）.
      *
      * @param model     模型名

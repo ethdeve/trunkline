@@ -95,6 +95,20 @@ public class NetSavingGuard {
         final BigDecimal switchPenalty = switchPenalty(pa.get(), ctx);
         final BigDecimal save = costA.subtract(costB).subtract(switchPenalty);
 
+        // 3.5) 步骤二（2026-12-13）：S5 改写决策点在请求前，token 数不可知（ctx 全 0）时
+        // 金额判定退化为<b>单价单调校验</b>——两侧单价均不高于原模型/池才放行（与 S0 降级链
+        // 价格守卫同理念）。否则 cost 恒 0 → save 恒 0 → 恒 NET_LOSS，S5 对池名请求全量拒死。
+        if (ctx.promptTokens() <= 0 && ctx.completionTokens() <= 0) {
+            final boolean monotonic =
+                    pb.get().quote().priceOutput().compareTo(pa.get().quote().priceOutput()) <= 0
+                            && pb.get().quote().priceInput().compareTo(pa.get().quote().priceInput()) <= 0;
+            if (!monotonic) {
+                return NetSavingDecision.deny("UNIT_PRICE_REGRESSION");
+            }
+            return NetSavingDecision.allow(BigDecimal.ZERO, 0,
+                    pa.get().detail() != null ? pa.get().detail().mode() + "#unit-price" : "unit-price");
+        }
+
         // 价单调：costB ≤ costA × maxFallbackCostRatio（S0 遗留配置归本卡）。
         // 放在 save 判定之前，使「换更贵模型」得到精确的 COST_RATIO_EXCEEDED 细分。
         final BigDecimal maxRatio = configService.getBigDecimal(

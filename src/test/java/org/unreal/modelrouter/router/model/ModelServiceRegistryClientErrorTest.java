@@ -82,6 +82,7 @@ class ModelServiceRegistryClientErrorTest {
                 mock(RoutingMonitorService.class),
                 null,
                 null,
+                null,
                 null);
     }
 

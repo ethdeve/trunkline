@@ -197,6 +197,12 @@ public class ModelServiceRegistry {
     private RuleDecisionClassifier ruleDecisionClassifier;
 
     /**
+     * T4.1 S1 渠道比价软权重（2026-12-13 接线）：ObjectProvider 延迟解析，缺失时路由行为不变。
+     */
+    private final org.springframework.beans.factory.ObjectProvider<
+            org.unreal.modelrouter.billing.price.provider.ProviderPriceWeighter> priceWeighterProvider;
+
+    /**
      * T4.4: S5 语义路由守卫延迟注入。
      * required=false:守卫不可用时 S5 语义求值整体跳过，普通规则行为不变。
      */
@@ -227,7 +233,10 @@ public class ModelServiceRegistry {
                                 final RoutingMonitorService routingMonitorService,
                                 final RuleEngineService ruleEngineService,
                                 final SemanticRoutingGuard routingGuard,
-                                final RuleDecisionClassifier decisionClassifier) {
+                                final RuleDecisionClassifier decisionClassifier,
+                                final org.springframework.beans.factory.ObjectProvider<
+                                        org.unreal.modelrouter.billing.price.provider.ProviderPriceWeighter>
+                                        priceWeighterProvider) {
         this.originalProperties = properties;
         this.serviceStateManager = serviceStateManager;
         this.rateLimitManager = rateLimitManager;
@@ -251,8 +260,10 @@ public class ModelServiceRegistry {
         this.ruleEngine = ruleEngineService;
         this.semanticRoutingGuard = routingGuard;
         this.ruleDecisionClassifier = decisionClassifier;
-        LOGGER.info("规则路由装配状态: ruleEngine={}, semanticRoutingGuard={}, ruleDecisionClassifier={}",
-                ruleEngineService != null, routingGuard != null, decisionClassifier != null);
+        this.priceWeighterProvider = priceWeighterProvider;
+        LOGGER.info("规则路由装配状态: ruleEngine={}, semanticRoutingGuard={}, ruleDecisionClassifier={}, priceWeighter={}",
+                ruleEngineService != null, routingGuard != null, decisionClassifier != null,
+                priceWeighterProvider != null && priceWeighterProvider.getIfAvailable() != null);
     }
 
     @PostConstruct
@@ -522,6 +533,17 @@ public class ModelServiceRegistry {
                 throw buildPoolUnavailableException(serviceType, matchedPool, runtimeConfig.getInstances());
             }
             throw instanceSelector.createAppropriateException(serviceType, effectiveModelName, candidates);
+        }
+
+        // T4.1 S1 渠道比价软权重接线（2026-12-13）：候选收敛后按渠道单价调整有效权重
+        // （weighted-random 按权重随机、与顺序无关，排序口径不产生偏向）。开关关 / 渠道价缺失 /
+        // 任一成员无价时逐元素原样返回（fail-soft）；健康/延迟硬约束已在前置链路完成。
+        if (priceWeighterProvider != null) {
+            final org.unreal.modelrouter.billing.price.provider.ProviderPriceWeighter priceWeighter =
+                    priceWeighterProvider.getIfAvailable();
+            if (priceWeighter != null) {
+                availableInstances = priceWeighter.applyPriceWeights(effectiveModelName, availableInstances);
+            }
         }
 
         // v2.9.0: 会话粘性路由 — 按 sticky.scope 配置解析亲和性键，用 StickyLoadBalancer 包装原 LB
