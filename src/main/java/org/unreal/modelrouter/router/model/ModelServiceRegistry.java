@@ -30,6 +30,11 @@ import org.unreal.modelrouter.router.pool.model.PoolMember;
 import org.unreal.modelrouter.router.rule.RuleDecision;
 import org.unreal.modelrouter.router.rule.RuleEngineService;
 import org.unreal.modelrouter.router.rule.RuleStatsService;
+import org.unreal.modelrouter.router.rule.SemanticRoutingGuard;
+import org.unreal.modelrouter.savings.guard.Classification;
+import org.unreal.modelrouter.savings.guard.DecisionContext;
+import org.unreal.modelrouter.savings.guard.RuleDecisionClassifier;
+import org.unreal.modelrouter.router.rule.model.ComplexityContext;
 import org.unreal.modelrouter.router.rule.model.RuleDefinition;
 import org.unreal.modelrouter.monitor.tracing.wrapper.LoadBalancerTracingWrapper;
 import org.unreal.modelrouter.router.loadbalancer.AffinityContextHolder;
@@ -184,6 +189,31 @@ public class ModelServiceRegistry {
         this.classificationRoutingPolicy = policy;
     }
 
+    // T4.4 S5 语义路由降档守卫（延迟注入，避免循环依赖；总闸 routing.enabled 默认关，
+    // 关闭时本类所有 S5 路径不进入，行为与接线前逐条一致）
+    private SemanticRoutingGuard semanticRoutingGuard;
+
+    // T4.2 请求级决策分类器（ComplexityContext 唯一生产者，供 S5 三条件求值）
+    private RuleDecisionClassifier ruleDecisionClassifier;
+
+    /**
+     * T4.4: S5 语义路由守卫延迟注入。
+     * required=false:守卫不可用时 S5 语义求值整体跳过，普通规则行为不变。
+     */
+    @Autowired(required = false)
+    public void setSemanticRoutingGuard(final SemanticRoutingGuard guard) {
+        this.semanticRoutingGuard = guard;
+    }
+
+    /**
+     * T4.2: 请求级决策分类器延迟注入。
+     * required=false:分类器不可用时不构造档位，S5 三条件保持不命中（灰度安全态）。
+     */
+    @Autowired(required = false)
+    public void setRuleDecisionClassifier(final RuleDecisionClassifier classifier) {
+        this.ruleDecisionClassifier = classifier;
+    }
+
     public ModelServiceRegistry(final ModelRouterProperties properties,
                                 final ServiceStateManager serviceStateManager,
                                 final RateLimitManager rateLimitManager,
@@ -194,7 +224,10 @@ public class ModelServiceRegistry {
                                 final ServiceTypeResolver serviceTypeResolver,
                                 final ConfigConverterHelper configConverterHelper,
                                 final WebClientCacheManager webClientCacheManager,
-                                final RoutingMonitorService routingMonitorService) {
+                                final RoutingMonitorService routingMonitorService,
+                                final RuleEngineService ruleEngineService,
+                                final SemanticRoutingGuard routingGuard,
+                                final RuleDecisionClassifier decisionClassifier) {
         this.originalProperties = properties;
         this.serviceStateManager = serviceStateManager;
         this.rateLimitManager = rateLimitManager;
@@ -212,6 +245,14 @@ public class ModelServiceRegistry {
                 serviceStateManager, rateLimitManager, circuitBreakerManager, routingMonitorService);
         this.configBuilder = new ServiceConfigBuilder(
                 configConverterHelper, rateLimitManager, circuitBreakerManager, fallbackManager);
+        // T4.4: 规则引擎与 S5 守卫链改走构造注入——@Configuration 类的 @Autowired(required=false)
+        // setter 在部分生命周期路径下未被执行（实测存量 ruleEngine 注入缺失导致规则路由整体失效），
+        // 构造注入由 bean 实例化强约束保证。setter 保留供测试覆盖。
+        this.ruleEngine = ruleEngineService;
+        this.semanticRoutingGuard = routingGuard;
+        this.ruleDecisionClassifier = decisionClassifier;
+        LOGGER.info("规则路由装配状态: ruleEngine={}, semanticRoutingGuard={}, ruleDecisionClassifier={}",
+                ruleEngineService != null, routingGuard != null, decisionClassifier != null);
     }
 
     @PostConstruct
@@ -302,6 +343,16 @@ public class ModelServiceRegistry {
         RuleDecision ruleDecision = ruleEngine != null
                 ? ruleEngine.evaluate(serviceType, modelName, clientIp, headers)
                 : null;
+        // T4.4 S5 语义路由：四参未命中且总闸开启时，用请求级档位再求值一次（S5 三条件
+        // 只在非空 ComplexityContext 下命中）。总闸关闭/守卫缺失时整段跳过，行为与接线前一致。
+        if (ruleDecision == null && ruleEngine != null
+                && semanticRoutingGuard != null && semanticRoutingGuard.isRoutingEnabled()
+                && ruleDecisionClassifier != null) {
+            final ComplexityContext s5Complexity = resolveS5Complexity(modelName, headers);
+            if (s5Complexity != null && !s5Complexity.isEmpty()) {
+                ruleDecision = ruleEngine.evaluate(serviceType, modelName, clientIp, headers, s5Complexity);
+            }
+        }
         // v2.8.7: 命中统计(仅决策生效点计数,resolveRuleAdapterName/dry-run 不计数)
         if (ruleDecision != null && ruleStatsService != null) {
             ruleStatsService.recordHit(ruleDecision.getRule().getId(),
@@ -330,8 +381,32 @@ public class ModelServiceRegistry {
             }
         }
 
-        String effectiveModelName = ruleDecision != null && ruleDecision.getTargetModelName() != null
-                ? ruleDecision.getTargetModelName() : modelName;
+        // T4.4: S5 语义规则的模型改写必须先过净节省守卫（验收①②）；普通规则保持 v2.8.5
+        // 行为不受节降开关影响。守卫拒写时保留原模型并记录 trace 原因（可诊断的灰度中间态）。
+        String effectiveModelName = modelName;
+        if (ruleDecision != null && ruleDecision.getTargetModelName() != null) {
+            final String targetModelName = ruleDecision.getTargetModelName();
+            if (targetModelName.equals(modelName)) {
+                // 目标与请求模型一致，无改写语义
+                effectiveModelName = modelName;
+            } else if (containsS5Condition(ruleDecision.getRule())) {
+                final boolean explicitModel = isExplicitModelRequest(serviceType, modelName, runtimeConfig);
+                final SemanticRoutingGuard.GuardResult guardResult = semanticRoutingGuard != null
+                        ? semanticRoutingGuard.allowRewrite(modelName, targetModelName, explicitModel,
+                                buildRoutingDecisionContext(modelName, targetModelName, headers))
+                        : SemanticRoutingGuard.GuardResult.pass("GUARD_UNAVAILABLE");
+                LOGGER.info("S5 路由守卫 trace: rule={}, modelA={}, modelB={}, allowed={}, reason={}",
+                        ruleDecision.getRule().getId(), modelName, targetModelName,
+                        guardResult.allowRewrite(), guardResult.traceReason());
+                if (guardResult.allowRewrite()) {
+                    effectiveModelName = targetModelName;
+                }
+                // 拒写：effectiveModelName 保持 modelName（不重写）
+            } else {
+                // 普通规则改写：不受节降开关影响，照旧生效
+                effectiveModelName = targetModelName;
+            }
+        }
 
         List<ModelRouterProperties.ModelInstance> candidates = runtimeConfig.getInstances();
         if (ruleDecision != null && ruleDecision.getTargetInstanceId() != null) {
@@ -1121,5 +1196,89 @@ public class ModelServiceRegistry {
         }
 
         return loadBalancer.getClass().getSimpleName();
+    }
+
+    /**
+     * T4.4: 用请求级信息构造 S5 档位上下文（ComplexityContext 唯一入口）。
+     *
+     * <p>DecisionContext 以请求级可观测信息构造：taskType 取头 {@code X-Task-Type}、
+     * 预算压力取头 {@code X-Quota-Used-Percent}（≥95 视为 high）；token 用量在路由时点
+     * 尚不存在，诚实置 0（膨胀判定短路、价格层将按 0 成本保守拒——步骤二会话采集合入后
+     * 自然产生真实判定，本方法无需再改）。modelB 以 modelA 占位：分类器仅做非空校验，
+     * 档位派生不读取 modelB（见 RuleDecisionClassifier.complexityOf）。</p>
+     *
+     * @return 分类器产出的档位；分类器缺失或上下文缺失时返回 null（三条件不命中）
+     */
+    private ComplexityContext resolveS5Complexity(final String modelName, final Map<String, String> headers) {
+        final DecisionContext ctx = buildRoutingDecisionContext(modelName, modelName, headers);
+        final Classification classification = ruleDecisionClassifier.classify(ctx);
+        if (classification == null || classification.complexity() == null) {
+            return null;
+        }
+        // 类型桥接：分类器产出 savings 嵌套档位，规则引擎消费 router.rule.model 独立 record（字段同构）
+        final Classification.ComplexityContext src = classification.complexity();
+        return new ComplexityContext(src.complexityLevel(), src.costTier(), src.budgetPressure());
+    }
+
+    /**
+     * T4.4: 构造路由时点的 S4 决策上下文（请求级，无会话状态）。
+     *
+     * <p>tenantId 取头 {@code X-Tenant-Id}（缺省 default）；taskType 取头 {@code X-Task-Type}；
+     * token 三元组路由时点不可知，恒 0（诚实缺失，不虚构）。</p>
+     */
+    private DecisionContext buildRoutingDecisionContext(final String modelA, final String modelB,
+                                                        final Map<String, String> headers) {
+        final String tenantId = headerValue(headers, "X-Tenant-Id");
+        final String taskType = headerValue(headers, "X-Task-Type");
+        return new DecisionContext(tenantId == null || tenantId.isBlank() ? "default" : tenantId,
+                modelA, modelB, 0L, 0L, 0L, null, null, taskType,
+                headers == null ? Map.of() : headers);
+    }
+
+    /** T4.4: 规则是否含 S5 三新条件之一（语义路由降档规则的判定依据）。 */
+    private static boolean containsS5Condition(final RuleDefinition rule) {
+        if (rule == null || rule.getConditions() == null) {
+            return false;
+        }
+        for (final RuleDefinition.Condition condition : rule.getConditions()) {
+            if (condition == null) {
+                continue;
+            }
+            final RuleDefinition.ConditionType type = condition.getType();
+            if (type == RuleDefinition.ConditionType.COMPLEXITY_LEVEL
+                    || type == RuleDefinition.ConditionType.COST_TIER_OF_MODEL
+                    || type == RuleDefinition.ConditionType.BUDGET_PRESSURE_SIGNAL) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * T4.4: 请求是否显式指定了具体模型实例（验收②：显式模型永不重写）。
+     *
+     * <p>判定口径：modelName 直接命中某个实例的名称或 instanceId（用户点名具体模型）；
+     * 池名 / 默认模型 / 不存在的模型名不算显式指定。</p>
+     */
+    private static boolean isExplicitModelRequest(final ServiceType serviceType, final String modelName,
+                                                  final ServiceRuntimeConfig runtimeConfig) {
+        if (modelName == null || runtimeConfig == null || runtimeConfig.getInstances() == null) {
+            return false;
+        }
+        return runtimeConfig.getInstances().stream().anyMatch(i ->
+                modelName.equals(i.getName()) || modelName.equals(i.getInstanceId()));
+    }
+
+    /** 大小写不敏感取请求头值；headers 为空返回 null。 */
+    private static String headerValue(final Map<String, String> headers, final String name) {
+        if (headers == null || headers.isEmpty() || name == null) {
+            return null;
+        }
+        for (final Map.Entry<String, String> e : headers.entrySet()) {
+            if (name.equalsIgnoreCase(e.getKey())) {
+                return e.getValue();
+            }
+        }
+        return null;
     }
 }

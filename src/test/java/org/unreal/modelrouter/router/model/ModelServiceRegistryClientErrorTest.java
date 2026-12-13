@@ -79,7 +79,10 @@ class ModelServiceRegistryClientErrorTest {
                 mock(ServiceTypeResolver.class),
                 mock(ConfigConverterHelper.class),
                 mock(WebClientCacheManager.class),
-                mock(RoutingMonitorService.class));
+                mock(RoutingMonitorService.class),
+                null,
+                null,
+                null);
     }
 
     @AfterEach

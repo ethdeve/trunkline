@@ -80,7 +80,8 @@ class ModelServiceRegistryTagRoutingIntegrationTest {
 
         registry = new ModelServiceRegistry(properties, serviceStateManager, rateLimitManager,
                 loadBalancerManager, circuitBreakerManager, fallbackManager, configMergeService,
-                serviceTypeResolver, configConverterHelper, webClientCacheManager, routingMonitorService);
+                serviceTypeResolver, configConverterHelper, webClientCacheManager, routingMonitorService,
+                null, null, null);
 
         // 注入 serviceConfigCache(chat 服务, 2 个实例:gpt-4-a(gpu_type=a100,region=cn-north) / claude-3-a(region=us-west))
         ServiceRuntimeConfig runtimeConfig = new ServiceRuntimeConfig();
