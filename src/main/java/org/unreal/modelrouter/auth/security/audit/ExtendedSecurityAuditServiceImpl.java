@@ -432,6 +432,17 @@ public class ExtendedSecurityAuditServiceImpl implements ExtendedSecurityAuditSe
     @Override
     @Transactional
     public Mono<Void> recordEvent(final SecurityAuditEvent event) {
+        // T0.1/G1：在同步段把当前请求的归因标签并入审计事件 additionalData——
+        // 异步段（boundedElastic）读 ThreadLocal 恒空，故必须在组装 Mono 前快照。
+        // 仅追加 4 个 JSON 键，不改表结构、不动 security_audit 字段顺序（企业 B1 哈希链冻结）。
+        if (event != null && org.unreal.modelrouter.savings.governance.TaskAttributionHolder.hasAttribution()) {
+            java.util.Map<String, Object> meta = event.getAdditionalData();
+            if (meta == null) {
+                meta = new java.util.HashMap<>();
+                event.setAdditionalData(meta);
+            }
+            org.unreal.modelrouter.savings.governance.TaskAttributionHolder.appendToMetadata(meta);
+        }
         return Mono.fromRunnable(() -> {
             SecurityAuditEventEntity entity = entityMapper.securityEventToEntity(event);
             persist(entity);

@@ -123,8 +123,13 @@ public class ApiException extends RuntimeException {
         switch (code) {
             case "NOT_FOUND":
                 return HttpStatus.NOT_FOUND;
+            case "UNKNOWN_KEY":
             case "INVALID_REQUEST":
                 return HttpStatus.BAD_REQUEST;
+            case "IMMUTABLE_AT_RUNTIME":
+                return HttpStatus.FORBIDDEN;
+            case "PRICE_UNAVAILABLE":
+                return HttpStatus.UNPROCESSABLE_ENTITY;
             case "INTERNAL_ERROR":
                 return HttpStatus.INTERNAL_SERVER_ERROR;
             case "BUILTIN_READONLY":

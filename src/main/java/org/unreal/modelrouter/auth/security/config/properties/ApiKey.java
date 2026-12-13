@@ -218,6 +218,19 @@ public class ApiKey {
     private List<String> allowedGroups;
 
     /**
+     * 允许调用的服务端点白名单（G5，T2.4；如 {@code /v1/chat/completions}）。
+     * 为空表示不按端点限制（兼容老 Key）。与 {@link #allowedGroups}（模型维）正交。
+     */
+    private List<String> allowedEndpoints;
+
+    /**
+     * 当前生效的白名单策略版本号（G5，T2.4）。
+     * 由 {@code PolicyStateMachine} 在 dry-run→canary→enforce→rollback 流转时递增/回退，
+     * 写入 metadata 之外的独立列以便审计追溯。为 null 视为版本 0。
+     */
+    private Integer policyVersion;
+
+    /**
      * 过期时间
      */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
@@ -262,6 +275,19 @@ public class ApiKey {
      * 因此无需 Flyway 迁移脚本；存量 Key 读不到该字段时回落 {@code default}。</p>
      */
     private String tenantId;
+
+    /**
+     * 上游真实 Key 的<b>引用</b>（G3 虚拟 Key 托管，T2.2）。
+     *
+     * <p>虚拟 Key（本对象的 keyHash/lookupHash）仅用于网关鉴权；调用上游时真正使用的
+     * 凭证由企业版 KMS/Vault 按本引用解析，<b>明文永不进入网关配置库、日志或审计</b>。
+     * 引用形如 {@code kms://provider/alias/version}，OSS 侧只存字符串引用、不解析；
+     * 企业版注入 {@code UpstreamKeyResolver} 实现完成解析。为空表示普通 API Key（直连）。</p>
+     *
+     * <p>复用 config_data 的 JSON store（无独立表、无 Flyway 迁移）。该字段是引用元数据、
+     * 非敏感明文，可随安全副本传递。</p>
+     */
+    private String upstreamKeyRef;
 
     /**
      * 创建者 IP 地址
@@ -679,12 +705,16 @@ public class ApiKey {
                 .description(this.description)
                 .permissions(this.permissions)
                 .allowedGroups(this.allowedGroups)
+                .allowedEndpoints(this.allowedEndpoints)
+                .policyVersion(this.policyVersion)
                 .expiresAt(this.expiresAt)
                 .createdAt(this.createdAt)
                 .createdBy(this.createdBy)
                 .holder(this.holder)
                 .creatorIpAddress(this.creatorIpAddress)
                 // 归属租户是调用归属元数据（非敏感字段），必须随安全副本传递。
+                .upstreamKeyRef(this.upstreamKeyRef)
+                // 认证成功后 CustomReactiveAuthenticationManager
                 // 认证成功后 CustomReactiveAuthenticationManager 从本副本读 tenantId 注入
                 // ApiKeyAuthentication；缺失会让无 X-Tenant-Id 头的智能体调用回落 default，
                 // 组织维「租户配额」随即被 sentinel 跳过（表现为租户限额不生效）。
@@ -725,11 +755,14 @@ public class ApiKey {
                 .description(this.description)
                 .permissions(this.permissions)
                 .allowedGroups(this.allowedGroups)
+                .allowedEndpoints(this.allowedEndpoints)
+                .policyVersion(this.policyVersion)
                 .expiresAt(this.expiresAt)
                 .createdAt(this.createdAt)
                 .createdBy(this.createdBy)
                 .holder(this.holder)
                 .creatorIpAddress(this.creatorIpAddress)
+                .upstreamKeyRef(this.upstreamKeyRef)
                 .rotationPeriodDays(this.rotationPeriodDays)
                 .lastRotatedAt(this.lastRotatedAt)
                 .enabled(this.enabled)

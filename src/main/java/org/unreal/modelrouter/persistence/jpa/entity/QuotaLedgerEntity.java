@@ -141,6 +141,26 @@ public class QuotaLedgerEntity {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    // ===== T0.1 / G1 任务级归因标签（V16 加列，全 nullable）=====
+    // 配额账本按「维度 × 窗口」聚合，四标签不进唯一键，仅作 showback 下钻的可选维度；
+    // 写入路径沿用维度哨兵口径（null 表示该窗口非任务级归因）。
+
+    /** 任务 ID。 */
+    @Column(name = "task_id", length = 64)
+    private String taskId;
+
+    /** 业务线。 */
+    @Column(name = "business_line", length = 64)
+    private String businessLine;
+
+    /** 功能模块。 */
+    @Column(name = "feature", length = 64)
+    private String feature;
+
+    /** 成本中心。 */
+    @Column(name = "cost_center", length = 64)
+    private String costCenter;
+
     /**
      * 落库前补齐时间字段与维度哨兵值。
      */

@@ -113,4 +113,18 @@ public interface PriceResolver {
     }
 
     record PricingResult(PriceQuote quote, PriceDetail detail) {}
+
+    /**
+     * 定价上下文是否可用（SavingsConfigController B 类价格键热改门禁）。
+     *
+     * <p>OSS 默认无价表 → 恒 {@code false}，保持「无价时拒写价格相关键」语义；
+     * 企业版 override 为「价表存在至少一条已定价且启用的行」→ 放开热改。</p>
+     *
+     * <p>default 方法不破坏存量实现者二进制兼容，不触发 SPI 版本 +1。</p>
+     *
+     * @return 有可用定价返回 true
+     */
+    default boolean hasAnyPrice() {
+        return false;
+    }
 }

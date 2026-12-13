@@ -6,7 +6,8 @@
       "lb": "How to split traffic",
       "circuit": "When a model keeps failing",
       "quota": "How usage is counted",
-      "misc": "Other"
+      "misc": "Other",
+      "savings": "Cost savings"
     },
     "hints": {
       "record": {
@@ -28,6 +29,10 @@
       "misc": {
         "affects": "Affects: miscellaneous switches that have no dedicated tab yet — advanced pricing (enterprise) and PII sanitization.",
         "when": "When to change: when you need tiered pricing, time-of-day pricing, separate cache-hit pricing, or want to adjust PII masking of call records."
+      },
+      "savings": {
+        "affects": "Affects: the gateway default cost-saving path — whether to auto-route to cheaper models, whether a price guard applies on fallback, and whether you can hit a one-click kill switch.",
+        "when": "When to change: keep defaults normally. For runaway cost, use One-click stop first; tune thresholds under Operating parameters; items tagged C need a restart."
       }
     },
     "pricingAdvanced": {
@@ -54,6 +59,42 @@
       "savedOn": "\"{name}\" enabled",
       "savedOff": "\"{name}\" disabled"
     },
-    "defaultsFooter": "These are gateway-wide defaults. To adjust a single model, go to Connect Management → Model Management."
+    "defaultsFooter": "These are gateway-wide defaults. To adjust a single model, go to Connect Management → Model Management.",
+    "savings": {
+      "loadFailed": "Failed to load cost-saving config",
+      "saveFailed": "Failed to save",
+      "saved": "Saved",
+      "confirmTitle": "Confirm stop-loss change",
+      "confirmBody": "Change {key} to {next}? This applies to all instances immediately.",
+      "invalidNumber": "Enter a valid number",
+      "rangeHint": "Range {min} to {max}",
+      "clusterEventsDisabled": "Enable cluster events in multi-replica deployments before changing stop-loss switches",
+      "priceUnavailable": "No pricing context available; price-related parameters cannot be changed",
+      "immutable": "This parameter requires a restart and cannot be hot-changed",
+      "stopLoss": {
+        "title": "One-click stop",
+        "desc": "Tier-A safety switches: take effect in under a second; shared state is authoritative in multi-replica setups. Fall back to the config file after restart."
+      },
+      "ops": {
+        "title": "Operating parameters",
+        "desc": "Tier-B tuning parameters: take effect immediately; out-of-range values are rejected. Fall back to the config file after restart."
+      },
+      "cold": {
+        "title": "Requires restart",
+        "desc": "Tier-C cold config: read-only here; edit the config file and restart the gateway to apply."
+      },
+      "keys": {
+        "feature": "Feature state",
+        "routing.enabled": "Auto model routing",
+        "price-guard.enabled": "Fallback price guard",
+        "threshold-high": "Semantic cache high threshold",
+        "threshold-low": "Semantic cache low threshold",
+        "min-saving-ratio": "Minimum saving ratio",
+        "threshold-percent": "Budget alert threshold (%)",
+        "enabled": "Enabled",
+        "mode": "Mode",
+        "version": "Version"
+      }
+    }
   }
 }

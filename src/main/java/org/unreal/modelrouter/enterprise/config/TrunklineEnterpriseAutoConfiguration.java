@@ -11,6 +11,10 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.unreal.modelrouter.enterprise.noop.CommunityFeaturesProvider;
+import org.unreal.modelrouter.enterprise.noop.CommunityUpstreamKeyResolver;
+import org.unreal.modelrouter.billing.price.provider.ChannelPriceProvider;
+import org.unreal.modelrouter.billing.price.provider.CommunityChannelPriceProvider;
+import org.unreal.modelrouter.enterprise.spi.UpstreamKeyResolver;
 import org.unreal.modelrouter.enterprise.noop.CommunityDataResidencyResolver;
 import org.unreal.modelrouter.enterprise.noop.CommunityClassificationRoutingPolicy;
 import org.unreal.modelrouter.billing.price.CommunityPriceResolver;
@@ -136,6 +140,22 @@ public class TrunklineEnterpriseAutoConfiguration {
     @ConditionalOnMissingBean(EnterpriseFeaturesProvider.class)
     public CommunityFeaturesProvider communityFeaturesProvider() {
         return new CommunityFeaturesProvider();
+    }
+
+    /**
+     * 上游真实 Key 解析兜底（T2.2）：社区版无 KMS，恒 empty（fail-closed）。
+     */
+    @Bean
+    @ConditionalOnMissingBean(UpstreamKeyResolver.class)
+    public CommunityUpstreamKeyResolver communityUpstreamKeyResolver() {
+        return new CommunityUpstreamKeyResolver();
+    }
+
+    /** 渠道单价 SPI 兜底（T4.1）：社区版无价表，恒 empty。 */
+    @Bean
+    @ConditionalOnMissingBean(ChannelPriceProvider.class)
+    public CommunityChannelPriceProvider communityChannelPriceProvider() {
+        return new CommunityChannelPriceProvider();
     }
 
     /**

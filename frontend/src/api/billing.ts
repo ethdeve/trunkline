@@ -298,6 +298,8 @@ export const getBillDetails = (params: {
   startDate?: string
   endDate?: string
   virtualModel?: string
+  /** T0.1：按任务归因下钻（账本 task_id）；企业侧成本归因用 */
+  taskId?: string
 }) => request.get<RouterResponse<BillDetailPage>>('/billing/detail', { params })
 
 /** 我的账本对照；企业模块不可用时由调用方静默降级为「无对照」 */
@@ -311,3 +313,54 @@ export const getLedgerDetails = (traceIds: string[], username?: string) =>
   request.get<RouterResponse<Record<string, LedgerDetailRow>>>('/billing/ledger/detail', {
     params: { traceIds: traceIds.join(','), username: username || undefined }
   })
+
+// ===== T0.2 / G10 showback 成本分摊 =====
+
+/** 成本分摊维度 */
+export type ShowbackDimension = 'team' | 'product' | 'customer' | 'environment' | 'model' | 'task'
+
+/** showback 分桶 */
+export interface ShowbackBucket {
+  key: string
+  requestCount: number
+  totalTokens: number
+  promptTokens: number
+  completionTokens: number
+  nonBillableCount: number
+  /** 金额字符串；社区版为 PENDING_PRICING（未定价 ≠ ¥0） */
+  amount: string
+}
+
+/** showback 报表 */
+export interface ShowbackReport {
+  period: string
+  dimension: string
+  totalRequests: number
+  totalTokens: number
+  nonBillableRequests: number
+  pricingAvailable: boolean
+  buckets: ShowbackBucket[]
+  unallocated: ShowbackBucket
+}
+
+/** 全局 showback 报表（运维/管理员） */
+export const getShowback = (params: {
+  year?: number
+  month?: number
+  dimension?: ShowbackDimension
+}) => request.get<RouterResponse<ShowbackReport>>('/savings/showback', { params })
+
+/** 我的账单（当前用户） */
+export const getMyShowback = (params: {
+  year?: number
+  month?: number
+  dimension?: ShowbackDimension
+}) => request.get<RouterResponse<ShowbackReport>>('/savings/bill/me', { params })
+
+/** 部门账单（运维/管理员） */
+export const getDepartmentShowback = (params: {
+  department?: string
+  year?: number
+  month?: number
+  dimension?: ShowbackDimension
+}) => request.get<RouterResponse<ShowbackReport>>('/savings/bill/department', { params })

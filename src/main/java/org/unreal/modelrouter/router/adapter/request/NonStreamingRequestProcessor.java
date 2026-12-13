@@ -381,7 +381,14 @@ public class NonStreamingRequestProcessor {
 
                         // v2.9.9: 响应缓存写 — 仅 2xx 成功分支到达此处(非2xx 已先行短路)；
                         // 流式/非确定性/未启用请求键为空，此处不写
-                        cacheSuccessfulResponse(responseCacheKey, transformedData);
+                        // 修复(缓存命中 toString 缺陷)：原生面必须存「合法 JSON 文本」而非
+                        // transformedData 对象。命中路径 ServiceRequestHandler.toNativeJson 无
+                        // downstream 可回退，若存对象只能 writeValueAsString 得到带引号的
+                        // toString 串；此处复用与未命中响应同口径的 nativeJson() 结果，保证
+                        // 命中/未命中返回体逐字节一致（OpenAI SDK 可直接解析）。
+                        final Object cacheValue = nativeResponse
+                                ? nativeJson(transformedData, downstreamData) : transformedData;
+                        cacheSuccessfulResponse(responseCacheKey, cacheValue);
 
                         // v2.9.2: 记录治理 - 异步记录含请求/响应体的调用历史
                         // traceId: 传入同步捕获的值，保证调用历史与追踪系统同源（不再退化为随机 UUID）

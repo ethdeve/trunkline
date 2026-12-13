@@ -88,7 +88,9 @@ public class ResponseCacheService {
         if (!isCacheEligible(serviceType, requestDto)) {
             return null;
         }
-        return ResponseCacheKeyBuilder.build(tenantKey, serviceType, requestDto);
+        // T1.5: 别名归一/命名空间由 ResponseCacheProperties 驱动；默认关/空 → 与改前逐字节一致
+        return ResponseCacheKeyBuilder.build(tenantKey, serviceType, requestDto,
+                properties.isAliasNormalizationEnabled(), properties.getTenantNamespace());
     }
 
     /**
@@ -122,7 +124,8 @@ public class ResponseCacheService {
         if (!isEnabled() || key == null || key.isBlank() || data == null) {
             return;
         }
-        cacheStore.put(key, data, properties.getTtl());
+        // T1.5: 生效 TTL 走 effectiveTtl()（ttlSeconds 覆盖值优先，null 时沿用原 ttl）
+        cacheStore.put(key, data, properties.effectiveTtl());
     }
 
     /**
@@ -227,7 +230,8 @@ public class ResponseCacheService {
             cacheStore.clear();
             return true;
         }
-        String prefix = ResponseCacheKeyBuilder.buildPrefix(serviceType, model);
+        String prefix = ResponseCacheKeyBuilder.buildPrefix(serviceType, model,
+                properties.isAliasNormalizationEnabled(), properties.getTenantNamespace());
         cacheStore.deleteByPrefix(prefix);
         return true;
     }
@@ -260,7 +264,9 @@ public class ResponseCacheService {
 
         Map<String, Object> snap = new LinkedHashMap<>();
         snap.put("enabled", properties.isEnabled());
-        snap.put("ttlSeconds", properties.getTtl().getSeconds());
+        snap.put("ttlSeconds", properties.effectiveTtl().getSeconds());
+        snap.put("aliasNormalizationEnabled", properties.isAliasNormalizationEnabled());
+        snap.put("tenantNamespace", properties.getTenantNamespace());
         snap.put("maxSize", properties.getMaxSize());
         snap.put("size", size());
         snap.put("skipStreaming", properties.isSkipStreaming());
@@ -304,7 +310,10 @@ public class ResponseCacheService {
                 throw new IllegalArgumentException(
                         "ttlSeconds 超出范围 [" + TTL_MIN_SECONDS + ", " + TTL_MAX_SECONDS + "]: " + ttlSeconds);
             }
+            // T1.5: 双写 ttl 与 ttlSeconds——effectiveTtl() 以 ttlSeconds 优先，
+            // 只写 ttl 会被静态配置值覆盖导致热改失效
             properties.setTtl(Duration.ofSeconds(ttlSeconds));
+            properties.setTtlSeconds(ttlSeconds);
         }
         if (enabled != null) {
             properties.setEnabled(enabled);

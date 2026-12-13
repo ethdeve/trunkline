@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
  * v2.9.9: 响应缓存键构建器（静态工具）.
@@ -57,6 +58,14 @@ public final class ResponseCacheKeyBuilder {
     /** 分隔符（与键段拼接一致） */
     private static final char DELIMITER = '|';
 
+    /**
+     * T1.5 别名归一：匹配尾部日期快照后缀（如 {@code -2024-11-20} / {@code -20241120}）。
+     *
+     * <p>只剥尾缀、不改写模型族名（{@code gpt-4o-2024-11-20}→{@code gpt-4o}），
+     * 非日期后缀（如 {@code gpt-4o-mini}）保持原样，避免误归一。</p>
+     */
+    private static final Pattern MODEL_DATE_SUFFIX = Pattern.compile("-\\d{4}-\\d{2}-\\d{2}$|-\\d{8}$");
+
     private ResponseCacheKeyBuilder() {
         // 工具类，禁止实例化
     }
@@ -74,6 +83,23 @@ public final class ResponseCacheKeyBuilder {
      */
     public static String build(final String tenantKey, final ServiceType serviceType,
                                final Object requestDto) {
+        return build(tenantKey, serviceType, requestDto, false, null);
+    }
+
+    /**
+     * T1.5: 带别名归一与租户命名空间的缓存键构建（三参 {@link #build(String, ServiceType, Object)}
+     * 委托本方法并传关闭/空命名空间，保证开关关闭时键逐字节不变）.
+     *
+     * @param tenantKey                 租户键
+     * @param serviceType               服务类型
+     * @param requestDto                原始请求 DTO
+     * @param aliasNormalizationEnabled 是否归一模型别名（仅影响 model 段与 SHA-256 段内 model）
+     * @param tenantNamespace           租户命名空间（非空时插入可读段，空/null 时键形不变）
+     * @return 缓存键；不可缓存时返回 null
+     */
+    public static String build(final String tenantKey, final ServiceType serviceType,
+                               final Object requestDto, final boolean aliasNormalizationEnabled,
+                               final String tenantNamespace) {
         if (tenantKey == null || tenantKey.isBlank() || serviceType == null || requestDto == null) {
             return null;
         }
@@ -83,6 +109,9 @@ public final class ResponseCacheKeyBuilder {
         }
         String model = extractModel(requestDto);
         String modelSegment = model != null ? model.trim() : "";
+        if (aliasNormalizationEnabled) {
+            modelSegment = normalizeModelAlias(modelSegment);
+        }
         // SHA-256 段: 纯哈希内容，无前缀
         StringBuilder input = new StringBuilder(tenantKey.trim());
         input.append(DELIMITER);
@@ -94,8 +123,29 @@ public final class ResponseCacheKeyBuilder {
         input.append(modelSegment).append(DELIMITER);
         input.append(canonicalJson(body));
         String hash = sha256Hex(input.toString());
-        // 三段式: rc:{serviceType}:{model}:{sha256}
-        return KEY_PREFIX + serviceType.name() + ":" + modelSegment + ":" + hash;
+        // 三段式: rc:{serviceType}:{model}:{sha256}；非空命名空间插入 rc: 之后
+        StringBuilder key = new StringBuilder(KEY_PREFIX);
+        if (tenantNamespace != null && !tenantNamespace.isBlank()) {
+            key.append(tenantNamespace.trim()).append(':');
+        }
+        return key.append(serviceType.name()).append(':').append(modelSegment).append(':')
+                .append(hash).toString();
+    }
+
+    /**
+     * 模型别名归一：剥离尾部日期快照后缀（如 {@code -2024-11-20} / {@code -20241120}）.
+     *
+     * <p>公开供单测与运维核对；不改 DTO 实际 model（不改转发行为），只作用于缓存键的
+     * model 段。无日期后缀、空串、null 原样返回。</p>
+     *
+     * @param model 原模型名
+     * @return 归一后的模型名
+     */
+    public static String normalizeModelAlias(final String model) {
+        if (model == null || model.isEmpty()) {
+            return model;
+        }
+        return MODEL_DATE_SUFFIX.matcher(model).replaceFirst("");
     }
 
     /**
@@ -112,14 +162,37 @@ public final class ResponseCacheKeyBuilder {
      * @return 键前缀
      */
     public static String buildPrefix(final ServiceType serviceType, final String model) {
+        return buildPrefix(serviceType, model, false, null);
+    }
+
+    /**
+     * T1.5: 带别名归一/命名空间的前缀构建（按 model 失效归一后的键时必须用本重载）.
+     *
+     * @param serviceType               服务类型
+     * @param model                     模型名（可选）
+     * @param aliasNormalizationEnabled 是否归一别名
+     * @param tenantNamespace           租户命名空间（可选）
+     * @return 键前缀
+     */
+    public static String buildPrefix(final ServiceType serviceType, final String model,
+                                     final boolean aliasNormalizationEnabled,
+                                     final String tenantNamespace) {
         if (serviceType == null) {
             return KEY_PREFIX;
         }
-        String prefix = KEY_PREFIX + serviceType.name() + ":";
-        if (model != null && !model.isBlank()) {
-            prefix += model.trim() + ":";
+        StringBuilder prefix = new StringBuilder(KEY_PREFIX);
+        if (tenantNamespace != null && !tenantNamespace.isBlank()) {
+            prefix.append(tenantNamespace.trim()).append(':');
         }
-        return prefix;
+        prefix.append(serviceType.name()).append(':');
+        if (model != null && !model.isBlank()) {
+            String segment = model.trim();
+            if (aliasNormalizationEnabled) {
+                segment = normalizeModelAlias(segment);
+            }
+            prefix.append(segment).append(':');
+        }
+        return prefix.toString();
     }
 
     /**

@@ -8,6 +8,8 @@ import org.unreal.modelrouter.auth.security.model.JwtAuthentication;
 import org.unreal.modelrouter.enterprise.config.TenantContextHolder;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
+import org.unreal.modelrouter.savings.governance.TaskAttributionContext;
+import org.unreal.modelrouter.savings.governance.TaskAttributionHolder;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.LocalDateTime;
@@ -44,6 +46,9 @@ public class TokenUsageRecorder {
             final String errorMessage,
             final Long responseTimeMs) {
 
+        // T0.1：同步段取归因快照（异步段 ThreadLocal 必丢，故先快照再透传）
+        final TaskAttributionContext attribution = TaskAttributionHolder.getOrEmpty();
+
         // 异步获取当前用户信息并记录
         ReactiveSecurityContextHolder.getContext()
             .map(SecurityContext::getAuthentication)
@@ -60,14 +65,14 @@ public class TokenUsageRecorder {
                         Schedulers.boundedElastic().schedule(() -> doRecordTokenUsage(
                             serviceType, modelName, provider, instanceName, instanceUrl,
                             promptTokens, completionTokens, totalTokens, traceId,
-                            userId, isSuccess, errorCode, errorMessage, responseTimeMs
+                            userId, isSuccess, errorCode, errorMessage, responseTimeMs, attribution
                         ));
                         return;
                     }
                     doRecordTokenUsage(
                         serviceType, modelName, provider, instanceName, instanceUrl,
                         promptTokens, completionTokens, totalTokens, traceId,
-                        userId, isSuccess, errorCode, errorMessage, responseTimeMs
+                        userId, isSuccess, errorCode, errorMessage, responseTimeMs, attribution
                     );
                 },
                 error -> log.error("获取用户信息失败", error)
@@ -268,13 +273,16 @@ public class TokenUsageRecorder {
             final String metadata,
             final Long cacheHitTokens) {
 
+        // T0.1：同步段取归因快照（异步段 ThreadLocal 必丢，故先快照再透传）
+        final TaskAttributionContext attribution = TaskAttributionHolder.getOrEmpty();
+
         // 阻塞 JPA 写入不得阻塞 EventLoop（issue #115）；委托时 userId 从第 16 位重排到第 11 位
         if (Schedulers.isInNonBlockingThread()) {
             Schedulers.boundedElastic().schedule(() -> doRecordTokenUsageWithClientIp(
                 serviceType, modelName, provider, instanceName, instanceUrl,
                 promptTokens, completionTokens, totalTokens, traceId,
                 clientIp, userId, isSuccess, errorCode, errorMessage, responseTimeMs, virtualModel,
-                apiKeyId, metadata, cacheHitTokens
+                apiKeyId, metadata, cacheHitTokens, attribution
             ));
             return;
         }
@@ -282,7 +290,7 @@ public class TokenUsageRecorder {
             serviceType, modelName, provider, instanceName, instanceUrl,
             promptTokens, completionTokens, totalTokens, traceId,
             clientIp, userId, isSuccess, errorCode, errorMessage, responseTimeMs, virtualModel,
-            apiKeyId, metadata, cacheHitTokens
+            apiKeyId, metadata, cacheHitTokens, attribution
         );
     }
 
@@ -303,7 +311,8 @@ public class TokenUsageRecorder {
             final Boolean isSuccess,
             final String errorCode,
             final String errorMessage,
-            final Long responseTimeMs) {
+            final Long responseTimeMs,
+            final TaskAttributionContext attribution) {
 
         try {
             TokenUsageRecordDTO record = TokenUsageRecordDTO.builder()
@@ -323,6 +332,11 @@ public class TokenUsageRecorder {
                     .errorMessage(errorMessage)
                     .responseTimeMs(responseTimeMs)
                     .occurredAt(LocalDateTime.now())
+                    // T0.1：异步段只读同步段快照，不读 ThreadLocal
+                    .taskId(attribution.taskId())
+                    .businessLine(attribution.businessLine())
+                    .feature(attribution.feature())
+                    .costCenter(attribution.costCenter())
                     .build();
 
             tokenUsageService.recordTokenUsage(record);
@@ -355,7 +369,8 @@ public class TokenUsageRecorder {
             final String virtualModel,
             final String apiKeyId,
             final String metadata,
-            final Long cacheHitTokens) {
+            final Long cacheHitTokens,
+            final TaskAttributionContext attribution) {
 
         try {
             TokenUsageRecordDTO record = TokenUsageRecordDTO.builder()
@@ -382,6 +397,11 @@ public class TokenUsageRecorder {
                     // issue #712: estimated=true 等元数据透传（账单侧区分估算行）
                     .metadata(metadata)
                     .occurredAt(LocalDateTime.now())
+                    // T0.1：异步段只读同步段快照，不读 ThreadLocal
+                    .taskId(attribution.taskId())
+                    .businessLine(attribution.businessLine())
+                    .feature(attribution.feature())
+                    .costCenter(attribution.costCenter())
                     .build();
 
             tokenUsageService.recordTokenUsage(record);

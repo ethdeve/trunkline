@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.common.util.IpUtils;
 import org.unreal.modelrouter.router.model.ModelServiceRegistry;
+import org.unreal.modelrouter.router.rule.model.ComplexityContext;
 import org.unreal.modelrouter.router.rule.model.RuleDefinition;
 
 import java.util.ArrayList;
@@ -67,12 +68,27 @@ public class RuleEngineService {
                                  final String modelName,
                                  final String clientIp,
                                  final Map<String, String> headers) {
+        return evaluate(serviceType, modelName, clientIp, headers, ComplexityContext.empty());
+    }
+
+    /**
+     * S5 语义路由求值（T4.4）：在原四参基础上带档位上下文，供三新条件命中.
+     *
+     * <p>ComplexityContext 为空（默认）时三条件不命中，行为与原四参逐条一致（灰度安全态）。
+     * 真实档位由 T4.2 分类器在动作执行前就地构造并传入，不经 ThreadLocal。</p>
+     */
+    public RuleDecision evaluate(final ModelServiceRegistry.ServiceType serviceType,
+                                 final String modelName,
+                                 final String clientIp,
+                                 final Map<String, String> headers,
+                                 final ComplexityContext complexity) {
+        final ComplexityContext ctx = complexity != null ? complexity : ComplexityContext.empty();
         for (RuleDefinition rule : rules) {
             if (!rule.isEnabled() || rule.getConditions() == null || rule.getConditions().isEmpty()
                     || rule.getAction() == null) {
                 continue;
             }
-            if (matches(rule, serviceType, modelName, clientIp, headers)) {
+            if (matches(rule, serviceType, modelName, clientIp, headers, ctx)) {
                 logger.debug("规则命中: id={}, name={}", rule.getId(), rule.getName());
                 return new RuleDecision(rule);
             }
@@ -92,11 +108,12 @@ public class RuleEngineService {
                             final ModelServiceRegistry.ServiceType serviceType,
                             final String modelName,
                             final String clientIp,
-                            final Map<String, String> headers) {
+                            final Map<String, String> headers,
+                            final ComplexityContext complexity) {
         final boolean anyMode = "ANY".equalsIgnoreCase(rule.getMatchMode());
         if (anyMode) {
             for (RuleDefinition.Condition condition : rule.getConditions()) {
-                if (matchesCondition(condition, serviceType, modelName, clientIp, headers)) {
+                if (matchesCondition(condition, serviceType, modelName, clientIp, headers, complexity)) {
                     return true;
                 }
             }
@@ -104,7 +121,7 @@ public class RuleEngineService {
         }
         // ALL（默认）：全部条件命中才通过
         for (RuleDefinition.Condition condition : rule.getConditions()) {
-            if (!matchesCondition(condition, serviceType, modelName, clientIp, headers)) {
+            if (!matchesCondition(condition, serviceType, modelName, clientIp, headers, complexity)) {
                 return false;
             }
         }
@@ -115,7 +132,8 @@ public class RuleEngineService {
                                      final ModelServiceRegistry.ServiceType serviceType,
                                      final String modelName,
                                      final String clientIp,
-                                     final Map<String, String> headers) {
+                                     final Map<String, String> headers,
+                                     final ComplexityContext complexity) {
         if (condition == null || condition.getType() == null || condition.getOperator() == null) {
             return false;
         }
@@ -125,6 +143,13 @@ public class RuleEngineService {
             case HEADER -> matchesHeader(headers, condition);
             case CLIENT_IP -> matchesClientIp(clientIp, condition);
             case WEIGHT -> matchesWeight(clientIp, modelName, condition);
+            // T4.4 S5 三条件：空 Context 恒不命中（灰度安全态）
+            case COMPLEXITY_LEVEL -> !complexity.isEmpty()
+                    && matchesValue(complexity.complexityLevel(), condition);
+            case COST_TIER_OF_MODEL -> !complexity.isEmpty()
+                    && matchesValue(complexity.costTier(), condition);
+            case BUDGET_PRESSURE_SIGNAL -> !complexity.isEmpty()
+                    && matchesValue(complexity.budgetPressure(), condition);
         };
     }
 

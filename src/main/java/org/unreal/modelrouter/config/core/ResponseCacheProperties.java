@@ -29,6 +29,39 @@ public final class ResponseCacheProperties {
     private Duration ttl = Duration.ofHours(1);
 
     /**
+     * T1.5: TTL 秒数覆盖值（null 表示沿用 {@link #ttl}，不造双口径）.
+     *
+     * <p>{@code trunkline.response-cache.ttl-seconds} 热改入口；非 null 时
+     * {@link #effectiveTtl()} 以本值为准，{@code ttl} 作为 yml 默认兜底。</p>
+     */
+    private Long ttlSeconds = null;
+
+    /**
+     * T1.5: 模型别名归一开关（默认 false，关闭时键逐字节不变）.
+     *
+     * <p>开启后 {@code gpt-4o-2024-11-20} 与 {@code gpt-4o} 共键，
+     * 只影响可读 model 段与 SHA-256 段内的 model，不改请求转发时的实际 model 名。</p>
+     */
+    private boolean aliasNormalizationEnabled = false;
+
+    /**
+     * T1.5: 租户命名空间（空表示不启用；非空时作为键的可读前缀便于按租户失效）.
+     *
+     * <p>租户隔离本身已由 tenantKey 参与 SHA-256 保证；命名空间只是管理维度，
+     * 不改变隔离语义。</p>
+     */
+    private String tenantNamespace = "";
+
+    /**
+     * 返回实际生效的 TTL：ttlSeconds 优先，null 时回落 ttl.
+     *
+     * @return 生效 TTL
+     */
+    public Duration effectiveTtl() {
+        return ttlSeconds == null ? ttl : Duration.ofSeconds(ttlSeconds);
+    }
+
+    /**
      * 缓存最大条目数（默认 10000）
      */
     private int maxSize = 10000;

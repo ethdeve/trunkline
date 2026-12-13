@@ -134,6 +134,11 @@ public class TokenUsageService {
                     .priceOutputSnapshot(snapshot.priceOutput())
                     .priceVersion(snapshot.version())
                     .priceMissing(snapshot.missing())
+                    // T0.1 / G1：任务级归因标签（DTO 已在同步段快照，异步段落库只读快照）
+                    .taskId(record.getTaskId())
+                    .businessLine(record.getBusinessLine())
+                    .feature(record.getFeature())
+                    .costCenter(record.getCostCenter())
                     .build();
 
             tokenUsageRepository.save(entity);

@@ -53,6 +53,14 @@ public class TokenUsageExtractor {
      */
     private final CallerIdentityResolver callerIdentityResolver;
 
+    /**
+     * T2.1 G6: 响应模型指纹校验（可选注入；未装配/字段缺失时零动作）。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.beans.factory.ObjectProvider<
+            org.unreal.modelrouter.savings.governance.ResponseModelFingerprintValidator>
+            fingerprintValidatorProvider;
+
     public TokenUsageExtractor(
             final ObjectMapper objectMapper,
             final TokenUsageRecorder tokenUsageRecorder,
@@ -201,6 +209,11 @@ public class TokenUsageExtractor {
                 if (usage.has("prompt_cache_miss_tokens")) {
                     cacheMissTokens = usage.get("prompt_cache_miss_tokens").asLong();
                 }
+                // T1.4: Anthropic 形态: cache_read_input_tokens → 视为 cacheHit
+                // （cache_creation_input_tokens 是写缓存量，厂商按 input 价另计，不计命中）
+                if (cacheHitTokens == 0 && usage.has("cache_read_input_tokens")) {
+                    cacheHitTokens = usage.get("cache_read_input_tokens").asLong();
+                }
                 // OpenAI 形态: prompt_tokens_details.cached_tokens → 视为 cacheHit
                 if (cacheHitTokens == 0 && usage.has("prompt_tokens_details")) {
                     JsonNode details = usage.get("prompt_tokens_details");
@@ -246,6 +259,22 @@ public class TokenUsageExtractor {
             }
 
             String model = jsonNode.has("model") ? jsonNode.get("model").asText() : "unknown";
+
+            // T2.1 G6: 响应 model 指纹比对（只审计不拦截）；网关池名改写凭据存在时豁免
+            final org.unreal.modelrouter.savings.governance.ResponseModelFingerprintValidator validator =
+                    fingerprintValidatorProvider != null
+                            ? fingerprintValidatorProvider.getIfAvailable() : null;
+            if (validator != null) {
+                final Object rewrite = httpRequest != null
+                        ? httpRequest.getAttributes().get(GATEWAY_MODEL_REWRITE_ATTRIBUTE) : null;
+                Object declared = httpRequest != null
+                        ? httpRequest.getAttributes().get(
+                                org.unreal.modelrouter.router.handler.ServiceRequestHandler.DECLARED_MODEL_ATTRIBUTE)
+                        : null;
+                validator.validate(jsonNode, declared instanceof String ? (String) declared : null,
+                        rewrite instanceof String ? (String) rewrite : null,
+                        org.unreal.modelrouter.enterprise.config.TenantContextHolder.currentTenantId());
+            }
 
             // 记录 KV 缓存指标
             if (metricsCollector != null && (cacheHitTokens > 0 || cacheMissTokens > 0)) {

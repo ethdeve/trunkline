@@ -160,4 +160,18 @@ public final class TokenUsageRecordDTO {
      * 账单侧单列「待定价」（未定价 ≠ ¥0）。
      */
     private Boolean priceMissing;
+
+    // ===== T0.1 / G1 任务级归因标签（四字段全可空；关闭打标时恒 null）=====
+
+    /** 任务 ID（请求头 X-Task-Id）。 */
+    private String taskId;
+
+    /** 业务线（请求头 X-Business-Line）。 */
+    private String businessLine;
+
+    /** 功能模块（请求头 X-Feature）。 */
+    private String feature;
+
+    /** 成本中心（企业侧 SSO 组织属性注入；OSS 侧恒 null）。 */
+    private String costCenter;
 }

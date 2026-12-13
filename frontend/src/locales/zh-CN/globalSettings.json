@@ -6,7 +6,8 @@
       "lb": "流量怎么分",
       "circuit": "模型连续出错怎么办",
       "quota": "额度怎么记",
-      "misc": "其他"
+      "misc": "其他",
+      "savings": "节降成本"
     },
     "hints": {
       "record": {
@@ -28,6 +29,10 @@
       "misc": {
         "affects": "影响什么：暂未归类的零散功能开关——高级计价（企业版）、隐私信息打码等。",
         "when": "何时该改：需要按用量阶梯计价、按时段定价、对缓存命中单独计价，或想调整调用记录里隐私信息的打码行为时。"
+      },
+      "savings": {
+        "affects": "影响什么：网关默认走哪条省钱路径——要不要自动换便宜模型、降级时有没有价格守卫、遇到问题时能否一键止损。",
+        "when": "何时该改：平时保持默认；成本失控或异常时先动「一键止损」，调优阈值在「运营参数」，标「C」的改完要重启。"
       }
     },
     "pricingAdvanced": {
@@ -54,6 +59,42 @@
       "savedOn": "已开启「{name}」",
       "savedOff": "已关闭「{name}」"
     },
-    "defaultsFooter": "这些是网关级的默认值。要单独调某个模型，去「接入管理 → 模型管理」。"
+    "defaultsFooter": "这些是网关级的默认值。要单独调某个模型，去「接入管理 → 模型管理」。",
+    "savings": {
+      "loadFailed": "加载节降成本配置失败",
+      "saveFailed": "保存失败",
+      "saved": "已保存",
+      "confirmTitle": "确认修改止损开关",
+      "confirmBody": "将 {key} 改为 {next}，立即对全部实例生效。确认继续？",
+      "invalidNumber": "请输入有效数字",
+      "rangeHint": "取值范围 {min} ~ {max}",
+      "clusterEventsDisabled": "多副本部署需先启用集群事件，才能热改止损开关",
+      "priceUnavailable": "当前无价格上下文，价格相关参数不可修改",
+      "immutable": "该参数需重启生效，不能热改",
+      "stopLoss": {
+        "title": "一键止损",
+        "desc": "A 类安全开关：切换后立即生效（不到 1 秒）；多副本下以共享状态为准。重启后回落到配置文件里的值。"
+      },
+      "ops": {
+        "title": "运营参数",
+        "desc": "B 类调优参数：即时生效，超出范围的值会被拦截。重启后回落到配置文件里的值。"
+      },
+      "cold": {
+        "title": "需重启生效",
+        "desc": "C 类冷生效配置：这里只展示，改配置文件后重启网关才会生效。"
+      },
+      "keys": {
+        "feature": "功能状态",
+        "routing.enabled": "自动换模型",
+        "price-guard.enabled": "降级价格守卫",
+        "threshold-high": "语义缓存高阈值",
+        "threshold-low": "语义缓存低阈值",
+        "min-saving-ratio": "最小节省比例",
+        "threshold-percent": "预算告警阈值（%）",
+        "enabled": "启用",
+        "mode": "模式",
+        "version": "版本"
+      }
+    }
   }
 }

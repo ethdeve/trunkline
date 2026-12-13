@@ -248,6 +248,27 @@ public class TokenUsageEntity {
     @Column(name = "price_missing")
     private Boolean priceMissing;
 
+    // ===== S8 省钱归因（V18，T4.10；全部 nullable，社区版金额恒 null=待定价） =====
+    /** 本次是否应用了节省（换模型/缓存命中等）。 */
+    @Column(name = "saving_applied")
+    private Boolean savingApplied;
+
+    /** 请求的逻辑模型（换模型前）。 */
+    @Column(name = "original_model", length = 255)
+    private String originalModel;
+
+    /** 实际路由到的模型。 */
+    @Column(name = "routed_model", length = 255)
+    private String routedModel;
+
+    /** 节省金额（社区版无价恒 null=待定价，绝不写 ¥0）。 */
+    @Column(name = "saved_amount", precision = 18, scale = 6)
+    private BigDecimal savedAmount;
+
+    /** 归因计算所用价源/版本。 */
+    @Column(name = "price_source", length = 64)
+    private String priceSource;
+
     /**
      * 在保存前自动设置时间相关字段
      */
@@ -280,5 +301,23 @@ public class TokenUsageEntity {
     @Builder.Default
     @Column(name = "tenant_id", nullable = false, length = 64)
     private String tenantId = "default";
+
+    // ===== T0.1 / G1 任务级归因标签（V16 加列，全 nullable，关闭打标时恒 null）=====
+
+    /** 任务 ID（请求头 X-Task-Id）。 */
+    @Column(name = "task_id", length = 64)
+    private String taskId;
+
+    /** 业务线（请求头 X-Business-Line）。 */
+    @Column(name = "business_line", length = 64)
+    private String businessLine;
+
+    /** 功能模块（请求头 X-Feature）。 */
+    @Column(name = "feature", length = 64)
+    private String feature;
+
+    /** 成本中心（企业侧 SSO 组织属性注入；OSS 侧恒 null）。 */
+    @Column(name = "cost_center", length = 64)
+    private String costCenter;
 
 }

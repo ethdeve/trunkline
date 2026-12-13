@@ -56,6 +56,9 @@ public final class FilterOrderContract {
     /** 控制台写操作审计：必须在 TRACING 之后，入口 MDC 才有真实 traceId（P9-3）。 */
     public static final int CONSOLE_AUDIT = TRACING + 1;
 
+    /** 任务归因标签注入：在 TRACING 之后、Security 链之前，使记账链路可读 header（T0.1 / G1）。 */
+    public static final int TASK_ATTRIBUTION = TRACING + 2;
+
     /**
      * Spring Boot 注册的安全链 {@code WebFilterChainProxy} 实际 order（{@code @Order(-100)}）。
      * 仅作链序参照点，本库不可修改。

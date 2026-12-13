@@ -114,6 +114,14 @@ public class StreamingRequestProcessor {
     // v2.9.10: 响应缓存门面（可选注入，未装配时跳过流式缓存写）
     @Autowired(required = false)
     private ResponseCacheService responseCacheService;
+
+    /**
+     * T2.1 G6: 响应模型指纹校验（可选注入；未装配时零动作）。
+     */
+    @Autowired(required = false)
+    private org.springframework.beans.factory.ObjectProvider<
+            org.unreal.modelrouter.savings.governance.ResponseModelFingerprintValidator>
+            fingerprintValidatorProvider;
     
     // B5-out: 输出侧（流式增量）审核扩展点。社区版 Noop 的 openOutputSession 默认返回 empty，
     // 主干逐字节返回原始 chunk 流（零解析、零拷贝、零行为变化）。
@@ -462,6 +470,23 @@ public class StreamingRequestProcessor {
                                 finishReasonRef != null ? finishReasonRef.get() : null));
                     }
 
+                    // T2.1 G6: 响应 model 指纹比对（只审计不拦截）；池名改写凭据存在则豁免
+                    final org.unreal.modelrouter.savings.governance.ResponseModelFingerprintValidator validator =
+                            fingerprintValidatorProvider != null
+                                    ? fingerprintValidatorProvider.getIfAvailable() : null;
+                    if (validator != null) {
+                        Object declaredModel = httpRequest != null
+                                ? httpRequest.getAttributes().get(
+                                        ServiceRequestHandler.DECLARED_MODEL_ATTRIBUTE) : null;
+                        Object rewriteTarget = httpRequest != null
+                                ? httpRequest.getAttributes().get(
+                                        TokenUsageExtractor.GATEWAY_MODEL_REWRITE_ATTRIBUTE) : null;
+                        validator.validateModel(modelRef.get(),
+                                declaredModel instanceof String ? (String) declaredModel : null,
+                                rewriteTarget instanceof String ? (String) rewriteTarget : null,
+                                org.unreal.modelrouter.enterprise.config.TenantContextHolder.currentTenantId());
+                    }
+
                     // 记录 token 使用量(含 KV 缓存指标)。
                     // v3.2.3 (#127): 估算走独立计数，不依赖可能被截断的 contentBuilder。
                     recordTokenUsage(httpRequest, adapterType, instanceName, modelRef.get(),
@@ -745,7 +770,8 @@ public class StreamingRequestProcessor {
             // P1-a: Anthropic 原生事件分支（message_start / message_delta / content_block_delta）。
             // Anthropic 不提供显式 total，prompt 与 completion 分散在 message_start/message_delta，
             // 每个事件都强制重算 total=prompt+completion。
-            if (applyAnthropicUsage(jsonNode, promptTokens, completionTokens, contentBuilder)) {
+            if (applyAnthropicUsage(jsonNode, promptTokens, completionTokens,
+                    cacheHitTokens, contentBuilder)) {
                 recomputeTotal(totalTokens, promptTokens, completionTokens);
                 return;
             }
@@ -821,6 +847,7 @@ public class StreamingRequestProcessor {
     private boolean applyAnthropicUsage(final JsonNode jsonNode,
                                          final AtomicLong promptTokens,
                                          final AtomicLong completionTokens,
+                                         final AtomicLong cacheHitTokens,
                                          final StringBuilder contentBuilder) {
         if (!jsonNode.has("type")) {
             return false;
@@ -836,6 +863,11 @@ public class StreamingRequestProcessor {
             }
             if (usage.has("output_tokens")) {
                 completionTokens.set(usage.get("output_tokens").asLong());
+            }
+            // T1.4: Anthropic cache_read_input_tokens → 视为 cacheHit
+            // （cache_creation_input_tokens 是写缓存量，不计命中）
+            if (usage.has("cache_read_input_tokens")) {
+                cacheHitTokens.set(usage.get("cache_read_input_tokens").asLong());
             }
         } else if ("message_delta".equals(type)) {
             final JsonNode usage = jsonNode.path("usage");

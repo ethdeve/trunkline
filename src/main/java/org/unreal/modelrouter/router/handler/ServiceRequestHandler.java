@@ -176,6 +176,11 @@ public class ServiceRequestHandler {
     public static final String VIRTUAL_MODEL_ATTRIBUTE = "TRUNKLINE_VIRTUAL_MODEL";
 
     /**
+     * T2.1 G6: 请求声明的 model（改写前），供响应指纹校验比对。
+     */
+    public static final String DECLARED_MODEL_ATTRIBUTE = "TRUNKLINE_DECLARED_MODEL";
+
+    /**
      * v3.1: OpenAI 原生响应标记（{@code /v1} 原生面）.
      *
      * <p>由 {@code OpenAiNativeController} 在 exchange 上置为 {@link Boolean#TRUE}。非流式处理器
@@ -257,6 +262,34 @@ public class ServiceRequestHandler {
      */
     @Autowired(required = false)
     private ObjectMapper objectMapper;
+
+    /**
+     * T1.3 G7：客户端断连审计钩子（可选注入）。WebFlux 在客户端断连时取消响应订阅，
+     * 取消信号沿响应链向上游传播（终止上游生成）；本钩子只补挂断连审计
+     * （复用可落库 SYSTEM_MAINTENANCE 类型 + action 标注，同 C0 审计偏离策略）。
+     * 未装配时 doOnCancel 仅保留既有配额失败结算，零行为变化。
+     */
+    @Autowired(required = false)
+    private org.unreal.modelrouter.savings.governance.ClientDisconnectAuditor clientDisconnectAuditor;
+
+    /**
+     * T1.5 S3：缓存命中路径的出站 DLP 复检钩子（可选注入）。
+     *
+     * <p>命中短路不经过 BaseAdapter 出站 DLP，热更新规则后旧缓存可能不合规；
+     * 本钩子复用既有 SPI 在命中返回前扫一遍。未装配（精简上下文/直接 new 的单测）时
+     * 整段跳过，命中行为与改前一致。</p>
+     */
+    @Autowired(required = false)
+    private org.unreal.modelrouter.savings.governance.CacheHitDlpGuard cacheHitDlpGuard;
+
+    /**
+     * T2.1 G4: 异常流量检测钩子（可选注入）。
+     *
+     * <p>在路由决策后同步段观测一次请求 token 估算值；默认关闭零动作，
+     * detect 只审计、enforce 分级限速→熔断均不阻断请求（软治理）。</p>
+     */
+    @Autowired(required = false)
+    private org.unreal.modelrouter.savings.governance.AnomalyGuardHook anomalyGuardHook;
 
     /**
      * 构造函数.
@@ -482,7 +515,13 @@ public class ServiceRequestHandler {
                         tracingContext, executor, exchange))
                 .subscribeOn(Schedulers.boundedElastic())
                 .doOnError(error -> QuotaReservation.settleFailure(QuotaReservation.from(httpRequest)))
-                .doOnCancel(() -> QuotaReservation.settleFailure(QuotaReservation.from(httpRequest)));
+                .doOnCancel(() -> QuotaReservation.settleFailure(QuotaReservation.from(httpRequest)))
+                // T1.3 G7：客户端断连审计（取消信号同时向上游传播，终止生成）
+                .doOnCancel(() -> {
+                    if (clientDisconnectAuditor != null) {
+                        clientDisconnectAuditor.record(httpRequest);
+                    }
+                });
     }
 
     private Mono<ResponseEntity<?>> handleWithInstanceAdapterSync(
@@ -586,6 +625,18 @@ public class ServiceRequestHandler {
             // 流式 / 非流式两处落库点。取不到分组名（规则锁定实例等内部路径）时不写，
             // 落库时归入「未归类」，不丢数据。
             attachVirtualModel(httpRequest, serviceType, modelName);
+
+            // T2.1 G4: 异常流量检测（默认关闭零动作；detect 只审计、enforce 分级不阻断）
+            if (anomalyGuardHook != null && anomalyGuardHook.isEnabled()) {
+                try {
+                    Object dto = exchange != null ? exchange.getAttribute(REQUEST_DTO_ATTRIBUTE) : null;
+                    anomalyGuardHook.observe(
+                            org.unreal.modelrouter.enterprise.config.TenantContextHolder.currentTenantId(),
+                            dto, null);
+                } catch (Exception ignore) {
+                    logger.debug("G4 异常流量钩子跳过（忽略，不影响请求）", ignore);
+                }
+            }
 
             // v3.5 治理收口:选实例后补记「实例」维度 ——
             // 预留阶段只知道分组(虚拟模型名),实例是选完才知道的。
@@ -941,6 +992,14 @@ public class ServiceRequestHandler {
         if (httpRequest == null || modelName == null || modelName.isEmpty()) {
             return;
         }
+        // T2.1 G6: 无条件写入声明 model（改写前），供响应指纹校验；与池名判定解耦。
+        // 属性写入 fail-open：裸 MockServerHttpRequest 等只读属性容器会抛
+        // UnsupportedOperationException，指纹校验缺失属观测降级，不阻断请求。
+        try {
+            httpRequest.getAttributes().put(DECLARED_MODEL_ATTRIBUTE, modelName);
+        } catch (UnsupportedOperationException e) {
+            logger.debug("请求属性容器只读，跳过声明 model 属性写入（G6 指纹校验降级）");
+        }
         try {
             String poolName = registry != null ? registry.resolvePoolName(serviceType, modelName) : null;
             if (poolName != null && !poolName.isEmpty()) {
@@ -1230,6 +1289,16 @@ public class ServiceRequestHandler {
         Optional<Object> cached = responseCacheService.lookup(key, serviceName, modelName);
         if (cached.isEmpty()) {
             return null;
+        }
+        // T1.5 S3: 命中短路绕过 BaseAdapter 出站 DLP——返回前复检一次请求内容；
+        // 非 ALLOW 则放弃命中走正常链（由 BaseAdapter 主线做阻断/脱敏决策，避免判定分叉）。
+        if (cacheHitDlpGuard != null) {
+            Object requestDto = exchange != null ? exchange.getAttribute(REQUEST_DTO_ATTRIBUTE) : null;
+            if (!cacheHitDlpGuard.allowsCachedResponse(modelName, requestDto)) {
+                logger.info("Response cache hit rejected by outbound DLP recheck: service={}, model={}",
+                        serviceName, modelName);
+                return null;
+            }
         }
         logger.info("Response cache hit: service={}, model={}", serviceName, modelName);
         Object value = cached.get();

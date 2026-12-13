@@ -16,7 +16,11 @@ public final class RuleDefinition {
         MODEL_NAME,
         HEADER,
         CLIENT_IP,
-        WEIGHT
+        WEIGHT,
+        // T4.4 S5 语义路由降档：三条件由 ComplexityContext 提供；空 Context 时不命中（灰度安全态）
+        COMPLEXITY_LEVEL,
+        COST_TIER_OF_MODEL,
+        BUDGET_PRESSURE_SIGNAL
     }
 
     /** 操作符 */

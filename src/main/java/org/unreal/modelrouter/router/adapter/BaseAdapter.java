@@ -2,6 +2,7 @@ package org.unreal.modelrouter.router.adapter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.reactivestreams.Publisher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,12 +30,18 @@ import org.unreal.modelrouter.router.model.ModelRouterProperties;
 import org.unreal.modelrouter.common.exception.ApiException;
 import org.unreal.modelrouter.common.util.IpUtils;
 import org.unreal.modelrouter.enterprise.config.TenantContextHolder;
+import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 import org.unreal.modelrouter.enterprise.spi.ModerationProvider;
 import org.unreal.modelrouter.enterprise.spi.OutboundContentInspector;
 import org.unreal.modelrouter.enterprise.spi.ToolGovernanceProvider;
 import org.unreal.modelrouter.router.fallback.FallbackStrategy;
 import org.unreal.modelrouter.router.fallback.impl.CacheFallbackStrategy;
 import org.unreal.modelrouter.auth.security.quota.QuotaReservation;
+import org.unreal.modelrouter.auth.security.audit.SecurityAuditService;
+import org.unreal.modelrouter.auth.security.model.SecurityAuditEvent;
+import org.unreal.modelrouter.savings.guard.FallbackPriceGuard;
+import org.unreal.modelrouter.savings.guard.GuardVerdict;
 import org.unreal.modelrouter.router.loadbalancer.SelectedInstanceHolder;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -99,6 +106,51 @@ public abstract class BaseAdapter implements ServiceCapability {
      */
     @Autowired(required = false)
     private ToolGovernanceProvider toolGovernanceProvider;
+
+    /**
+     * S0 降级链价格守卫（T1.1）：OSS 默认 bean 恒注册；用 ObjectProvider 延迟解析，
+     * 避免与审计/配置基础设施产生启动顺序耦合。缺失时守卫判定 fail-open 放行，不改变主链路。
+     */
+    @Autowired(required = false)
+    private ObjectProvider<FallbackPriceGuard> fallbackPriceGuardProvider;
+
+    /** 审计服务（T1.1 FALLBACK_BLOCKED 标注）：缺失时跳过审计，不影响重试链路。 */
+    @Autowired(required = false)
+    private ObjectProvider<SecurityAuditService> auditServiceProvider;
+
+    /** S3b 输出预算策略（T1.2）：缺失或开关关闭时不注入，请求体逐字段不变。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.governance.OutputBudgetPolicy>
+            outputBudgetPolicyProvider;
+
+    /** S3b 结构化输出出站校验（T1.2）：缺失或开关关闭时零动作。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.governance.SchemaValidationFilter>
+            schemaValidationFilterProvider;
+
+    /** T1.3 G7 在途去重注册表：缺失时跳过合并（fail-open）。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.governance.InFlightDedupRegistry>
+            inFlightDedupRegistryProvider;
+
+    /** T1.3 G7 环路检测器：缺失时跳过计数（观测性组件，不进关键路径）。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.governance.LoopBugDetector>
+            loopBugDetectorProvider;
+
+    /** T1.3 C 类开关读取（inflight-dedup.enabled 冷生效，可直接注入 properties）。 */
+    @Autowired(required = false)
+    private ObjectProvider<SavingsProperties> savingsPropertiesProvider;
+
+    /** T1.3 B 类 TTL 读入口（dedup-ttl-seconds 热改经 SavingsConfigService；缺失回落 properties）。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.config.SavingsConfigService>
+            savingsConfigServiceProvider;
+
+    /** T1.4 S2 Prompt 前缀稳定器（检测型不改写）：缺失时跳过扫描。 */
+    @Autowired(required = false)
+    private ObjectProvider<org.unreal.modelrouter.savings.PromptPrefixStabilizer>
+            promptStabilizerProvider;
 
     /**
      * 新构造函数 - 使用聚合组件（推荐）。
@@ -196,22 +248,28 @@ public abstract class BaseAdapter implements ServiceCapability {
         // embedding/image 等按 SOW 再扩）。挂载在实例选择之前——被拦截的请求
         // 不应消耗负载均衡状态与实例级限流令牌。拦截时上游零调用。
         if (request instanceof ChatDTO.Request chat) {
-            if (moderationProvider != null) {
-                return Mono.fromCallable(() -> moderationProvider.check(new ModerationProvider.ModerationInput(
-                                modelName, extractChatText(chat), chat.user(),
-                                TenantContextHolder.currentTenantId())))
-                        // 统一线程模型（v1.2）：审核可能涉及外部引擎 IO，BaseAdapter 也会被
-                        // 非主链路径调用，不能假设当前线程——一律切弹性线程。
-                        .subscribeOn(Schedulers.boundedElastic())
-                        .flatMap(decision -> decision.allowed()
-                                ? applyOutboundInspection(chat, authorization, httpRequest, serviceType,
-                                        modelName, processor)
-                                : Mono.error(ApiException.of("CONTENT_BLOCKED",
-                                        decision.reason() != null ? decision.reason() : "内容未通过审核",
-                                        org.springframework.http.HttpStatus.BAD_REQUEST)));
-            }
-            return applyOutboundInspection(chat, authorization, httpRequest, serviceType,
-                    modelName, processor);
+            // T1.2：S3b 输出预算注入（审核链之前，实例选择之前）——只在 maxTokens 未显式
+            // 设置且任务类型命中策略时注入；显式值永不覆盖，开关关闭请求体逐字段不变。
+            final ChatDTO.Request budgeted = applyOutputBudget(chat, serviceType, httpRequest);
+            // T1.4：S2 前缀稳定扫描（检测型，恒原对象不改写；开关关闭零动作）
+            applyPromptStabilizer(budgeted);
+            final Mono<?> chatChain = moderationProvider != null
+                    ? Mono.fromCallable(() -> moderationProvider.check(new ModerationProvider.ModerationInput(
+                                    modelName, extractChatText(budgeted), budgeted.user(),
+                                    TenantContextHolder.currentTenantId())))
+                            // 统一线程模型（v1.2）：审核可能涉及外部引擎 IO，BaseAdapter 也会被
+                            // 非主链路径调用，不能假设当前线程——一律切弹性线程。
+                            .subscribeOn(Schedulers.boundedElastic())
+                            .flatMap(decision -> decision.allowed()
+                                    ? applyOutboundInspection(budgeted, authorization, httpRequest, serviceType,
+                                            modelName, processor)
+                                    : Mono.error(ApiException.of("CONTENT_BLOCKED",
+                                            decision.reason() != null ? decision.reason() : "内容未通过审核",
+                                            org.springframework.http.HttpStatus.BAD_REQUEST)))
+                    : applyOutboundInspection(budgeted, authorization, httpRequest, serviceType,
+                            modelName, processor);
+            // T1.3 G7 无效调用治理：在途去重合并 + 环路计数（开关关闭零动作）
+            return applyInvalidCallGovernance(budgeted, httpRequest, chatChain);
         }
         return doProcessRequest(request, authorization, httpRequest, serviceType, modelName, processor);
     }
@@ -582,6 +640,8 @@ public abstract class BaseAdapter implements ServiceCapability {
                     }
                     resilienceSupport.getTracingManager().recordCallComplete(adapterType, selectedInstance, serviceType,
                             ModelUtils.getModelNameFromRequest(request), duration, success);
+                    // T1.2：S3b 结构化输出出站校验（fire-and-forget，不阻塞主链路；只审计不拦截）
+                    schemaValidateAsync(request, response);
                 })
                 .onErrorResume(throwable -> {
                     long duration = System.currentTimeMillis() - startTime;
@@ -604,6 +664,13 @@ public abstract class BaseAdapter implements ServiceCapability {
                     // 与 RetryPolicy 字段里的全局默认值解耦，避免"声明重试 1 次、实际重试 3 次"。
                     if (retryPolicy.canRetry(retryCount, throwable, maxRetries)
                             && retryPolicy.isRetryable(throwable)) {
+                        // T1.1：S0 降级链价格守卫——在重试决策点拦截，拒绝则不重试、
+                        // 不进 failedKeys、不选新实例，直接走下面的 errorResponse 兜底。
+                        if (isRetryBlockedByGuard(serviceType, retryCount + 1, modelName,
+                                adapterType, instanceName, duration, errorCode, retryCount, throwable)) {
+                            return resilienceSupport.getErrorResponseBuilder()
+                                    .buildErrorResponse(throwable).flatMap(Mono::error);
+                        }
                         resilienceSupport.getTracingManager()
                                 .recordRetry(adapterType, selectedInstance, retryCount + 1, maxRetries, throwable);
                         if (metricsRecorder != null) {
@@ -640,6 +707,214 @@ public abstract class BaseAdapter implements ServiceCapability {
                     return resilienceSupport.getErrorResponseBuilder()
                             .buildErrorResponse(throwable).flatMap(Mono::error);
                 });
+    }
+
+    /**
+     * T1.1：在重试决策点执行 S0 价格守卫判定。返回 true 表示拦截本次重试。
+     *
+     * <p>守卫 bean 缺失或判定异常时 fail-open 放行——不因辅助设施故障改变主链路重试语义；
+     * 拦截时记录 {@code FALLBACK_BLOCKED} 审计（复用可落库的 {@code SYSTEM_MAINTENANCE}
+     * 类型，action/details 标注，同 C0 审计偏离策略：不新增审计枚举、不碰 V1 哈希链）。</p>
+     */
+    private boolean isRetryBlockedByGuard(final ModelServiceRegistry.ServiceType serviceType,
+            final int attemptNo, final String modelName, final String adapterType, final String instanceName,
+            final long duration, final String errorCode, final int retryCount, final Throwable throwable) {
+        final FallbackPriceGuard guard = fallbackPriceGuardProvider == null
+                ? null : fallbackPriceGuardProvider.getIfAvailable();
+        if (guard == null) {
+            return false; // 守卫未装配 → 逐跳放行（验收④的极端兜底）
+        }
+        final GuardVerdict verdict;
+        try {
+            verdict = guard.check(serviceType == null ? "UNKNOWN" : serviceType.name(), attemptNo);
+        } catch (final RuntimeException e) {
+            logger.warn("S0 价格守卫判定异常，放行本次重试: {}", e.toString());
+            return false; // 判定异常 fail-open
+        }
+        if (verdict.allowed()) {
+            return false;
+        }
+        // 拦截：审计 + 错误追踪标注，不重试、不选新实例
+        recordFallbackBlocked(serviceType, modelName, adapterType, instanceName,
+                attemptNo, errorCode, verdict.reason());
+        if (errorTracker != null) {
+            final Map<String, Object> ctx = new HashMap<>();
+            ctx.put("modelName", modelName);
+            ctx.put("serviceType", serviceType == null ? null : serviceType.name());
+            ctx.put("provider", adapterType);
+            ctx.put("instanceName", instanceName);
+            ctx.put("responseTimeMs", duration);
+            ctx.put("errorCode", errorCode);
+            ctx.put("retryCount", retryCount);
+            ctx.put("fallbackBlocked", true);
+            ctx.put("guardReason", verdict.reason());
+            errorTracker.trackError(throwable, adapterType + ".fallback-blocked", ctx);
+        }
+        return true;
+    }
+
+    /** 记录 FALLBACK_BLOCKED 审计（复用可落库类型，标注在 action/details）。 */
+    private void recordFallbackBlocked(final ModelServiceRegistry.ServiceType serviceType, final String modelName,
+            final String adapterType, final String instanceName, final int attemptNo,
+            final String errorCode, final String guardReason) {
+        final SecurityAuditService audit = auditServiceProvider == null
+                ? null : auditServiceProvider.getIfAvailable();
+        if (audit == null) {
+            return;
+        }
+        try {
+            final String details = "FALLBACK_BLOCKED attemptNo=" + attemptNo
+                    + ", serviceType=" + (serviceType == null ? "UNKNOWN" : serviceType.name())
+                    + ", model=" + modelName + ", provider=" + adapterType
+                    + ", instance=" + instanceName + ", errorCode=" + errorCode
+                    + ", reason=" + guardReason;
+            final SecurityAuditEvent event = SecurityAuditEvent.builder()
+                    .eventType("SYSTEM_MAINTENANCE")
+                    .action("FALLBACK_BLOCKED")
+                    .resource(serviceType == null ? "UNKNOWN" : serviceType.name())
+                    .details(details)
+                    .success(true)
+                    .build();
+            audit.recordEvent(event).subscribe(
+                    v -> logger.debug("FALLBACK_BLOCKED 审计已记录: attemptNo={}", attemptNo),
+                    e -> logger.warn("FALLBACK_BLOCKED 审计失败: {}", e.toString()));
+        } catch (final RuntimeException e) {
+            logger.warn("发送 FALLBACK_BLOCKED 审计异常: {}", e.toString());
+        }
+    }
+
+    /**
+     * T1.2：异步执行 S3b 出站校验——JSON 解析可能涉及大 body，切弹性线程，
+     * 校验结果只影响审计（mismatch 记 SCHEMA_MISMATCH），不改变响应传播。
+     */
+    private void schemaValidateAsync(final Object request, final ResponseEntity<?> response) {
+        final org.unreal.modelrouter.savings.governance.SchemaValidationFilter filter =
+                schemaValidationFilterProvider == null
+                        ? null : schemaValidationFilterProvider.getIfAvailable();
+        if (filter == null || !(request instanceof ChatDTO.Request chat)) {
+            return;
+        }
+        Mono.fromRunnable(() -> filter.validate(chat, response == null ? null : response.getBody()))
+                .subscribeOn(Schedulers.boundedElastic())
+                .doOnError(e -> logger.warn("SCHEMA 校验异步执行失败: {}", e.toString()))
+                .subscribe();
+    }
+
+    /**
+     * T1.2：S3b 输出预算注入。只在 maxTokens 未显式设置、任务类型命中策略时注入；
+     * 用户显式值永不覆盖（验收③），开关关闭 / 未携带 taskType / creative 类时不注入（验收④）。
+     */
+    private ChatDTO.Request applyOutputBudget(final ChatDTO.Request chat,
+            final ModelServiceRegistry.ServiceType serviceType, final ServerHttpRequest httpRequest) {
+        final org.unreal.modelrouter.savings.governance.OutputBudgetPolicy policy =
+                outputBudgetPolicyProvider == null ? null : outputBudgetPolicyProvider.getIfAvailable();
+        if (policy == null || chat.maxTokens() != null) {
+            return chat; // 显式值永不覆盖
+        }
+        final String taskType = httpRequest != null && httpRequest.getHeaders() != null
+                ? httpRequest.getHeaders().getFirst(
+                        org.unreal.modelrouter.savings.governance.OutputBudgetPolicy.TASK_TYPE_HEADER)
+                : null;
+        final Integer cap = policy.maxTokens(serviceType, taskType);
+        if (cap == null || cap <= 0) {
+            return chat;
+        }
+        logger.info("S3b 注入输出预算: taskType={}, maxTokens={}, serviceType={}", taskType, cap, serviceType);
+        return copyWithMaxTokens(chat, cap);
+    }
+
+    /**
+     * record 全参重建（ChatDTO.Request 无 with* 方法，方案 v1.5 订正）：
+     * maxTokens 换为预算值，其余 11 个组件逐个原样传值。
+     */
+    private static ChatDTO.Request copyWithMaxTokens(final ChatDTO.Request src, final Integer cap) {
+        return new ChatDTO.Request(src.model(), src.messages(), src.stream(), cap, src.temperature(),
+                src.topP(), src.topK(), src.frequencyPenalty(), src.presencePenalty(),
+                src.stop(), src.user(), src.options());
+    }
+
+    /**
+     * T1.3 G7 无效调用治理挂载点：在途去重（同租户同请求体合并等待，等待者复用首个
+     * 结果而非再发上游）+ 环路计数（同 task+prompt 超阈值记 LOOP_SUSPECTED 审计）。
+     *
+     * <p>开关 {@code governance.inflight-dedup.enabled}（C 类，默认 false）关闭时
+     * 零动作（验收③）；流式请求是一次性流不可重放，不参与在途合并但环路计数照常；
+     * 请求体哈希失败 fail-open 放行。</p>
+     */
+    @SuppressWarnings({"all", "unchecked"})
+    private Mono applyInvalidCallGovernance(final ChatDTO.Request chat,
+            final ServerHttpRequest httpRequest, final Mono chatChain) {
+        final SavingsProperties properties = savingsPropertiesProvider == null
+                ? null : savingsPropertiesProvider.getIfAvailable();
+        if (properties == null || !properties.isInflightDedupEnabled()) {
+            return chatChain;
+        }
+        final String bodyHash = requestBodyHash(chat);
+        if (bodyHash == null) {
+            return chatChain; // 序列化失败 fail-open
+        }
+        final String tenantId = TenantContextHolder.currentTenantId();
+        final String taskType = headerValue(httpRequest,
+                org.unreal.modelrouter.savings.governance.OutputBudgetPolicy.TASK_TYPE_HEADER);
+        final org.unreal.modelrouter.savings.governance.LoopBugDetector detector =
+                loopBugDetectorProvider == null ? null : loopBugDetectorProvider.getIfAvailable();
+        if (detector != null) {
+            detector.record(tenantId, taskType, bodyHash);
+        }
+        if (Boolean.TRUE.equals(chat.stream())) {
+            return chatChain; // 流式不可重放，不做在途合并
+        }
+        final org.unreal.modelrouter.savings.governance.InFlightDedupRegistry dedup =
+                inFlightDedupRegistryProvider == null ? null : inFlightDedupRegistryProvider.getIfAvailable();
+        if (dedup == null) {
+            return chatChain;
+        }
+        return dedup.wrap(tenantId + "|" + bodyHash, dedupTtlSeconds(properties), chatChain);
+    }
+
+    /** B 类 dedup-ttl-seconds 读取：经 SavingsConfigService（热改）；缺失回落 yml 静态值。 */
+    private long dedupTtlSeconds(final SavingsProperties properties) {
+        final org.unreal.modelrouter.savings.config.SavingsConfigService config =
+                savingsConfigServiceProvider == null ? null : savingsConfigServiceProvider.getIfAvailable();
+        return config != null
+                ? Math.max(1, config.getInt(SavingsConfigKeys.DEDUP_TTL_SECONDS.fullKey()))
+                : Math.max(1, properties.getDedupTtlSeconds());
+    }
+
+    /** G7：请求体规范化哈希（SHA-256 hex）。序列化失败返回 null（fail-open 跳过治理）。 */
+    private String requestBodyHash(final ChatDTO.Request chat) {
+        try {
+            final java.security.MessageDigest digest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            final byte[] hash = digest.digest(objectMapper.writeValueAsBytes(chat));
+            final StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (final byte b : hash) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16))
+                        .append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (final Exception e) {
+            logger.warn("G7 请求体哈希失败，跳过无效调用治理: {}", e.toString());
+            return null;
+        }
+    }
+
+    private static String headerValue(final ServerHttpRequest httpRequest, final String name) {
+        return httpRequest != null && httpRequest.getHeaders() != null
+                ? httpRequest.getHeaders().getFirst(name) : null;
+    }
+
+    /**
+     * T1.4：S2 Prompt 前缀稳定扫描（检测型不改写——system 段动态值只记审计，
+     * 厂商 cache_control 随透传保留；开关关闭 / 组件缺失零动作）。
+     */
+    private void applyPromptStabilizer(final ChatDTO.Request chat) {
+        final org.unreal.modelrouter.savings.PromptPrefixStabilizer stabilizer =
+                promptStabilizerProvider == null ? null : promptStabilizerProvider.getIfAvailable();
+        if (stabilizer == null) {
+            return;
+        }
+        stabilizer.stabilize(chat);
     }
 
     @SuppressWarnings({"all", "unchecked"})
