@@ -288,3 +288,4 @@ frontend/diag-pages/
 .github/workflows/*
 !.github/workflows/*.yml
 __pycache__/
+/fulltest/
