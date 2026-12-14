@@ -7,8 +7,9 @@ import java.util.Objects;
 /**
  * 节降成本配置键常量集合（《节降成本·开发落地方案》C0.4）。
  *
- * <p><b>45 键清单为唯一依据</b>：基线 24 + 落地新增 13 + 简写补全 9 = 46，
- * 减去 v1.7 撤销的 #14 {@code governance.org-quota.inherit} = 有效 45。
+ * <p><b>46 键清单为唯一依据</b>：基线 24 + 落地新增 13 + 简写补全 9 = 46，
+ * 减去 v1.7 撤销的 #14 {@code governance.org-quota.inherit} = 45，
+ * 再加 #47 {@code capability-floor.enabled} = 有效 46。
  * 前端配置页与后端 validate 均从此类取键，禁止字符串字面量散落。</p>
  *
  * <p>#19 {@code output.max-tokens-by-task.{task}} 与 #46 {@code anomaly.whitelist.*}
@@ -22,13 +23,15 @@ public final class SavingsConfigKeys {
     /** 配置键统一前缀。 */
     public static final String PREFIX = "trunkline.savings.";
 
-    // ===== A 类（3 键，运行时热改；多副本以 Redis 为事实源） =====
+    // ===== A 类（4 键，运行时热改；多副本以 Redis 为事实源） =====
     /** #7 降级链价格守卫开关。 */
     public static final ConfigKey FALLBACK_PRICE_GUARD_ENABLED = key("fallback.price-guard.enabled", Tier.A, false);
     /** #13 功能级 kill switch。 */
     public static final ConfigKey KILL_SWITCH_FEATURE = key("governance.kill-switch.feature", Tier.A, false);
     /** #24 全局路由总闸。 */
     public static final ConfigKey ROUTING_ENABLED = key("routing.enabled", Tier.A, false);
+    /** #47 能力下限总闸（S1 能力下限 + S5 目标校验；A 类热改）。 */
+    public static final ConfigKey CAPABILITY_FLOOR_ENABLED = key("capability-floor.enabled", Tier.A, false);
 
     // ===== B 类（运营参数，热改；重启回落 yml） =====
     /** #2 语义缓存高阈值。 */
@@ -126,10 +129,10 @@ public final class SavingsConfigKeys {
     /** #45 batch 总开关。 */
     public static final ConfigKey BATCH_ENABLED = key("governance.batch.enabled", Tier.C, false);
 
-    /** 全部 45 键（顺序与清单一致；#14 已撤销不在此列）。 */
+    /** 全部 46 键（顺序与清单一致；#14 已撤销不在此列）。 */
     public static final List<ConfigKey> ALL = List.of(
-            // A 类 3
-            FALLBACK_PRICE_GUARD_ENABLED, KILL_SWITCH_FEATURE, ROUTING_ENABLED,
+            // A 类 4
+            FALLBACK_PRICE_GUARD_ENABLED, KILL_SWITCH_FEATURE, ROUTING_ENABLED, CAPABILITY_FLOOR_ENABLED,
             // B 类 21
             CACHE_SEMANTIC_THRESHOLD_HIGH, CACHE_SEMANTIC_THRESHOLD_LOW,
             FALLBACK_MAX_ATTEMPTS, FALLBACK_MAX_COST_RATIO, ANOMALY_MODE,

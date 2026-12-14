@@ -213,8 +213,11 @@ public final class SavingsConfigController {
             return raw.toString();
         }
         final String k = fullKey.toLowerCase(java.util.Locale.ROOT);
+        // C3（2026-12-14 评审修复）：hot-threshold 写入侧 normalizeValue 按 BigDecimal 归一、
+        // 校验侧按 [0,1] 比例值——显示也必须走 getBigDecimal，否则写入 0.5 后刷新看板
+        // getInt 抛 NumberFormatException → 500。
         if (k.contains("ratio") || k.contains("threshold-high") || k.contains("threshold-low")
-                || k.contains("max-token-inflation")) {
+                || k.contains("max-token-inflation") || k.contains("hot-threshold")) {
             return configService.getBigDecimal(fullKey).toPlainString();
         }
         if (k.endsWith(".mode") || k.contains("whitelist")) {
@@ -222,8 +225,7 @@ public final class SavingsConfigController {
         }
         if (k.contains("ttl") || k.contains("attempts") || k.contains("turns")
                 || k.contains("threshold-percent") || k.contains("max-items")
-                || k.contains("seconds") || k.contains("hours") || k.contains("loop-threshold")
-                || k.contains("hot-threshold")) {
+                || k.contains("seconds") || k.contains("hours") || k.contains("loop-threshold")) {
             return configService.getInt(fullKey);
         }
         final Object fallback = configService.get(fullKey);

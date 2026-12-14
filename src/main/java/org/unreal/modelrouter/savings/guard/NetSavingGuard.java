@@ -154,16 +154,22 @@ public class NetSavingGuard {
         return ruleClassifier;
     }
 
-    /** 计算一次用量成本（¥）：prompt×输入价 + completion×输出价，缓存命中单价优先。 */
+    /** 计算一次用量成本（¥）：prompt×输入价 + completion×输出价，缓存命中按真实 token 占比加权。 */
     private BigDecimal cost(final PriceResolver.PricingResult pricing, final DecisionContext ctx) {
         final PriceQuote quote = pricing.quote();
         BigDecimal inputPrice = quote.priceInput();
         final PriceResolver.PriceDetail detail = pricing.detail();
-        if (detail != null && detail.cacheHitUnitPrice() != null && ctx.cachedTokens() > 0) {
-            // 缓存命中按 cacheHit 单价加权：整体输入价用命中/未命中加权平均近似
+        if (detail != null && detail.cacheHitUnitPrice() != null
+                && ctx.cachedTokens() > 0 && ctx.promptTokens() > 0) {
+            // C2（2026-12-14 评审修复）：命中/未命中按真实 token 占比加权平均——
+            // cached×hit + (prompt−cached)×fullInput，再除以 prompt。原实现
+            // max(inputPrice, hit) 完全忽略缓存节省，方向偏保守、会误杀合法降档。
             final BigDecimal hit = new BigDecimal(detail.cacheHitUnitPrice());
-            final BigDecimal miss = inputPrice.subtract(hit).max(BigDecimal.ZERO).add(hit);
-            inputPrice = miss;
+            final BigDecimal cached = BigDecimal.valueOf(
+                    Math.min(ctx.cachedTokens(), ctx.promptTokens()));
+            final BigDecimal miss = BigDecimal.valueOf(ctx.promptTokens()).subtract(cached);
+            inputPrice = hit.multiply(cached).add(inputPrice.multiply(miss))
+                    .divide(BigDecimal.valueOf(ctx.promptTokens()), 8, RoundingMode.HALF_UP);
         }
         final BigDecimal promptCost = BigDecimal.valueOf(ctx.promptTokens())
                 .multiply(inputPrice).divide(THOUSAND, 8, RoundingMode.HALF_UP);

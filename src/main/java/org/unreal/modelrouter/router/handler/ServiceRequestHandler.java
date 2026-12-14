@@ -55,6 +55,7 @@ import org.unreal.modelrouter.monitor.tracing.TracingContextHolder;
 import org.unreal.modelrouter.monitor.tracing.interceptor.ControllerTracingInterceptor;
 import org.unreal.modelrouter.router.adapter.AdapterRegistry;
 import org.unreal.modelrouter.router.adapter.ServiceCapability;
+import org.unreal.modelrouter.router.adapter.request.TokenUsageExtractor;
 import org.unreal.modelrouter.router.cache.CachedStreamingResponse;
 import org.unreal.modelrouter.router.cache.ResponseCacheService;
 import org.unreal.modelrouter.router.checker.ServiceStateManager;
@@ -614,6 +615,12 @@ public class ServiceRequestHandler {
                         serviceType, modelName, e);
                 return Mono.error(e);
             } finally {
+                // v2.1 T2：S5 拒写 trace 从请求私有 headers 转存 exchange attribute，
+                // 供 TokenUsageExtractor 同步读取合入 token_usage.metadata（WebFlux 安全）
+                final Object s5Trace = requestHeaders.get(ModelServiceRegistry.S5_TRACE_HEADER_KEY);
+                if (s5Trace != null) {
+                    exchange.getAttributes().put(TokenUsageExtractor.S5_TRACE_ATTRIBUTE, s5Trace);
+                }
                 // v2.9.0: 请求实例选择完成后清理亲和性上下文
                 AffinityContextHolder.clear();
             }

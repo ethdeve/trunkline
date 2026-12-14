@@ -4,11 +4,8 @@
 
 package org.unreal.modelrouter.router.scenario;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,9 +19,7 @@ import org.unreal.modelrouter.router.pool.model.PoolMember;
 import org.unreal.modelrouter.router.rule.RuleConfigService;
 import org.unreal.modelrouter.router.rule.model.RuleDefinition;
 
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,10 +28,8 @@ import java.util.Optional;
 /**
  * 一键虚拟模型：按用途从画像库选模，生成池 + 路由规则并落库（v0.2.0）。
  *
- * <p>数据来源为 classpath 下的 scenario-templates.json；与画像文件一样 fail-soft：
- * 文件缺失或损坏只记录告警并返回空模板列表，绝不阻断启动。</p>
- *
- * <p>落库复用 {@link PoolConfigService#createValidated(PoolDefinition)} 与
+ * <p>模板数据源为 {@link CompositeTemplateProvider}（V19 DB 事实源 + 内置种子 + 30s TTL/广播），
+ * 运行期可动态增删改；build() 每次取最新模板。落库复用 {@link PoolConfigService#createValidated(PoolDefinition)} 与
  * {@link RuleConfigService#createValidated(RuleDefinition)}，不走 HTTP 自调用；
  * 单项失败只记 warning 并继续，避免用户因部分成功而重复应用。</p>
  *
@@ -46,36 +39,34 @@ import java.util.Optional;
 public class ScenarioTemplateService {
 
     private static final Logger logger = LoggerFactory.getLogger(ScenarioTemplateService.class);
-    private static final String RESOURCE = "data/scenario-templates.json";
-
     private final ModelCapabilityProfileService profileService;
     private final ModelServiceRegistry modelServiceRegistry;
     private final PoolConfigService poolConfigService;
     private final RuleConfigService ruleConfigService;
-    private final List<ScenarioTemplate> templates;
+    private final CompositeTemplateProvider templateProvider;
 
-    public ScenarioTemplateService(final ObjectMapper objectMapper,
-                                   final ModelCapabilityProfileService profileService,
+    public ScenarioTemplateService(final ModelCapabilityProfileService profileService,
                                    final ModelServiceRegistry modelServiceRegistry,
                                    final PoolConfigService poolConfigService,
-                                   final RuleConfigService ruleConfigService) {
+                                   final RuleConfigService ruleConfigService,
+                                   final CompositeTemplateProvider templateProvider) {
         this.profileService = profileService;
         this.modelServiceRegistry = modelServiceRegistry;
         this.poolConfigService = poolConfigService;
         this.ruleConfigService = ruleConfigService;
-        this.templates = loadTemplates(objectMapper);
+        this.templateProvider = templateProvider;
     }
 
-    /** 全部场景模板（稳定顺序）。 */
+    /** 全部场景模板（稳定顺序，来自 DB + 缓存 + 广播失效）。 */
     public List<ScenarioTemplate> list() {
-        return templates;
+        return templateProvider.list();
     }
 
     public Optional<ScenarioTemplate> findById(final String id) {
         if (id == null || id.isBlank()) {
             return Optional.empty();
         }
-        return templates.stream().filter(t -> id.equals(t.getId())).findFirst();
+        return templateProvider.list().stream().filter(t -> id.equals(t.getId())).findFirst();
     }
 
     /** 只生成草稿，不写任何配置。 */
@@ -318,38 +309,6 @@ public class ScenarioTemplateService {
             }
         }
         return null;
-    }
-
-    private List<ScenarioTemplate> loadTemplates(final ObjectMapper objectMapper) {
-        final ClassPathResource resource = new ClassPathResource(RESOURCE);
-        if (!resource.exists()) {
-            logger.warn("场景模板文件缺失({})，一键虚拟模型返回空列表（不影响路由/计费）", RESOURCE);
-            return Collections.emptyList();
-        }
-        try (InputStream in = resource.getInputStream()) {
-            final JsonNode root = objectMapper.readTree(in);
-            final JsonNode nodes = root.get("templates");
-            if (nodes == null || !nodes.isArray()) {
-                logger.warn("场景模板文件缺少 templates 数组，返回空列表");
-                return Collections.emptyList();
-            }
-            final List<ScenarioTemplate> result = new ArrayList<>();
-            for (JsonNode node : nodes) {
-                try {
-                    final ScenarioTemplate template = objectMapper.treeToValue(node, ScenarioTemplate.class);
-                    if (template != null && template.getId() != null && template.getName() != null) {
-                        result.add(template);
-                    }
-                } catch (Exception e) {
-                    logger.warn("跳过非法场景模板条目：{}", node.path("id").asText("?"));
-                }
-            }
-            logger.info("场景模板已加载：{} 条（来源 {}）", result.size(), RESOURCE);
-            return Collections.unmodifiableList(result);
-        } catch (Exception e) {
-            logger.warn("场景模板解析失败，降级为空列表：{}", e.getMessage());
-            return Collections.emptyList();
-        }
     }
 
     private static final class Selected {

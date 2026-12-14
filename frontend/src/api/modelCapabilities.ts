@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 import type { RouterResponse } from '@/types'
 
-// v0.2.0: 模型能力档案（静态画像，只读）
+// v2.1: 模型能力档案（DB 全量画像库，动态更新）
 export interface CapabilityStrengths {
   code: string
   chinese: string
@@ -24,6 +24,10 @@ export interface ModelCapabilityProfile {
   latency: string
   useCases: string[]
   source: string
+  reason?: string
+  version?: number
+  enabled?: boolean
+  updatedAt?: string
   description?: string
 }
 
@@ -43,6 +47,16 @@ export interface CapabilityFilter {
 
 export const getCapabilityList = (filter: CapabilityFilter = {}) => {
   return request.get<RouterResponse<ModelCapabilityProfile[]>>('/config/model-capabilities/list', { params: filter })
+}
+
+// v2.1：管理端列表（ProfileAdminView，含 version/enabled/reason）
+export const getAdminProfiles = () => {
+  return request.get<RouterResponse<ModelCapabilityProfile[]>>('/config/model-capabilities/profiles')
+}
+
+// v2.1：重新载入（清缓存重读 DB）
+export const refreshProfiles = () => {
+  return request.post<RouterResponse<Record<string, unknown>>>('/config/model-capabilities/refresh')
 }
 
 export const getCapabilityFacets = () => {

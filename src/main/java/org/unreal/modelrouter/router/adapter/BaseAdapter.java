@@ -77,6 +77,15 @@ public abstract class BaseAdapter implements ServiceCapability {
      */
     public static final String IDEMPOTENCY_KEY_ATTRIBUTE = "TRUNKLINE_IDEMPOTENCY_KEY";
 
+    /**
+     * S8 省钱归因：本次调用已发生的重试次数，挂在同一个 {@link ServerHttpRequest} 属性上。
+     *
+     * <p>重试链递归时 processor 捕获的是同一个 httpRequest 对象（与幂等键同理），
+     * 落库采集点在同步段读出后写入 {@code metadata.attribution.retryCount}，
+     * 供企业版 calculator 计 retryLoss。属性写入 fail-open，观测降级不阻断请求。</p>
+     */
+    public static final String S8_RETRY_COUNT_ATTRIBUTE = "TRUNKLINE_S8_RETRY_COUNT";
+
     @Autowired
     private MultipartRequestHandler multipartRequestHandler;
     @Autowired(required = false)
@@ -235,6 +244,18 @@ public abstract class BaseAdapter implements ServiceCapability {
             return key;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** S8：把重试次数写入请求属性（request 可能是非 HTTP 抽象，instanceof 守卫后 fail-open）。 */
+    static void recordS8RetryCount(final Object request, final int retryCount) {
+        if (!(request instanceof ServerHttpRequest httpRequest)) {
+            return;
+        }
+        try {
+            httpRequest.getAttributes().put(S8_RETRY_COUNT_ATTRIBUTE, retryCount);
+        } catch (Exception ignored) {
+            // 只读属性容器（裸 MockServerHttpRequest 等）写不进去：归因降级，不阻断请求
         }
     }
 
@@ -664,6 +685,8 @@ public abstract class BaseAdapter implements ServiceCapability {
                     // 与 RetryPolicy 字段里的全局默认值解耦，避免"声明重试 1 次、实际重试 3 次"。
                     if (retryPolicy.canRetry(retryCount, throwable, maxRetries)
                             && retryPolicy.isRetryable(throwable)) {
+                        // S8：记录本次调用的重试次数（同一 httpRequest 跨重试复用）；fail-open
+                        recordS8RetryCount(request, retryCount + 1);
                         // T1.1：S0 降级链价格守卫——在重试决策点拦截，拒绝则不重试、
                         // 不进 failedKeys、不选新实例，直接走下面的 errorResponse 兜底。
                         if (isRetryBlockedByGuard(serviceType, retryCount + 1, modelName,

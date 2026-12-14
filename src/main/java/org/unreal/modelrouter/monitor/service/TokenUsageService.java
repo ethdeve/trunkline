@@ -16,6 +16,8 @@ import org.unreal.modelrouter.monitor.dto.TokenUsageRecordDTO;
 import org.unreal.modelrouter.monitor.dto.TokenUsageStatisticsDTO;
 import org.unreal.modelrouter.persistence.jpa.entity.TokenUsageEntity;
 import org.unreal.modelrouter.persistence.jpa.repository.TokenUsageRepository;
+import org.unreal.modelrouter.savings.attribution.SavingAttributionService;
+import org.unreal.modelrouter.savings.attribution.UsageSnapshot;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -60,6 +62,16 @@ public class TokenUsageService {
      * 企业 jar 注入真实实现后自动接管。判空仅为无 Spring 装配的单元测试兜底。
      */
     private final BillingProvider billingProvider;
+
+    /**
+     * S8 省钱归因服务（C 类开关 + 企业版 calculator SPI 汇总点）。
+     *
+     * <p>字段注入而非追加构造参数：本类有 3 参构造的存量单测与插件装配，
+     * 追加 final 构造参数会造成源码/二进制双重破坏；本类不是 {@code @Configuration}，
+     * 不经 CGLIB 代理，字段注入可靠。判空仅为无 Spring 装配的单测兜底。</p>
+     */
+    @Autowired(required = false)
+    private SavingAttributionService savingAttributionService;
 
     /**
      * 自代理（2026-12 评审修复）：{@code recordTokenUsage} 的吞异常必须落在<b>事务边界之外</b>。
@@ -107,6 +119,33 @@ public class TokenUsageService {
             // 缓存命中 token 无条件固化进 metadata（社区版 / 未命中计价规则也留痕），
             // 供逐笔账单明细展示「缓存 token」列；fail-soft，不阻断计量主流程。
             record.setMetadata(mergeCacheTokens(record.getMetadata(), record.getCacheHitTokens()));
+
+            // ===== S8 省钱归因（T4.10）=====
+            // 开关关闭 / 服务未装配：五列全部留 null，与改前逐字段一致（审计守卫）。
+            final boolean s8Enabled = savingAttributionService != null && savingAttributionService.isEnabled();
+            final Boolean savingApplied = s8Enabled ? record.getSavingApplied() : null;
+            final String originalModel = s8Enabled ? record.getOriginalModel() : null;
+            final String routedModel = s8Enabled ? record.getRoutedModel() : null;
+            BigDecimal savedAmount = null;
+            String priceSource = null;
+            if (s8Enabled) {
+                final int retryCount = record.getRetryCount() != null ? record.getRetryCount() : 0;
+                record.setMetadata(mergeAttributionRetry(record.getMetadata(), retryCount));
+                final long prompt = record.getPromptTokens() != null ? record.getPromptTokens() : 0L;
+                final long completion = record.getCompletionTokens() != null ? record.getCompletionTokens() : 0L;
+                final long cached = record.getCacheHitTokens() != null ? record.getCacheHitTokens() : 0L;
+                final UsageSnapshot usage = new UsageSnapshot(
+                        record.getTenantId(), originalModel, routedModel,
+                        prompt, completion, cached,
+                        snapshot.version() != null ? snapshot.version() : "UNKNOWN",
+                        null, null, null, retryCount);
+                // 金额只由企业版 SavingCalculator 产出；无实现/无价 → empty → 列留 null（待定价）
+                savedAmount = savingAttributionService.computeWithCalculator(usage).orElse(null);
+                if (savedAmount != null) {
+                    priceSource = "enterprise-saving"
+                            + (snapshot.version() != null ? ":" + snapshot.version() : "");
+                }
+            }
             TokenUsageEntity entity = TokenUsageEntity.builder()
                     .traceId(record.getTraceId())
                     .serviceType(record.getServiceType())
@@ -139,6 +178,12 @@ public class TokenUsageService {
                     .businessLine(record.getBusinessLine())
                     .feature(record.getFeature())
                     .costCenter(record.getCostCenter())
+                    // S8 省钱归因：金额无价时为 null（待定价 ≠ ¥0）
+                    .savingApplied(savingApplied)
+                    .originalModel(originalModel)
+                    .routedModel(routedModel)
+                    .savedAmount(savedAmount)
+                    .priceSource(priceSource)
                     .build();
 
             tokenUsageRepository.save(entity);
@@ -356,6 +401,28 @@ public class TokenUsageService {
             root = MAPPER.createObjectNode();
         }
         root.put("cacheTokens", cacheHitTokens);
+        return root.toString();
+    }
+
+    /**
+     * S8：把重试次数固化进 {@code metadata.attribution.retryCount}（审计用，非落库列）。
+     *
+     * <p>沿用 {@link #mergeCacheTokens} 的合并纪律：写子对象不动 estimated / pricingDetail /
+     * cacheTokens 兄弟键；metadata 非 JSON 时重建，无重试时不写。fail-soft。</p>
+     */
+    private static String mergeAttributionRetry(final String oldJson, final int retryCount) {
+        if (retryCount <= 0) {
+            return oldJson;
+        }
+        ObjectNode root;
+        try {
+            root = oldJson == null || oldJson.isBlank() ? MAPPER.createObjectNode()
+                    : (ObjectNode) MAPPER.readTree(oldJson);
+        } catch (Exception e) {
+            log.warn("metadata 非 JSON，重建后仅写 attribution.retryCount: {}", e.getMessage());
+            root = MAPPER.createObjectNode();
+        }
+        root.withObject("attribution").put("retryCount", retryCount);
         return root.toString();
     }
 

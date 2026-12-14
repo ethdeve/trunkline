@@ -5,8 +5,11 @@
 package org.unreal.modelrouter.savings.attribution;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -30,15 +33,40 @@ public class SavingAttributionService {
 
     private final ObjectProvider<SavingCalculator> calculatorProvider;
     private final SavingsProperties properties;
+    private final Environment environment;
 
+    /** 供无 Spring 装配的单测使用（Environment 为空时回落 properties 字段）。 */
     public SavingAttributionService(final ObjectProvider<SavingCalculator> calculatorProvider,
                                     final SavingsProperties properties) {
-        this.calculatorProvider = calculatorProvider;
-        this.properties = properties;
+        this(calculatorProvider, properties, null);
     }
 
-    /** C 类开关。 */
+    @Autowired
+    public SavingAttributionService(final ObjectProvider<SavingCalculator> calculatorProvider,
+                                    final SavingsProperties properties,
+                                    final Environment environment) {
+        this.calculatorProvider = calculatorProvider;
+        this.properties = properties;
+        this.environment = environment;
+    }
+
+    /**
+     * C 类开关（冷生效）。
+     *
+     * <p><b>必须以 {@link SavingsConfigKeys} 为唯一真源</b>：{@code properties.savingAttributionEnabled}
+     * 的 relaxed binding 路径是 {@code trunkline.savings.saving-attribution-enabled}，与登记键
+     * {@code trunkline.savings.governance.saving-attribution.enabled} 不同——只读 properties 会让
+     * 按登记键写在 yml / 启动参数里的开关永远不生效（2026-12-14 实测发现）。因此优先按 fullKey
+     * 从 Environment 读，回落 properties 仅用于单测与老配置兼容。</p>
+     */
     public boolean isEnabled() {
+        if (environment != null) {
+            final Boolean configured = environment.getProperty(
+                    SavingsConfigKeys.SAVING_ATTRIBUTION_ENABLED.fullKey(), Boolean.class);
+            if (configured != null) {
+                return configured;
+            }
+        }
         return properties.isSavingAttributionEnabled();
     }
 

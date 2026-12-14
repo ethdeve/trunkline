@@ -45,11 +45,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * V14（2026-12-07，P13/P15/P17）扩审计白名单 22→31；
  * V15（2026-12-07，P17）建 SLA 机器身份三表；
  * V16（2026-12-11，T0.1/G1）给 token_usage / quota_ledger 加四个任务归因标签列。
- * V18（2026-12-12，T4.10/S8）给 token_usage 加五个省钱归因列（cache_hit_tokens 走 metadata 单口径不加）。</p>
+ * V18（2026-12-12，T4.10/S8）给 token_usage 加五个省钱归因列（cache_hit_tokens 走 metadata 单口径不加）。
+ * V19（2026-12-13，画像整合）建 model_capability_profile + scenario_template 两张全局配置表（各带 version/enabled）。</p>
  *
- * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15 + V16 + V18 十二条，
+ * <p>默认扫描目录 {@code db/migration/{h2,postgres}} 各有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15 + V16 + V18 + V19 十三条，
  * 空库迁移历史为 {@code 1|SQL|true, 2|SQL|true, 3|SQL|true, 4|SQL|true, 7|SQL|true, 9|SQL|true,
- * 12|SQL|true, 13|SQL|true, 14|SQL|true, 15|SQL|true, 16|SQL|true, 18|SQL|true}。</p>
+ * 12|SQL|true, 13|SQL|true, 14|SQL|true, 15|SQL|true, 16|SQL|true, 18|SQL|true, 19|SQL|true}。</p>
  *
  * <p>本用例替代 B4 的 {@code FlywayMigrationTest}（后者专门验存量库 V1→V4，前提已不存在）。
  * 迁移结果与实体模型的逐项一致性另由 {@code H2BaselineMatchesEntityModelTest} 与 PG 启动期
@@ -57,23 +58,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author Trunkline Team
  */
-@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4/V7/V9/V12/V13/V14/V15/V16/V18")
+@DisplayName("Flyway 发布基线 V1 + 受控增量 V2/V3/V4/V7/V9/V12/V13/V14/V15/V16/V18/V19")
 class SingleBaselineMigrationTest {
 
     private static final String PARAMS = ";DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_UPPER=FALSE";
     private static final Pattern VERSION_PATTERN = Pattern.compile("V(\\d+)__");
 
     @Test
-    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15 + V16 + V18，其他增量与存量升级包均已移除")
+    @DisplayName("默认扫描目录只有 V1 + V2 + V3 + V4 + V7 + V9 + V12 + V13 + V14 + V15 + V16 + V18 + V19，其他增量与存量升级包均已移除")
     void onlyBaselineAndControlledIncrementsExist() throws IOException {
         for (String dialect : List.of("h2", "postgres")) {
-            assertEquals(List.of(1, 2, 3, 4, 7, 9, 12, 13, 14, 15, 16, 18), migrationVersions(dialect),
+            assertEquals(List.of(1, 2, 3, 4, 7, 9, 12, 13, 14, 15, 16, 18, 19), migrationVersions(dialect),
                     dialect + " 路径应只有 V1__baseline.sql、V2__config_data_tenant_unique_key.sql、"
                             + "V3__audit_event_type_whitelist.sql、V4__p19_config_version.sql、"
                             + "V7__login_guard_config.sql、V9__exception_ownership.sql、"
                             + "V12__trace_archive.sql、V13__config_audit_trace_id.sql、"
                             + "V14__audit_event_type_expansion.sql、V15__sla_access.sql "
-                            + "V16__g1_task_attribution.sql 与 V18__s8_attribution_fields.sql；"
+                            + "V16__g1_task_attribution.sql 与 V18__s8_attribution_fields.sql、"
+                            + "V19__capability_profile.sql；"
                             + "V1 哈希须与 v0.1.0 发布标签一致，以上增量为发布后受控增量，"
                             + "不得再新增其他增量脚本（若本地构建目录有残留旧脚本，请先清理 target/classes）");
             assertNull(getClass().getResource("/db/migration/" + dialect
@@ -101,8 +103,8 @@ class SingleBaselineMigrationTest {
 
         assertEquals(List.of("1|SQL|true", "2|SQL|true", "3|SQL|true", "4|SQL|true",
                 "7|SQL|true", "9|SQL|true", "12|SQL|true", "13|SQL|true",
-                "14|SQL|true", "15|SQL|true", "16|SQL|true", "18|SQL|true"), history(url),
-                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2、V3、V4、V7、V9、V12、V13、V14、V15、V16 与 V18 各一条");
+                "14|SQL|true", "15|SQL|true", "16|SQL|true", "18|SQL|true", "19|SQL|true"), history(url),
+                "发布基线 + 受控增量：Flyway 历史应顺序记录 V1、V2、V3、V4、V7、V9、V12、V13、V14、V15、V16、V18 与 V19 各一条");
         assertTrue(uniqueKeyContains(url, "UK_CONFIG_DATA_KEY_VERSION", "TENANT_ID"),
                 "V2 必须把 tenant_id 纳入 config_data 唯一键");
 
@@ -174,6 +176,19 @@ class SingleBaselineMigrationTest {
                 "SAVED_AMOUNT", "PRICE_SOURCE")) {
             assertTrue(columnExists(url, "TOKEN_USAGE", column),
                     "V18 必须给 TOKEN_USAGE 加省钱归因列 " + column);
+        }
+        // V19（画像整合）：两张全局配置表（画像 + 场景模板），各带 source/version/enabled
+        assertTrue(tableExists(url, "MODEL_CAPABILITY_PROFILE"), "V19 必须建 model_capability_profile 表");
+        for (String column : List.of("CANONICAL_ID", "ALIASES", "STRENGTHS", "USE_CASES",
+                "SOURCE", "VERSION", "ENABLED", "UPDATED_AT")) {
+            assertTrue(columnExists(url, "MODEL_CAPABILITY_PROFILE", column),
+                    "V19 画像表缺列 " + column);
+        }
+        assertTrue(tableExists(url, "SCENARIO_TEMPLATE"), "V19 必须建 scenario_template 表");
+        for (String column : List.of("ID", "SELECTION_JSON", "POOL_JSON", "RULES_JSON",
+                "SOURCE", "VERSION", "ENABLED", "UPDATED_AT")) {
+            assertTrue(columnExists(url, "SCENARIO_TEMPLATE", column),
+                    "V19 模板表缺列 " + column);
         }
     }
 

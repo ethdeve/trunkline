@@ -12,7 +12,12 @@
     <el-row :gutter="16" class="wizard-row">
       <el-col :span="9">
         <el-card shadow="never" v-loading="loading">
-          <template #header>{{ t('scenarios.list.title') }}</template>
+          <template #header>
+            <div class="header-row">
+              <span>{{ t('scenarios.list.title') }}</span>
+              <el-button :loading="refreshing" @click="reloadTemplates">重新载入模板</el-button>
+            </div>
+          </template>
           <div
             v-for="item in templates"
             :key="item.id"
@@ -29,6 +34,10 @@
               <el-tag v-for="st in item.selection.serviceTypes" :key="st" size="small">
                 {{ st }}
               </el-tag>
+              <el-tag v-if="item.source" size="small" :type="item.source === 'persisted' ? 'success' : 'info'">
+                {{ item.source }} v{{ item.version ?? 0 }}
+              </el-tag>
+              <el-tag v-if="item.enabled === false" size="small" type="danger">已删除</el-tag>
             </div>
           </div>
           <el-empty v-if="!loading && templates.length === 0" :description="t('scenarios.list.empty')" />
@@ -121,6 +130,7 @@ import { ElMessage } from 'element-plus'
 import {
   applyScenario,
   getScenarios,
+  refreshScenarios,
   previewScenario,
   type ScenarioApplyResult,
   type ScenarioTemplate
@@ -132,6 +142,7 @@ const { t } = useI18n()
 const emit = defineEmits<{ (e: 'applied'): void }>()
 
 const loading = ref(false)
+const refreshing = ref(false)
 const previewing = ref(false)
 const applying = ref(false)
 const templates = ref<ScenarioTemplate[]>([])
@@ -150,6 +161,21 @@ const curlExample = computed(() =>
   + `  -H "Content-Type: application/json" \\\n`
   + `  -d '{"model":"${exampleModel.value}","messages":[{"role":"user","content":"你好"}]}'`
 )
+
+const reloadTemplates = async () => {
+  refreshing.value = true
+  try {
+    const res = await refreshScenarios()
+    if (res.data?.success) {
+      ElMessage.success(`已重载 ${res.data.data?.count ?? 0} 条模板`)
+      await loadTemplates()
+    } else {
+      ElMessage.error(res.data?.message || '重新载入失败')
+    }
+  } finally {
+    refreshing.value = false
+  }
+}
 
 const loadTemplates = async () => {
   loading.value = true

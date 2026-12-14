@@ -5,7 +5,10 @@
 package org.unreal.modelrouter.router.rule;
 
 import org.springframework.stereotype.Component;
+import org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext;
+import org.unreal.modelrouter.billing.price.provider.ProviderPriceWeighter;
 import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.router.capability.ModelCapabilityProfileService;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 import org.unreal.modelrouter.savings.config.SavingsConfigService;
 import org.unreal.modelrouter.savings.guard.DecisionContext;
@@ -28,13 +31,25 @@ public class SemanticRoutingGuard {
     private final NetSavingGuard netSavingGuard;
     private final SavingsConfigService configService;
     private final SavingsProperties properties;
+    private final ModelCapabilityProfileService profileService;
 
     public SemanticRoutingGuard(final NetSavingGuard netSavingGuard,
                                 final SavingsConfigService configService,
                                 final SavingsProperties properties) {
+        this(netSavingGuard, configService, properties, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SemanticRoutingGuard(final NetSavingGuard netSavingGuard,
+                                final SavingsConfigService configService,
+                                final SavingsProperties properties,
+                                final org.springframework.beans.factory.ObjectProvider<ModelCapabilityProfileService>
+                                        profileServiceProvider) {
         this.netSavingGuard = netSavingGuard;
         this.configService = configService;
         this.properties = properties;
+        this.profileService = profileServiceProvider == null
+                ? null : profileServiceProvider.getIfAvailable();
     }
 
     /** 路由总闸是否启用（A 类，多副本 Redis 事实源；yml 静态默认 false）。 */
@@ -53,6 +68,13 @@ public class SemanticRoutingGuard {
      */
     public GuardResult allowRewrite(final String originalModel, final String targetModel,
                                     final boolean explicitModel, final DecisionContext ctx) {
+        return allowRewrite(originalModel, targetModel, explicitModel, ctx, null);
+    }
+
+    /** T2：S5 目标能力校验（S4 金额守卫通过后、改写前），floor 为空/总闸关时行为与 4 参一致。 */
+    public GuardResult allowRewrite(final String originalModel, final String targetModel,
+                                    final boolean explicitModel, final DecisionContext ctx,
+                                    final CapabilityFloorContext floor) {
         if (!isRoutingEnabled()) {
             return GuardResult.pass("ROUTING_DISABLED");
         }
@@ -61,9 +83,23 @@ public class SemanticRoutingGuard {
             return GuardResult.block("EXPLICIT_MODEL_OR_NOOP");
         }
         final NetSavingDecision decision = netSavingGuard.evaluate(ctx);
-        return decision.allowed()
-                ? GuardResult.pass("S4_ALLOW")
-                : GuardResult.block("S4_" + decision.reason());
+        if (!decision.allowed()) {
+            return GuardResult.block("S4_" + decision.reason());
+        }
+        final boolean floorEnabled = configService.getBool(SavingsConfigKeys.CAPABILITY_FLOOR_ENABLED.fullKey());
+        if (!floorEnabled || floor == null || floor.isEmpty() || profileService == null) {
+            return GuardResult.pass("S4_ALLOW");
+        }
+        final var profile = profileService.findByModelName(targetModel).orElse(null);
+        if (profile == null) {
+            return GuardResult.pass("S4_ALLOW"); // unknown ≠ false：长尾模型不拒改写
+        }
+        if (!ProviderPriceWeighter.meetsFloor(profile, floor)) {
+            // v2.1 T2：拒写原因由 ModelServiceRegistry 写入请求级 headers 传递（不再走
+            // ThreadLocal——守卫线程与账单落库线程在 WebFlux 下不同，ThreadLocal 会丢且串请求）
+            return GuardResult.block("S5_CAPABILITY_FLOOR");
+        }
+        return GuardResult.pass("S4_ALLOW");
     }
 
     /** 守卫结果。 */

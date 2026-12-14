@@ -5,11 +5,14 @@
 package org.unreal.modelrouter.router.scenario;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.unreal.modelrouter.common.cluster.ClusterEventBus;
+import org.unreal.modelrouter.persistence.jpa.repository.ScenarioTemplateRepository;
 import org.unreal.modelrouter.router.capability.ModelCapabilityProfile;
 import org.unreal.modelrouter.router.capability.ModelCapabilityProfileService;
 import org.unreal.modelrouter.router.model.ModelRouterProperties;
@@ -51,8 +54,18 @@ class ScenarioTemplateServiceTest {
     private final ModelServiceRegistry registry = mock(ModelServiceRegistry.class);
     private final PoolConfigService poolService = mock(PoolConfigService.class);
     private final RuleConfigService ruleService = mock(RuleConfigService.class);
+    private final ClusterEventBus eventBus = mock(ClusterEventBus.class);
+    private final ScenarioTemplateRepository templateRepository = mock(ScenarioTemplateRepository.class);
+    private final CompositeTemplateProvider templateProvider = new CompositeTemplateProvider(
+            new ObjectMapper(), templateRepository, eventBus);
     private final ScenarioTemplateService service = new ScenarioTemplateService(
-            new ObjectMapper(), profileService, registry, poolService, ruleService);
+            profileService, registry, poolService, ruleService, templateProvider);
+
+    @BeforeEach
+    void stubDbUnavailableUseBuiltinSeed() {
+        // 单测无 DB：让 DB 读抛异常 → Composite 按方案回落内置 4 条种子
+        when(templateRepository.findAllByEnabledTrue()).thenThrow(new IllegalStateException("test: no db"));
+    }
 
     @Test
     @DisplayName("内置 4 个场景模板加载成功并可按 id 查询")
@@ -239,14 +252,11 @@ class ScenarioTemplateServiceTest {
         assertEquals("chat-chat-embedding", result.getPools().get(1).getPoolName());
     }
 
-    /** 用反射把自定义模板列表注入 service（templates 为构造时加载的 final 字段）。 */
-    private ScenarioTemplateService serviceWithTemplates(ScenarioTemplate... templates) throws Exception {
-        ScenarioTemplateService svc = new ScenarioTemplateService(
-                new ObjectMapper(), profileService, registry, poolService, ruleService);
-        java.lang.reflect.Field field = ScenarioTemplateService.class.getDeclaredField("templates");
-        field.setAccessible(true);
-        field.set(svc, List.of(templates));
-        return svc;
+    /** 用 mock TemplateProvider 返回自定义模板（v2.0 构造签名改造后无需反射注入）。 */
+    private ScenarioTemplateService serviceWithTemplates(ScenarioTemplate... templates) {
+        final CompositeTemplateProvider provider = mock(CompositeTemplateProvider.class);
+        when(provider.list()).thenReturn(List.of(templates));
+        return new ScenarioTemplateService(profileService, registry, poolService, ruleService, provider);
     }
 
     private static ModelRouterProperties.ModelInstance instance(String name, String instanceId) {

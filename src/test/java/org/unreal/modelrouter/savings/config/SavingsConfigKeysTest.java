@@ -19,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class SavingsConfigKeysTest {
 
     @Test
-    void shouldContainExactly45Keys() {
-        assertEquals(45, SavingsConfigKeys.ALL.size(),
-                "有效键数应为 45（#14 org-quota.inherit 已撤销）");
+    void shouldContainExactly46Keys() {
+        assertEquals(46, SavingsConfigKeys.ALL.size(),
+                "有效键数应为 46（#14 org-quota.inherit 已撤销、#47 capability-floor.enabled 已登记）");
     }
 
     @Test
     void shouldHaveThreeTiersWithExpectedCounts() {
-        assertEquals(3, countByTier(Tier.A), "A 类（热改逃生闸）应为 3 键");
+        assertEquals(4, countByTier(Tier.A), "A 类（热改逃生闸）应为 4 键（含 #47 capability-floor.enabled）");
         assertEquals(21, countByTier(Tier.B), "B 类（运营参数）应为 21 键");
         assertEquals(21, countByTier(Tier.C), "C 类（冷生效）应为 21 键");
     }
@@ -59,7 +59,7 @@ class SavingsConfigKeysTest {
     @Test
     void runtimeTiersShouldExcludeColdKeys() {
         List<ConfigKey> runtime = SavingsConfigKeys.RUNTIME_TIERS;
-        assertEquals(24, runtime.size(), "A+B 热改键应为 24（3+21）");
+        assertEquals(25, runtime.size(), "A+B 热改键应为 25（4+21）");
         assertTrue(runtime.stream().allMatch(k -> k.tier() != Tier.C));
     }
 

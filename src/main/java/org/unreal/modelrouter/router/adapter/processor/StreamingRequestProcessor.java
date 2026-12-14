@@ -1027,8 +1027,15 @@ public class StreamingRequestProcessor {
                         virtualModel, // v3.5 Trunkline: 请求命中的虚拟模型（模型分组）
                         resolveCallerUser(httpRequest, apiKeyId), // v3.5 Trunkline: 调用者（团队用量按此归人）
                         apiKeyId, // issue #713: 计费归因——按 Key 统计的归属依据
-                        metadata, // issue #712: 估算行标记 {"estimated":true}（P1-2：计费侧据此跳过上报）
-                        cacheHitTokens // v4.1: 缓存命中数（方法参数，第 19 参）→ 取价拆算缓存加权
+                        // issue #712: 估算行标记 {"estimated":true}（P1-2：计费侧据此跳过上报）
+                        // v2.1 T2：S5 拒写 trace 同步合入（exchange attribute → metadata）
+                        TokenUsageExtractor.mergeS5Trace(metadata,
+                                httpRequest == null ? null
+                                        : (String) httpRequest.getAttributes()
+                                        .get(TokenUsageExtractor.S5_TRACE_ATTRIBUTE)),
+                        cacheHitTokens, // v4.1: 缓存命中数（方法参数，第 19 参）→ 取价拆算缓存加权
+                        // S8：同步段派生归因事实，异步落库只读快照
+                        TokenUsageExtractor.attributionFacts(httpRequest, model, cacheHitTokens)
                 );
 
                 // 更新 API Key 的每日 Token 使用量配额
@@ -1389,4 +1396,7 @@ public class StreamingRequestProcessor {
         }
         return content;
     }
+
+    // v2.1 T2 S5 trace 合入：统一走 TokenUsageExtractor.mergeS5Trace（唯一实现，
+    // 非流式/流式行为一致；B3 修复删除此处重复实现，避免两份口径漂移）。
 }

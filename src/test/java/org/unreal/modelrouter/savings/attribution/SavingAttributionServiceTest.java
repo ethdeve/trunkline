@@ -3,6 +3,7 @@ package org.unreal.modelrouter.savings.attribution;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.env.MockEnvironment;
 import org.unreal.modelrouter.config.core.SavingsProperties;
 
 import java.math.BigDecimal;
@@ -69,6 +70,16 @@ class SavingAttributionServiceTest {
                 "金额为 null（无价）必须标待定价，不写 ¥0.00");
         assertTrue(service(true, null).displayAmount(new BigDecimal("0.50")).startsWith("¥"));
         assertFalse(service(false, null).isEnabled());
+    }
+
+    @Test
+    @DisplayName("C 类开关按登记键读取（Environment 优先于 properties 扁平字段）")
+    void enabledReadsRegisteredKey() {
+        final SavingsProperties props = new SavingsProperties(); // 默认 false
+        final MockEnvironment env = new MockEnvironment()
+                .withProperty("trunkline.savings.governance.saving-attribution.enabled", "true");
+        assertTrue(new SavingAttributionService(null, props, env).isEnabled());
+        assertFalse(new SavingAttributionService(null, props, new MockEnvironment()).isEnabled());
     }
 
     @Test

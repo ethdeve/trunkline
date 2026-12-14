@@ -28,6 +28,9 @@ public final class SavingsProperties {
     /** 全局路由总闸（A 类，yml 静态默认 false；对应清单 #24 routing.enabled）。 */
     private boolean routingEnabled = false;
 
+    /** 能力下限总闸（A 类，yml 静态默认 false；对应清单 #47 capability-floor.enabled，S1/S5 共用）。 */
+    private boolean capabilityFloorEnabled = false;
+
     /**
      * 降级链价格守卫开关（A 类；对应清单 #7）。
      * yml 静态默认 false（T1.1：无感上线，逐跳行为与改前一致）；

@@ -8,14 +8,22 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
+import org.unreal.modelrouter.router.capability.CapabilityProfileAdminService;
 import org.unreal.modelrouter.router.capability.ModelCapabilityProfile;
 import org.unreal.modelrouter.router.capability.ModelCapabilityProfileService;
+import org.unreal.modelrouter.router.capability.ProfileAdminView;
+import org.unreal.modelrouter.router.capability.ProfileUpsertRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -36,9 +44,12 @@ import java.util.Map;
 public class ModelCapabilityController {
 
     private final ModelCapabilityProfileService service;
+    private final CapabilityProfileAdminService adminService;
 
-    public ModelCapabilityController(final ModelCapabilityProfileService service) {
+    public ModelCapabilityController(final ModelCapabilityProfileService service,
+                                     final CapabilityProfileAdminService adminService) {
         this.service = service;
+        this.adminService = adminService;
     }
 
     @GetMapping("/list")
@@ -68,5 +79,43 @@ public class ModelCapabilityController {
         return service.findByModelName(modelId)
                 .map(p -> ResponseEntity.ok(RouterResponse.success(p)))
                 .orElseGet(() -> ResponseEntity.ok(RouterResponse.success(null, "未找到该模型的画像")));
+    }
+
+    // ============ v2.1 画像库动态更新（5 端点；禁止 @PreAuthorize，复用 OPS URL 规则） ============
+
+    @GetMapping("/profiles")
+    @Operation(summary = "管理端画像列表", description = "返回全部画像（含 source/version/enabled 与软删行）")
+    public ResponseEntity<RouterResponse<List<ProfileAdminView>>> profiles() {
+        return ResponseEntity.ok(RouterResponse.success(adminService.listAllForAdmin()));
+    }
+
+    @PutMapping("/profiles")
+    @Operation(summary = "新增或整条更新画像", description = "version 乐观锁；冲突 409；source 服务端裁决")
+    public ResponseEntity<RouterResponse<ProfileAdminView>> saveProfile(
+            @RequestBody final ProfileUpsertRequest request,
+            @RequestHeader(value = "X-Operator", required = false) final String operator) {
+        return ResponseEntity.ok(RouterResponse.success(adminService.save(request, operator)));
+    }
+
+    @DeleteMapping("/profiles/{id}")
+    @Operation(summary = "软删除画像", description = "enabled=false，reason 必填；可通过 PUT 复活")
+    public ResponseEntity<RouterResponse<Void>> deleteProfile(
+            @PathVariable("id") final String id,
+            @RequestParam("reason") final String reason,
+            @RequestHeader(value = "X-Operator", required = false) final String operator) {
+        adminService.delete(id, reason, operator);
+        return ResponseEntity.ok(RouterResponse.success(null));
+    }
+
+    @PostMapping("/sync")
+    @Operation(summary = "内置画像幂等补种", description = "只补缺失 canonical_id，不覆盖现场数据")
+    public ResponseEntity<RouterResponse<Map<String, Object>>> syncProfiles() {
+        return ResponseEntity.ok(RouterResponse.success(Map.of("added", adminService.syncBuiltin())));
+    }
+
+    @PostMapping("/refresh")
+    @Operation(summary = "刷新画像缓存", description = "清本副本快照后重读 DB")
+    public ResponseEntity<RouterResponse<Map<String, Object>>> refreshProfiles() {
+        return ResponseEntity.ok(RouterResponse.success(adminService.refresh()));
     }
 }

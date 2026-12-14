@@ -12,9 +12,11 @@ import org.unreal.modelrouter.auth.security.quota.QuotaTokenEstimator;
 import org.unreal.modelrouter.auth.security.service.ApiKeyService;
 import org.unreal.modelrouter.common.dto.ChatDTO;
 import org.unreal.modelrouter.common.dto.EmbeddingDTO;
+import org.unreal.modelrouter.monitor.dto.SavingAttributionFacts;
 import org.unreal.modelrouter.monitor.service.TokenUsageRecorder;
 import org.unreal.modelrouter.monitor.tracing.TracingContextHolder;
 import org.unreal.modelrouter.monitor.monitoring.collector.MetricsCollector;
+import org.unreal.modelrouter.router.adapter.BaseAdapter;
 import org.unreal.modelrouter.router.adapter.CallerIdentityResolver;
 import org.unreal.modelrouter.router.pool.PoolSelector;
 
@@ -305,9 +307,13 @@ public class TokenUsageExtractor {
                         // issue #713: 计费归因——调用方未透传时回退请求属性（handler 认证后写入）
                         apiKeyId != null ? apiKeyId : extractKeyIdFromRequest(httpRequest),
                         // issue #712: 估算行标记（metadata 为 JSON 文本；账单侧只记请求数、不作计费依据）
-                        estimated ? "{\"estimated\":true}" : null,
+                        mergeS5Trace(estimated ? "{\"estimated\":true}" : null,
+                                httpRequest == null ? null
+                                        : (String) httpRequest.getAttributes().get(S5_TRACE_ATTRIBUTE)),
                         // v4.1: 缓存命中数 → 落库时点取价按命中拆算加权 effective 输入价
-                        cacheHitTokens
+                        cacheHitTokens,
+                        // S8: 同步段派生归因事实（异步段落库只读快照）
+                        attributionFacts(httpRequest, model, cacheHitTokens)
                 );
             }
 
@@ -484,6 +490,78 @@ public class TokenUsageExtractor {
      * 「是否为池名 → 改写目标实例名」判定，经此请求属性下发给处理器。</p>
      */
     public static final String GATEWAY_MODEL_REWRITE_ATTRIBUTE = "TRUNKLINE_GATEWAY_MODEL_REWRITE";
+
+    /**
+     * v2.1 T2：S5 能力下限拒写 trace 的 exchange attribute 键。
+     *
+     * <p>由 ServiceRequestHandler 在 selectInstance 后从请求私有 headers
+     * （{@link org.unreal.modelrouter.router.model.ModelServiceRegistry#S5_TRACE_HEADER_KEY}）
+     * 转存而来；落库时点同步读取（不落 ThreadLocal——守卫线程与落库线程在 WebFlux 下不同）。</p>
+     */
+    public static final String S5_TRACE_ATTRIBUTE = "TRUNKLINE_S5_REJECT_TRACE";
+
+    /**
+     * S8：在同步段从请求属性派生归因事实（阻塞/流式两链路共用唯一实现）.
+     *
+     * <p>判定口径：① 声明模型与实际模型不同 = 换模型；② 网关改写凭据存在 = 池名改写已发生；
+     * ③ 缓存命中 &gt; 0 = 缓存杠杆。S5 的「拒写 trace」不在此列——那是守卫拦下的动作，
+     * 不是已应用的节省。显式指定模型且未命中任何杠杆时自然为 false。</p>
+     */
+    public static SavingAttributionFacts attributionFacts(final ServerHttpRequest httpRequest,
+                                                          final String routedModel,
+                                                          final long cacheHitTokens) {
+        if (httpRequest == null) {
+            return new SavingAttributionFacts(null, routedModel, cacheHitTokens > 0 ? Boolean.TRUE : null, 0);
+        }
+        final Map<String, Object> attributes = httpRequest.getAttributes();
+        final Object declared = attributes != null
+                ? attributes.get(org.unreal.modelrouter.router.handler.ServiceRequestHandler.DECLARED_MODEL_ATTRIBUTE)
+                : null;
+        final Object rewrite = attributes != null ? attributes.get(GATEWAY_MODEL_REWRITE_ATTRIBUTE) : null;
+        final Object retry = attributes != null ? attributes.get(BaseAdapter.S8_RETRY_COUNT_ATTRIBUTE) : null;
+        final String originalModel = declared instanceof String s && !s.isBlank() ? s : null;
+        // 降本动作只认「网关改写凭据」与「缓存命中」：声明池名→成员实例是正常池路由，
+        // 不是换模型降本；字符串比较会把池路由/版本尾缀误标成 savingApplied（2026-12-14 实测发现）。
+        final boolean rewritten = rewrite instanceof String s && !s.isBlank();
+        final boolean applied = rewritten || cacheHitTokens > 0;
+        final int retryCount = retry instanceof Number n ? Math.max(0, n.intValue()) : 0;
+        return new SavingAttributionFacts(originalModel, routedModel, applied, retryCount);
+    }
+
+    /**
+     * S5 拒写 trace 合入 metadata（非流式/流式共用唯一实现）.
+     *
+     * <p><b>B3 修复</b>：metadata 为合法 JSON 但<b>非对象</b>（数组/字符串/数字）或解析失败时
+     * 原样返回（整段丢 trace），绝不拼出 {@code "{...},{...}"} 非法 JSON；无 metadata 时用
+     * Jackson {@link ObjectNode} 构造合法对象（reason 含引号/反斜杠由 Jackson 正确转义，
+     * 不再手工拼串）。fail-soft：任何异常都不阻断账单落库。</p>
+     */
+    public static String mergeS5Trace(final String metadata, final String reason) {
+        if (reason == null || reason.isBlank()) {
+            return metadata;
+        }
+        final ObjectMapper mapper = new ObjectMapper();
+        final ObjectNode node;
+        if (metadata == null || metadata.isBlank()) {
+            node = mapper.createObjectNode();
+        } else {
+            try {
+                final JsonNode parsed = mapper.readTree(metadata);
+                if (parsed == null || !parsed.isObject()) {
+                    return metadata; // 非对象 → 原样返回，丢弃 trace（不拼非法 JSON）
+                }
+                node = (ObjectNode) parsed;
+            } catch (final Exception e) {
+                return metadata; // 解析失败 → 原样返回
+            }
+        }
+        node.put("s5CapabilityFloor", true).put("s5Reason", reason);
+        try {
+            return mapper.writeValueAsString(node);
+        } catch (final Exception e) {
+            return metadata;
+        }
+    }
 
     /**
      * v2.8.9: 池路由后,将目标中的 model 字段改写为实际实例名。

@@ -234,13 +234,18 @@ public final class SavingsConfigService {
 
     // ========== 默认值 / fail-safe ==========
 
-    /** Redis 故障时的 bool fail-safe：routing→false，price-guard→true。 */
+    /** Redis 故障时的 bool fail-safe：routing→false，price-guard→true，capability-floor→false。 */
     private boolean failSafeBool(final String fullKey) {
         if (SavingsConfigKeys.ROUTING_ENABLED.fullKey().equals(fullKey)) {
             return false; // 故障时停止换模型，保守
         }
         if (SavingsConfigKeys.FALLBACK_PRICE_GUARD_ENABLED.fullKey().equals(fullKey)) {
             return true; // 故障时守卫保持 fail-closed
+        }
+        if (SavingsConfigKeys.CAPABILITY_FLOOR_ENABLED.fullKey().equals(fullKey)) {
+            // 显式覆盖（评审建议③）：故障时能力下限闸关闭=不拦截。安全性由
+            // ROUTING_ENABLED fail-safe=false 兜底（总闸关 → S5 改写整体停止）。
+            return false;
         }
         return false;
     }
@@ -260,6 +265,9 @@ public final class SavingsConfigService {
         }
         if (SavingsConfigKeys.ROUTING_ENABLED.fullKey().equals(fullKey)) {
             return properties.isRoutingEnabled(); // fail-safe=false
+        }
+        if (SavingsConfigKeys.CAPABILITY_FLOOR_ENABLED.fullKey().equals(fullKey)) {
+            return properties.isCapabilityFloorEnabled(); // #47 A 类 yml 回落，默认 false
         }
         // 其他 bool 键：有覆盖值走覆盖，无覆盖回落 properties 字段（各任务卡按需扩展）
         return false;

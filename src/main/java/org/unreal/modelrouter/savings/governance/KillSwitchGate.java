@@ -22,6 +22,11 @@ import org.unreal.modelrouter.savings.config.FeatureKillSwitchService;
  * 保证 kill switch 不会把线上流量打挂。状态传播 1s 内全实例生效由 C0.1 A 类本地缓存 TTL 保证
  * （验收①）。</p>
  *
+ * <p><b>detect-only 声明（2026-12-14 评审标注）</b>：当前治理 Hook 处于 detect-only
+ * 运行期——即使把状态切到 HALTED，本门也只改变配置值并记录审计/trace，<b>不会拦截任何
+ * 请求或强制停用自动路径</b>（验收③：detect-only 期不强制置档）。对外口径必须表述为
+ * 「开关状态已生效、拦截语义未启用」，不得宣称"HALTED 已阻断流量"。</p>
+ *
  * @author Trunkline Team
  */
 @Component

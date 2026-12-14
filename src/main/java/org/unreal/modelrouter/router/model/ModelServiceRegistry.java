@@ -70,6 +70,9 @@ public class ModelServiceRegistry {
     /** v2.9.7: 请求级标签路由 header,值格式 key=value,key2=value2(逗号分隔,容忍空格,空项跳过) */
     private static final String TAGS_HEADER = "X-Trunkline-Tags";
 
+    /** v2.1 T2：S5 拒写 trace 的请求级内部键（写入请求私有 headers map，非真实协议头）。 */
+    public static final String S5_TRACE_HEADER_KEY = "X-Trunkline-S5-Trace";
+
     /**
      * N-4：池不可用（503）时给客户端的退避提示秒数。
      * 与 fallback 降级路径的 {@code Retry-After: 60} 取同一值，客户端可统一退避策略。
@@ -402,15 +405,37 @@ public class ModelServiceRegistry {
                 effectiveModelName = modelName;
             } else if (containsS5Condition(ruleDecision.getRule())) {
                 final boolean explicitModel = isExplicitModelRequest(serviceType, modelName, runtimeConfig);
+                final DecisionContext s5Ctx = buildRoutingDecisionContext(modelName, targetModelName, headers);
+                final ComplexityContext s5FloorComplexity = headers == null || ruleDecisionClassifier == null
+                        ? null : resolveS5Complexity(modelName, headers);
+                final org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext s5Floor =
+                        s5FloorComplexity == null ? null
+                                : new org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext(
+                                        s5FloorComplexity.complexityLevel(), s5Ctx.taskType());
+                // C1（2026-12-14 评审修复）：守卫 bean 缺失时 fail-closed——与 S5 二次求值
+                // 入口（上方 isRoutingEnabled 门）口径一致，绝不放行未经净节省/能力校验的改写。
+                // trace 原因以 S5_ 前缀传递，落库侧可诊断。
                 final SemanticRoutingGuard.GuardResult guardResult = semanticRoutingGuard != null
                         ? semanticRoutingGuard.allowRewrite(modelName, targetModelName, explicitModel,
-                                buildRoutingDecisionContext(modelName, targetModelName, headers))
-                        : SemanticRoutingGuard.GuardResult.pass("GUARD_UNAVAILABLE");
+                                s5Ctx, s5Floor)
+                        : SemanticRoutingGuard.GuardResult.block("S5_GUARD_UNAVAILABLE");
                 LOGGER.info("S5 路由守卫 trace: rule={}, modelA={}, modelB={}, allowed={}, reason={}",
                         ruleDecision.getRule().getId(), modelName, targetModelName,
                         guardResult.allowRewrite(), guardResult.traceReason());
                 if (guardResult.allowRewrite()) {
                     effectiveModelName = targetModelName;
+                } else if (headers != null
+                        && guardResult.traceReason() != null
+                        && guardResult.traceReason().startsWith("S5")) {
+                    // v2.1 T2：S5 拒写原因写入请求级 headers（请求私有 map），由
+                    // ServiceRequestHandler 转存 exchange attribute、TokenUsageExtractor
+                    // 同步读取后合入 token_usage.metadata。不用 ThreadLocal——守卫线程
+                    // 与账单落库线程在 WebFlux 下不同，ThreadLocal 必丢且会串请求。
+                    try {
+                        headers.put(S5_TRACE_HEADER_KEY, guardResult.traceReason());
+                    } catch (Exception ignore) {
+                        // headers 为不可变 map 时 fail-soft：仅丢 trace，不影响路由
+                    }
                 }
                 // 拒写：effectiveModelName 保持 modelName（不重写）
             } else {
@@ -542,7 +567,15 @@ public class ModelServiceRegistry {
             final org.unreal.modelrouter.billing.price.provider.ProviderPriceWeighter priceWeighter =
                     priceWeighterProvider.getIfAvailable();
             if (priceWeighter != null) {
-                availableInstances = priceWeighter.applyPriceWeights(effectiveModelName, availableInstances);
+                // v2.1 T1：能力下限上下文——complexityLevel 取同类 resolveS5Complexity，
+                // taskType 取 X-Task-Type 头（ComplexityContext 三字段不含 taskType）
+                final ComplexityContext floorComplexity = headers == null || ruleDecisionClassifier == null
+                        ? null : resolveS5Complexity(effectiveModelName, headers);
+                final org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext floor =
+                        floorComplexity == null ? null
+                                : new org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext(
+                                        floorComplexity.complexityLevel(), headerValue(headers, "X-Task-Type"));
+                availableInstances = priceWeighter.applyPriceWeights(effectiveModelName, availableInstances, floor);
             }
         }
 

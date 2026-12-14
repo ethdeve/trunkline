@@ -5,7 +5,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.router.capability.ModelCapabilityProfile;
 import org.unreal.modelrouter.router.model.ModelRouterProperties;
+import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
+import org.unreal.modelrouter.savings.config.SavingsConfigService;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -17,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * T4.1 S1 渠道比价路由测试（验收①②③）.
@@ -97,5 +101,67 @@ class ProviderPriceWeighterTest {
         assertTrue(ProviderPriceWeighter.priceWeightAllowed(1.10));
         assertFalse(ProviderPriceWeighter.priceWeightAllowed(1.15));
         assertFalse(ProviderPriceWeighter.priceWeightAllowed(1.5));
+    }
+
+    // ========== B1：能力下限开关走热配置（A 类）==========
+
+    @Test
+    @DisplayName("B1：能力下限开关走 SavingsConfigService 热值（与 S5 同源）")
+    void capabilityFloorSwitchUsesHotConfig() {
+        final String key = SavingsConfigKeys.CAPABILITY_FLOOR_ENABLED.fullKey();
+        final SavingsConfigService hot = mock(SavingsConfigService.class);
+        when(hot.getBool(key)).thenReturn(true);
+        final ProviderPriceWeighter weighter =
+                new ProviderPriceWeighter(providerOf(provider), null, props, hot);
+        assertTrue(weighter.isCapabilityFloorEnabled(), "覆盖值 true 应生效");
+        when(hot.getBool(key)).thenReturn(false);
+        assertFalse(weighter.isCapabilityFloorEnabled(), "覆盖值 false 应生效");
+        // 兼容旧构造：configService=null 回落 properties 静态值
+        props.setCapabilityFloorEnabled(true);
+        assertTrue(new ProviderPriceWeighter(providerOf(provider), props).isCapabilityFloorEnabled());
+    }
+
+    // ========== B2：unknown ≠ false ==========
+
+    private static ModelCapabilityProfile profile(final String code, final String chinese,
+                                                  final String math, final String reasoning) {
+        final ModelCapabilityProfile p = new ModelCapabilityProfile();
+        final ModelCapabilityProfile.Strengths s = new ModelCapabilityProfile.Strengths();
+        s.setCode(code);
+        s.setChinese(chinese);
+        s.setMath(math);
+        s.setReasoning(reasoning);
+        p.setStrengths(s);
+        return p;
+    }
+
+    @Test
+    @DisplayName("B2：high 档目标维 unknown 不惩罚（放行）；low 拦截")
+    void highFloorUnknownPassLowBlock() {
+        final CapabilityFloorContext highCode = new CapabilityFloorContext("high", "code");
+        assertTrue(ProviderPriceWeighter.meetsFloor(
+                profile(ModelCapabilityProfile.UNKNOWN, "low", "low", "low"), highCode),
+                "code 维 unknown 不应被当成能力不足");
+        assertFalse(ProviderPriceWeighter.meetsFloor(profile("low", "high", "high", "high"), highCode));
+        assertTrue(ProviderPriceWeighter.meetsFloor(profile("mid", "low", "low", "low"), highCode));
+    }
+
+    @Test
+    @DisplayName("B2：mid 档四维全 unknown 放行；有已知维度且全 low 才拦截")
+    void midFloorAllUnknownPass() {
+        final CapabilityFloorContext mid = new CapabilityFloorContext("mid", "reasoning");
+        assertTrue(ProviderPriceWeighter.meetsFloor(
+                profile(ModelCapabilityProfile.UNKNOWN, ModelCapabilityProfile.UNKNOWN,
+                        ModelCapabilityProfile.UNKNOWN, ModelCapabilityProfile.UNKNOWN), mid));
+        assertFalse(ProviderPriceWeighter.meetsFloor(
+                profile(ModelCapabilityProfile.UNKNOWN, "low", ModelCapabilityProfile.UNKNOWN, "low"), mid),
+                "有已知维度且全为 low → 拦截");
+        assertTrue(ProviderPriceWeighter.meetsFloor(
+                profile(ModelCapabilityProfile.UNKNOWN, "mid", ModelCapabilityProfile.UNKNOWN, "low"), mid),
+                "有任一已知维度 ≥mid → 放行");
+        assertFalse(ProviderPriceWeighter.meetsFloor(profile("low", "low", "low", "low"), mid));
+        // low/unknown 档位不限制
+        assertTrue(ProviderPriceWeighter.meetsFloor(profile("low", "low", "low", "low"),
+                new CapabilityFloorContext("low", "code")));
     }
 }

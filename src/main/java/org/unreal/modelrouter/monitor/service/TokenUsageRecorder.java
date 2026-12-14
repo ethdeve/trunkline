@@ -3,6 +3,7 @@ package org.unreal.modelrouter.monitor.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.unreal.modelrouter.monitor.dto.SavingAttributionFacts;
 import org.unreal.modelrouter.monitor.dto.TokenUsageRecordDTO;
 import org.unreal.modelrouter.auth.security.model.JwtAuthentication;
 import org.unreal.modelrouter.enterprise.config.TenantContextHolder;
@@ -272,6 +273,40 @@ public class TokenUsageRecorder {
             final String apiKeyId,
             final String metadata,
             final Long cacheHitTokens) {
+        // S8：旧重载传空事实，逐字段回归（五列保持 null）
+        recordTokenUsageNoAuth(serviceType, modelName, provider, instanceName, instanceUrl,
+                promptTokens, completionTokens, totalTokens, traceId, clientIp,
+                isSuccess, errorCode, errorMessage, responseTimeMs, virtualModel, userId, apiKeyId,
+                metadata, cacheHitTokens, SavingAttributionFacts.EMPTY);
+    }
+
+    /**
+     * 全量重载 + S8 归因事实（同步段快照）。
+     *
+     * <p>末位追加而非改写旧签名：存量调用点（含测试）零改动；无事实时走
+     * {@link SavingAttributionFacts#EMPTY}，落库行为与改前逐字段一致。</p>
+     */
+    public void recordTokenUsageNoAuth(
+            final String serviceType,
+            final String modelName,
+            final String provider,
+            final String instanceName,
+            final String instanceUrl,
+            final Long promptTokens,
+            final Long completionTokens,
+            final Long totalTokens,
+            final String traceId,
+            final String clientIp,
+            final Boolean isSuccess,
+            final String errorCode,
+            final String errorMessage,
+            final Long responseTimeMs,
+            final String virtualModel,
+            final String userId,
+            final String apiKeyId,
+            final String metadata,
+            final Long cacheHitTokens,
+            final SavingAttributionFacts attributionFacts) {
 
         // T0.1：同步段取归因快照（异步段 ThreadLocal 必丢，故先快照再透传）
         final TaskAttributionContext attribution = TaskAttributionHolder.getOrEmpty();
@@ -282,7 +317,7 @@ public class TokenUsageRecorder {
                 serviceType, modelName, provider, instanceName, instanceUrl,
                 promptTokens, completionTokens, totalTokens, traceId,
                 clientIp, userId, isSuccess, errorCode, errorMessage, responseTimeMs, virtualModel,
-                apiKeyId, metadata, cacheHitTokens, attribution
+                apiKeyId, metadata, cacheHitTokens, attribution, attributionFacts
             ));
             return;
         }
@@ -290,7 +325,7 @@ public class TokenUsageRecorder {
             serviceType, modelName, provider, instanceName, instanceUrl,
             promptTokens, completionTokens, totalTokens, traceId,
             clientIp, userId, isSuccess, errorCode, errorMessage, responseTimeMs, virtualModel,
-            apiKeyId, metadata, cacheHitTokens, attribution
+            apiKeyId, metadata, cacheHitTokens, attribution, attributionFacts
         );
     }
 
@@ -370,9 +405,12 @@ public class TokenUsageRecorder {
             final String apiKeyId,
             final String metadata,
             final Long cacheHitTokens,
-            final TaskAttributionContext attribution) {
+            final TaskAttributionContext attribution,
+            final SavingAttributionFacts attributionFacts) {
 
         try {
+            final SavingAttributionFacts facts = attributionFacts != null
+                    ? attributionFacts : SavingAttributionFacts.EMPTY;
             TokenUsageRecordDTO record = TokenUsageRecordDTO.builder()
                     .serviceType(serviceType)
                     .modelName(modelName)
@@ -395,13 +433,20 @@ public class TokenUsageRecorder {
                     .errorMessage(errorMessage)
                     .responseTimeMs(responseTimeMs)
                     // issue #712: estimated=true 等元数据透传（账单侧区分估算行）
+                    // v2.1 T2：S5 拒写 trace 由调用方（TokenUsageExtractor）在同步段合入
+                    // metadata 后透传——本类不再消费 ThreadLocal（WebFlux 下守卫线程与
+                    // 落库线程不同，ThreadLocal 会丢且残留串请求）
                     .metadata(metadata)
-                    .occurredAt(LocalDateTime.now())
-                    // T0.1：异步段只读同步段快照，不读 ThreadLocal
+                    .occurredAt(LocalDateTime.now())                    // T0.1：异步段只读同步段快照，不读 ThreadLocal
                     .taskId(attribution.taskId())
                     .businessLine(attribution.businessLine())
                     .feature(attribution.feature())
                     .costCenter(attribution.costCenter())
+                    // S8：只读同步段快照；EMPTY 时五列保持 null（逐字段回归）
+                    .savingApplied(facts.savingApplied())
+                    .originalModel(facts.originalModel())
+                    .routedModel(facts.routedModel())
+                    .retryCount(facts.retryCount())
                     .build();
 
             tokenUsageService.recordTokenUsage(record);

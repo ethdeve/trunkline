@@ -41,6 +41,7 @@
       <el-form-item>
         <el-button type="primary" @click="loadList">{{ t('modelCapability.filter.apply') }}</el-button>
         <el-button @click="resetFilter">{{ t('modelCapability.filter.reset') }}</el-button>
+        <el-button :loading="refreshing" @click="reloadProfiles">重新载入画像</el-button>
       </el-form-item>
     </el-form>
 
@@ -101,6 +102,16 @@
           <el-tag :type="sourceTagType(scope.row.source)" size="small">{{ scope.row.source }}</el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="版本" width="80" align="center">
+        <template #default="scope">{{ scope.row.version ?? 0 }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="90" align="center">
+        <template #default="scope">
+          <el-tag :type="scope.row.enabled === false ? 'danger' : 'success'" size="small">
+            {{ scope.row.enabled === false ? '已删除' : '启用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
     </el-table>
   </div>
 </template>
@@ -112,6 +123,8 @@ import { ElMessage } from 'element-plus'
 import {
   getCapabilityFacets,
   getCapabilityList,
+  getAdminProfiles,
+  refreshProfiles,
   type CapabilityFacets,
   type CapabilityFilter,
   type ModelCapabilityProfile
@@ -120,6 +133,7 @@ import {
 const { t } = useI18n()
 
 const loading = ref(false)
+const refreshing = ref(false)
 const profiles = ref<ModelCapabilityProfile[]>([])
 const facets = ref<CapabilityFacets>({ vendors: [], useCases: [], provider: '' })
 const serviceTypes = ['chat', 'embedding', 'rerank', 'tts', 'stt', 'imgGen', 'imgEdit']
@@ -130,6 +144,22 @@ const strengthDims = [
   { value: 'reasoning', short: 'R', label: '推理' }
 ]
 const filter = reactive<CapabilityFilter>({})
+
+const reloadProfiles = async () => {
+  refreshing.value = true
+  try {
+    const res = await refreshProfiles()
+    if (res.data?.success) {
+      ElMessage.success(`已重载 ${res.data.data?.count ?? 0} 条画像`)
+      const list = await getAdminProfiles()
+      if (list.data?.success) profiles.value = list.data.data || []
+    } else {
+      ElMessage.error(res.data?.message || '重新载入失败')
+    }
+  } finally {
+    refreshing.value = false
+  }
+}
 
 const loadList = async () => {
   loading.value = true

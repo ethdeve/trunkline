@@ -41,6 +41,12 @@ export interface ScenarioTemplate {
     conditions: ScenarioRuleCondition[]
     actions: ScenarioRuleAction[]
   }>
+  // v2.1：TemplateAdminView 管理元数据（JSON 加字段向后兼容）
+  source?: string
+  reason?: string
+  version?: number
+  enabled?: boolean
+  updatedAt?: string
 }
 
 export interface ScenarioPoolSummary {
@@ -78,4 +84,9 @@ export const previewScenario = (scenarioId: string) => {
 
 export const applyScenario = (scenarioId: string) => {
   return request.post<RouterResponse<ScenarioApplyResult>>(`/config/scenarios/${encodeURIComponent(scenarioId)}/apply`)
+}
+
+// v2.1：重新载入模板（清缓存重读 DB）
+export const refreshScenarios = () => {
+  return request.post<RouterResponse<Record<string, unknown>>>('/config/scenarios/refresh')
 }

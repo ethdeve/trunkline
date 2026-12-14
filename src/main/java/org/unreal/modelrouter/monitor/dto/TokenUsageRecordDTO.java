@@ -174,4 +174,24 @@ public final class TokenUsageRecordDTO {
 
     /** 成本中心（企业侧 SSO 组织属性注入；OSS 侧恒 null）。 */
     private String costCenter;
+
+    // ===== S8 省钱归因（V18，T4.10；全部可空，未开启归因/无价时保持 null）=====
+
+    /** 本次是否应用了节省（换模型、缓存命中等）；未开启归因时为 null。 */
+    private Boolean savingApplied;
+
+    /** 请求声明的逻辑模型（改写前），来自 DECLARED_MODEL 请求属性。 */
+    private String originalModel;
+
+    /** 实际路由到的模型（响应 model / 实例名），与成交价快照口径同源。 */
+    private String routedModel;
+
+    /** 节省金额（¥）；企业版 SavingCalculator 产出，社区版/未定价恒 null（≠ ¥0）。 */
+    private java.math.BigDecimal savedAmount;
+
+    /** 归因计算所用价源/版本；无金额时不写。 */
+    private String priceSource;
+
+    /** 本次调用的重试次数（来自 BaseAdapter 重试链，非落库列；写 metadata.attribution.retryCount）。 */
+    private Integer retryCount;
 }
