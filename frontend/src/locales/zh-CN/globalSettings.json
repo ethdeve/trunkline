@@ -94,6 +94,132 @@
         "enabled": "启用",
         "mode": "模式",
         "version": "版本"
+      },
+      "keyInfo": {
+        "cache.semantic.enabled": {
+          "name": "语义缓存",
+          "desc": "把问过的问题答案存起来，遇到相同或意思相近的问题直接复用，不再重复计费调用模型。"
+        },
+        "cache.semantic.threshold-high": {
+          "name": "语义缓存命中上限（相似度）",
+          "desc": "新问题与缓存里的历史问题相似度超过该值时，直接复用缓存答案，不再真实调用模型（1=完全相同）。"
+        },
+        "cache.semantic.threshold-low": {
+          "name": "语义缓存候选下限（相似度）",
+          "desc": "相似度高于该值的历史答案才作为候选进入二次确认，低于则直接真实调用（应低于上限值）。"
+        },
+        "capability-floor.enabled": {
+          "name": "模型能力下限校验",
+          "desc": "换便宜模型前先确认它的能力够用（不能为了省钱把复杂任务交给弱模型）。关闭后只看价格不看能力。"
+        },
+        "classifier": {
+          "name": "请求复杂度分级器",
+          "desc": "判断每个请求是简单还是复杂的内置算法。复杂度决定了能否安全换到便宜模型。"
+        },
+        "fallback.price-guard.enabled": {
+          "name": "降级不亏本守卫",
+          "desc": "主模型故障自动切备用模型前，先核对换过去是否真的更省钱——不划算就放弃切换，宁可报错也不多花钱。"
+        },
+        "governance.anomaly-detection.enabled": {
+          "name": "异常用量检测",
+          "desc": "监控各账号调用量，突然暴涨等异常情况自动预警，防止bug或滥用烧钱。"
+        },
+        "governance.batch.enabled": {
+          "name": "批量合并",
+          "desc": "把多个小请求合并成一批送进支持批量的模型接口，按批量价计费更便宜。"
+        },
+        "governance.bill.price-table-version": {
+          "name": "账单价格表版本",
+          "desc": "出账单时使用的价格表版本号，用于事后对账与价格调整追溯。"
+        },
+        "governance.budget.threshold-percent": {
+          "name": "预算告警线（%）",
+          "desc": "当月花费达到预算的这个百分比时开始告警（80 = 用到 80% 提醒），超支前留出刹车距离。"
+        },
+        "governance.cost-preflight.enabled": {
+          "name": "发送前成本预检",
+          "desc": "请求发出前先估算这一次要花多少钱，超出预期就先拦下来。"
+        },
+        "governance.downgrade-notice.enabled": {
+          "name": "降级告知",
+          "desc": "请求被自动换到更便宜模型时，在响应里注明一声，让调用方知道用的是哪个模型。"
+        },
+        "governance.health-first.drop-params.enabled": {
+          "name": "稳定优先时丢弃高级参数",
+          "desc": "降级到不支持的模型时，自动去掉它不认识的高级参数，避免因参数不兼容而报错。"
+        },
+        "governance.health-first.enabled": {
+          "name": "稳定优先",
+          "desc": "模型最近频繁出错时，优先保证请求成功（用稳定的贵模型），而不是省钱。"
+        },
+        "governance.inflight-dedup.enabled": {
+          "name": "相同请求合并",
+          "desc": "同一瞬间收到多个一模一样的请求时只真正调用一次，结果共享给所有等待方。"
+        },
+        "governance.input-compression.enabled": {
+          "name": "长对话自动精简",
+          "desc": "对话历史太长时自动摘要压缩后再发给模型，省输入 token 费用。"
+        },
+        "governance.kill-switch.feature": {
+          "name": "节降功能状态",
+          "desc": "节降体系总闸：LIVE=正常运行；HUMAN_ONLY=暂停自动动作、只给人工建议；HALTED=一键停止所有自动节降。"
+        },
+        "governance.price-tag.enabled": {
+          "name": "响应价格标签",
+          "desc": "在每次响应头里附上本次调用的价格明细，方便调用方自行记账。"
+        },
+        "governance.saving-attribution.enabled": {
+          "name": "省钱账本",
+          "desc": "记录每次自动降档实际省了多少钱（原始模型价 − 实际模型价），企业报表的数据来源。"
+        },
+        "governance.session-boundary.enabled": {
+          "name": "会话边界整理",
+          "desc": "会话结束时整理缓存与计数，让下一次会话从更省的状态开始。"
+        },
+        "governance.showback.enabled": {
+          "name": "用量报表",
+          "desc": "按团队/项目生成「花了多少」的账单展示报表（与省钱账本并列，一个算支出一个算节省）。"
+        },
+        "governance.task-attribution.enabled": {
+          "name": "任务成本归因",
+          "desc": "按业务任务类型（如翻译、摘要）给每笔调用打标，月底能看清钱花在哪个任务上。"
+        },
+        "guard.min-saving-ratio": {
+          "name": "最低省钱比例",
+          "desc": "换便宜模型预计至少要省这个比例的钱才允许换（0.3 = 至少省 30%）。省得不够多就不折腾。"
+        },
+        "output.max-tokens-by-task.enabled": {
+          "name": "按任务限制输出长度",
+          "desc": "总开关：防止个别任务生成超长回答白花钱。开启后按下面键族里配置的长度上限截断。"
+        },
+        "output.max-tokens-by-task.{task}": {
+          "name": "按任务限制输出长度（键族）",
+          "desc": "为指定任务类型设置最大输出 token 数，如 output.max-tokens-by-task.summary=500。"
+        },
+        "output.schema-validation.enabled": {
+          "name": "输出格式校验",
+          "desc": "模型返回结果不符合约定格式时自动纠正或重试，避免调用方拿到废结果还得再调一次。"
+        },
+        "prompt-cache.enabled": {
+          "name": "提示词缓存计费",
+          "desc": "复用系统提示词（每次请求都带的那段固定内容）的缓存计费，重复场景显著省钱。"
+        },
+        "provider-price-routing.enabled": {
+          "name": "供应商比价路由",
+          "desc": "同一个模型有多家供应商提供时，优先选报价便宜的。"
+        },
+        "routing.enabled": {
+          "name": "自动换模型省钱",
+          "desc": "允许网关自动把请求换到更便宜的模型来降低成本。关闭后所有请求都按你指定的模型执行，不再自动换。"
+        }
+      },
+      "killSwitch": {
+        "live": "运行中（LIVE）",
+        "liveDesc": "节降功能正常自动执行",
+        "humanOnly": "仅人工（HUMAN_ONLY）",
+        "humanOnlyDesc": "暂停自动动作，只生成建议由人工决定",
+        "halted": "已停止（HALTED）",
+        "haltedDesc": "一键停止所有自动节降动作"
       }
     }
   }

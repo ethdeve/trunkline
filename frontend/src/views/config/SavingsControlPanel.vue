@@ -18,23 +18,25 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { i18n } from '@/i18n'
 import {
   fetchSavingsConfig,
   updateSavingsConfig,
   type SavingsConfigItem
 } from '@/api/savingsConfig'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const loading = ref(false)
 const allItems = ref<SavingsConfigItem[]>([])
 const savingKey = ref<string | null>(null)
 
-/** A 类：一键止损三键 */
+/** A 类：一键止损开关（含 capability-floor，共 4 键，与 SavingsConfigKeys Tier.A 对齐） */
 const A_KEYS = [
   'trunkline.savings.governance.kill-switch.feature',
   'trunkline.savings.routing.enabled',
-  'trunkline.savings.fallback.price-guard.enabled'
+  'trunkline.savings.fallback.price-guard.enabled',
+  'trunkline.savings.capability-floor.enabled'
 ]
 /** B 类展示白名单（运营常用参数；其余 B 键仍可由 API 读写，不在页面铺开） */
 const B_KEYS = [
@@ -139,8 +141,35 @@ const writeValue = async (item: SavingsConfigItem, value: string | number): Prom
   }
 }
 
-/** 展示名：取键的最后一段 */
-const shortName = (key: string): string => key.split('.').pop() ?? key
+/** 键去掉统一前缀后的路径（keyInfo 以此为字面键，路径里的点不参与嵌套解析） */
+const keyPath = (key: string): string =>
+  key.startsWith('trunkline.savings.') ? key.slice('trunkline.savings.'.length) : key
+
+/** keyInfo 字面键映射：路径含点（如 routing.enabled）不能走 t() 的嵌套解析，直接按整键取 */
+const keyInfoMap = computed<Record<string, { name?: string; desc?: string }>>(() => {
+  const msg = i18n.global.getLocaleMessage(locale.value) as {
+    globalSettings?: { savings?: { keyInfo?: Record<string, { name?: string; desc?: string }> } }
+  }
+  return msg?.globalSettings?.savings?.keyInfo ?? {}
+})
+
+/** 展示名：keyInfo 字面键优先，回落旧短名词条，最后回落路径本身 */
+const displayName = (key: string): string => {
+  const info = keyInfoMap.value[keyPath(key)]
+  if (info?.name) return info.name
+  const short = key.split('.').pop() ?? key
+  return t(`globalSettings.savings.keys.${short}`, short)
+}
+
+/** 一句话人话说明：keyInfo.<path>.desc，没有则空串（模板里不渲染） */
+const descFor = (key: string): string => keyInfoMap.value[keyPath(key)]?.desc ?? ''
+
+/** kill-switch 三态的人话选项 */
+const killSwitchOptions = [
+  { value: 'LIVE', labelKey: 'live' },
+  { value: 'HUMAN_ONLY', labelKey: 'humanOnly' },
+  { value: 'HALTED', labelKey: 'halted' }
+]
 
 onMounted(load)
 </script>
@@ -158,7 +187,8 @@ onMounted(load)
       <p class="card-desc">{{ t('globalSettings.savings.stopLoss.desc') }}</p>
       <div v-for="item in aItems" :key="item.key" class="row">
         <div class="row-label">
-          <div class="row-name">{{ t(`globalSettings.savings.keys.${shortName(item.key)}`, shortName(item.key)) }}</div>
+          <div class="row-name">{{ displayName(item.key) }}</div>
+          <div v-if="descFor(item.key)" class="row-desc">{{ descFor(item.key) }}</div>
           <div class="row-key">{{ item.key }}</div>
         </div>
         <el-select
@@ -168,9 +198,17 @@ onMounted(load)
           :disabled="!item.editable || savingKey === item.key"
           @change="(v: string) => setEnumA(item, v)"
         >
-          <el-option label="LIVE" value="LIVE" />
-          <el-option label="HUMAN_ONLY" value="HUMAN_ONLY" />
-          <el-option label="HALTED" value="HALTED" />
+          <el-option
+            v-for="opt in killSwitchOptions"
+            :key="opt.value"
+            :value="opt.value"
+            :label="t(`globalSettings.savings.killSwitch.${opt.labelKey}`)"
+          >
+            <div class="option-line">
+              <span class="option-label">{{ t(`globalSettings.savings.killSwitch.${opt.labelKey}`) }}</span>
+              <span class="option-desc">{{ t(`globalSettings.savings.killSwitch.${opt.labelKey}Desc`) }}</span>
+            </div>
+          </el-option>
         </el-select>
         <el-switch
           v-else
@@ -192,7 +230,8 @@ onMounted(load)
       <p class="card-desc">{{ t('globalSettings.savings.ops.desc') }}</p>
       <div v-for="item in bItems" :key="item.key" class="row">
         <div class="row-label">
-          <div class="row-name">{{ t(`globalSettings.savings.keys.${shortName(item.key)}`, shortName(item.key)) }}</div>
+          <div class="row-name">{{ displayName(item.key) }}</div>
+          <div v-if="descFor(item.key)" class="row-desc">{{ descFor(item.key) }}</div>
           <div class="row-key">{{ item.key }}</div>
         </div>
         <el-input-number
@@ -219,8 +258,11 @@ onMounted(load)
       <p class="card-desc">{{ t('globalSettings.savings.cold.desc') }}</p>
       <div class="cold-list">
         <div v-for="item in cItems" :key="item.key" class="cold-item">
-          <span class="cold-name">{{ t(`globalSettings.savings.keys.${shortName(item.key)}`, shortName(item.key)) }}</span>
-          <span class="cold-key">{{ item.key }}</span>
+          <div class="cold-text">
+            <span class="cold-name">{{ displayName(item.key) }}</span>
+            <span v-if="descFor(item.key)" class="cold-desc">{{ descFor(item.key) }}</span>
+            <span class="cold-key">{{ item.key }}</span>
+          </div>
         </div>
       </div>
     </el-card>
@@ -266,25 +308,50 @@ onMounted(load)
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .row:last-child { border-bottom: none; }
-.row-name { font-size: 13px; }
+.row-name { font-size: 13px; font-weight: 500; }
+.row-desc {
+  font-size: 12px;
+  color: var(--ja-text-secondary);
+  margin-top: 2px;
+  max-width: 560px;
+  line-height: 1.5;
+}
 .row-key {
   font-size: 11px;
   color: var(--el-text-color-secondary);
   font-family: monospace;
 }
+.option-line {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+.option-label { font-size: 13px; }
+.option-desc {
+  font-size: 11.5px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.4;
+}
 .cold-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 6px 16px;
 }
 .cold-item {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
   padding: 4px 0;
-  opacity: 0.65;
+  opacity: 0.75;
 }
-.cold-name { font-size: 12.5px; }
+.cold-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cold-name { font-size: 12.5px; font-weight: 500; }
+.cold-desc {
+  font-size: 11.5px;
+  color: var(--ja-text-secondary);
+  line-height: 1.45;
+}
 .cold-key {
   font-size: 11px;
   font-family: monospace;

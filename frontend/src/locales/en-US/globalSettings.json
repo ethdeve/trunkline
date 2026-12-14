@@ -94,6 +94,132 @@
         "enabled": "Enabled",
         "mode": "Mode",
         "version": "Version"
+      },
+      "keyInfo": {
+        "cache.semantic.enabled": {
+          "name": "Semantic cache",
+          "desc": "Store answers to asked questions and reuse them for identical or similar questions instead of paying for a new call."
+        },
+        "cache.semantic.threshold-high": {
+          "name": "Semantic cache hit threshold (similarity)",
+          "desc": "When a new question is at least this similar to a cached one, reuse the cached answer instead of calling the model (1 = identical)."
+        },
+        "cache.semantic.threshold-low": {
+          "name": "Semantic cache candidate floor (similarity)",
+          "desc": "Cached answers above this similarity enter secondary verification; below it, calls go through for real (should be below the high threshold)."
+        },
+        "capability-floor.enabled": {
+          "name": "Capability floor check",
+          "desc": "Before switching to a cheaper model, confirm it is capable enough for the task. When off, only price is considered."
+        },
+        "classifier": {
+          "name": "Request complexity classifier",
+          "desc": "Built-in algorithm that decides whether each request is simple or complex — complexity determines whether a cheaper model is safe."
+        },
+        "fallback.price-guard.enabled": {
+          "name": "Fallback must-save guard",
+          "desc": "Before falling back to a backup model, verify the switch actually saves money — if not, fail rather than pay more."
+        },
+        "governance.anomaly-detection.enabled": {
+          "name": "Usage anomaly detection",
+          "desc": "Watch per-account usage and alert on sudden spikes (bugs or abuse) before they burn budget."
+        },
+        "governance.batch.enabled": {
+          "name": "Batching",
+          "desc": "Combine many small requests into one batch call priced at the cheaper batch rate."
+        },
+        "governance.bill.price-table-version": {
+          "name": "Billing price-table version",
+          "desc": "Which price table version bills are computed with, for audit and price-change tracing."
+        },
+        "governance.budget.threshold-percent": {
+          "name": "Budget alert line (%)",
+          "desc": "Start alerting when monthly spend reaches this percent of budget (80 = alert at 80%)."
+        },
+        "governance.cost-preflight.enabled": {
+          "name": "Cost pre-flight check",
+          "desc": "Estimate the cost of a request before sending it and block ones over the limit."
+        },
+        "governance.downgrade-notice.enabled": {
+          "name": "Downgrade notice",
+          "desc": "When a request is rerouted to a cheaper model, note it in the response so callers know which model answered."
+        },
+        "governance.health-first.drop-params.enabled": {
+          "name": "Drop unsupported params in stability mode",
+          "desc": "When downgraded to a model that lacks advanced parameters, drop them automatically instead of failing."
+        },
+        "governance.health-first.enabled": {
+          "name": "Stability first",
+          "desc": "When a model is failing frequently, prefer success over savings (use the stable, pricier model)."
+        },
+        "governance.inflight-dedup.enabled": {
+          "name": "In-flight deduplication",
+          "desc": "Identical concurrent requests trigger one real call; the result is shared with everyone waiting."
+        },
+        "governance.input-compression.enabled": {
+          "name": "Long-conversation compression",
+          "desc": "Summarize long chat history before sending it to the model to save input token cost."
+        },
+        "governance.kill-switch.feature": {
+          "name": "Savings feature state",
+          "desc": "Master gate: LIVE = running normally; HUMAN_ONLY = auto actions paused, suggestions only; HALTED = stop all automatic savings actions."
+        },
+        "governance.price-tag.enabled": {
+          "name": "Response price tag",
+          "desc": "Attach this call's price breakdown to the response headers so callers can keep their own books."
+        },
+        "governance.saving-attribution.enabled": {
+          "name": "Savings ledger",
+          "desc": "Record how much each automatic downgrade actually saved (baseline price − actual price); feeds enterprise reports."
+        },
+        "governance.session-boundary.enabled": {
+          "name": "Session boundary housekeeping",
+          "desc": "Tidy caches and counters when a session ends so the next one starts cheaper."
+        },
+        "governance.showback.enabled": {
+          "name": "Showback reports",
+          "desc": "Generate per-team/project 'what we spent' reports (pairs with the savings ledger: spend vs. saved)."
+        },
+        "governance.task-attribution.enabled": {
+          "name": "Task cost attribution",
+          "desc": "Tag each call with its business task (translation, summarization…) so reports show where money goes."
+        },
+        "guard.min-saving-ratio": {
+          "name": "Minimum saving ratio",
+          "desc": "Only switch to a cheaper model if it saves at least this fraction (0.3 = at least 30%). Not worth the churn otherwise."
+        },
+        "output.max-tokens-by-task.enabled": {
+          "name": "Per-task output caps",
+          "desc": "Master switch: prevent runaway long answers. Applies the caps configured in the key family above."
+        },
+        "output.max-tokens-by-task.{task}": {
+          "name": "Per-task output cap (key family)",
+          "desc": "Set a max output token count per task type, e.g. output.max-tokens-by-task.summary=500."
+        },
+        "output.schema-validation.enabled": {
+          "name": "Output schema validation",
+          "desc": "Auto-repair or retry when a response does not match the agreed structure, so callers do not pay twice for junk output."
+        },
+        "prompt-cache.enabled": {
+          "name": "Prompt cache billing",
+          "desc": "Reuse billing for the fixed system prompt attached to every request — big savings for repetitive workloads."
+        },
+        "provider-price-routing.enabled": {
+          "name": "Vendor price routing",
+          "desc": "When several vendors offer the same model, prefer the cheaper quote."
+        },
+        "routing.enabled": {
+          "name": "Auto model switching",
+          "desc": "Allow the gateway to route requests to cheaper models automatically. When off, every request uses exactly the model you specify."
+        }
+      },
+      "killSwitch": {
+        "live": "Running (LIVE)",
+        "liveDesc": "Savings features operate automatically",
+        "humanOnly": "Human only (HUMAN_ONLY)",
+        "humanOnlyDesc": "Auto actions paused; suggestions for humans to decide",
+        "halted": "Halted (HALTED)",
+        "haltedDesc": "Stop all automatic savings actions at once"
       }
     }
   }
