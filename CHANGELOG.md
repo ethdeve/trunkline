@@ -4,6 +4,23 @@ English · [中文](CHANGELOG-ZH.md)
 
 This project follows Semantic Versioning. Only released capabilities are recorded here; see [README](README.md) for what comes next.
 
+## v0.4.0 — Choose better: semantic routing, cost savings and built-in governance (2026-12-15)
+
+### Highlights
+
+- **Cost-reduction controls you can turn on and verify.** A new Savings section in Global Settings lets you enable routing-level savings features one by one, each with a plain-language description. Savings attribution now records the real facts behind every call — tokens, cache hits and downgrades — and reports the resulting net saving, so you can see what was actually saved instead of a guessed number.
+- **Semantic-aware routing with a hard safety floor.** Custom rules are evaluated through a semantic routing guard before any semantic downgrade is applied, so a rule hit can never bypass the price check. When no price can be determined the guard fails closed rather than routing blind. Explicit model requests are left untouched.
+- **Semantic caching.** Repeated or similar prompts can reuse a prior answer, with a DLP guard on cache hits and prompt-prefix stabilization so trivial wording changes don't defeat the cache.
+- **Built-in AI governance guardrails.** A set of opt-in guards covers fallback price checks, net-saving decisions, anomaly detection, output budgets, schema validation, in-flight deduplication, client-disconnect auditing and showback reporting. Each is feature-flagged with a kill switch, so you can adopt them gradually.
+- **Capability profiles and scenario templates are now database-backed.** The built-in baselines are seeded into the database at startup and managed through admin APIs, while deployments can still override or extend them through the existing provider SPI. The console reads from the database with a short-lived snapshot cache, so edits show up without a restart.
+
+### Fixes
+
+- **Model capability profiles load on first open.** A concurrency race in the profile snapshot cache could return an empty list on the first page load when two requests arrived together; the snapshot is now re-read inside the lock, and empty reads are not cached.
+- **Anonymous feature discovery no longer clears your session.** The enterprise features probe endpoint is anonymously accessible and no longer triggers the client's global 401 handler.
+- **Savings configuration labels are readable.** Every savings switch now shows a proper name and description in both English and Chinese instead of a bare "Enabled".
+- **Playground and capability pages no longer show two vertical scrollbars.** Both pages fit the viewport height and scroll only inside their content areas.
+
 ## v0.3.0 — See more clearly: alerts you can act on, and a heads-up before you run out (2026-12-09)
 
 ### What's new
