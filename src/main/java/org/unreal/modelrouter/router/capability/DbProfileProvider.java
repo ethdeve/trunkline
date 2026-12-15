@@ -51,6 +51,12 @@ public class DbProfileProvider {
             return current;
         }
         synchronized (this) {
+            // 首次页面加载时 facets/list 并发 load：本线程在块外读到的是“旧引用”
+            // （启动期往往是空列表），等待锁期间另一线程可能已写入新快照并刷新 snapshotAt。
+            // 若这里复用块外的 current 做二次检查，就会把“别人刚填好的新快照 + 刚刷新的时间戳”
+            // 误判成“我已命中缓存”，把旧的空引用直接返回 —— 正是首开空数据的根因。
+            // 必须在锁内重新读取共享快照，再判 TTL。
+            current = snapshot;
             if (current != null && System.currentTimeMillis() - snapshotAt < TTL_MS) {
                 return current;
             }
@@ -64,7 +70,14 @@ public class DbProfileProvider {
                 }
                 current = Collections.unmodifiableList(loaded);
                 snapshot = current;
-                snapshotAt = System.currentTimeMillis();
+                // 空结果不计入有效快照：启动期补种事务提交前若有并发 load 读到空库，
+                // 缓存空快照会让首次访问在 TTL(30s) 内一直返回空（种子明明已入库）。
+                // 空结果保持 snapshotAt=0，使下一次 load 立即重读 DB；非空结果照常缓存 TTL。
+                if (loaded.isEmpty()) {
+                    snapshotAt = 0L;
+                } else {
+                    snapshotAt = System.currentTimeMillis();
+                }
                 lastLoadFailed = false;
             } catch (Exception e) {
                 // DB 短暂不可用：保留最后快照 fail-soft

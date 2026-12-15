@@ -182,6 +182,12 @@ public class SecurityConfiguration {
                 // 首次部署初始化向导：未创建管理员前必须匿名可达，否则无法登录也无法初始化。
                 // 必须放在 /api/** 固定角色矩阵之前；完成初始化后由 SetupService 返回 409 关闸。
                 .pathMatchers("/api/setup/**").permitAll()
+                // 企业能力探测端点：社区版恒返回空能力集 {}，仅含特性键值对、无任何敏感数据。
+                // 前端登录页需在匿名态预热它决定 SSO 入口显隐；若走固定角色矩阵（SELF），
+                // 匿名预热必吃 401 —— 该 401 一旦迟到到登录写 token 之后，会被前端全局
+                // 401 拦截器误判为会话失效（清 token + 跳登录），造成首屏偶发空数据。
+                // 放在 /api/** 矩阵之前 permitAll，从源头消除这条预期外的 401。
+                .pathMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/enterprise/features").permitAll()
                 // v2.9.8-fix: ModelCallStatsController.hasAdminPermission() stub 恒 true，
                 // /api/model-stats/** 全量改为 URL 规则 hasRole('ADMIN')（DELETE /clear 为管理员操作）
                 .pathMatchers("/api/model-stats/**").hasRole("ADMIN")

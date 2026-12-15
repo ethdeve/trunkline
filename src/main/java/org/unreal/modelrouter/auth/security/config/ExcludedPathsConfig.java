@@ -113,6 +113,12 @@ public class ExcludedPathsConfig {
             // P17 SLA 接入：调用方手上只有一次性令牌或刷新凭据，没有任何登录态
             "/api/auth/sla/bootstrap",
             "/api/auth/sla/refresh",
+            // 企业能力探测（O6）：社区版恒返回空能力集 {}，仅含特性键值对、无敏感数据。
+            // 前端登录页需在匿名态预热它决定 SSO 入口显隐。若不在认证过滤器排除清单，
+            // SpringSecurityAuthenticationFilter 会先于 Spring Security permitAll 返回
+            // AUTH_MISSING 401 —— 该 401 迟到到登录写 token 之后会被前端全局 401 拦截器
+            // 误判为会话失效（清 token + 跳登录），造成首屏偶发空数据。
+            "/api/v1/enterprise/features",
             "/favicon.ico",
             "/.well-known"
         );

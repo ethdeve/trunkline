@@ -111,8 +111,14 @@ request.interceptors.response.use(
         error.config.url.includes('/v1/images/generations') ||
         error.config.url.includes('/v1/images/edits')
       )
-      
-      if (!isPlaygroundApiRequest) {
+
+      // 可选探测接口：401 是预期结果，调用方(api/enterprise.ts + stores/enterprise.ts)
+      // 已静默降级为空能力集。绝不能触发全局登出——否则登录页匿名预热的那次 401
+      // 若迟到到 setToken 之后，会清掉刚写入的 token 并把用户踢走，首页/画像页首次
+      // 加载拿到 401 显示空数据（刷新/重登后恢复），表现为随机首屏空白。
+      const isOptionalProbe = error.config?.url?.includes('/v1/enterprise/features')
+
+      if (!isPlaygroundApiRequest && !isOptionalProbe) {
         // Handle unauthorized access for platform management requests
         localStorage.removeItem('admin_token')
         // 使用router进行跳转，确保使用正确的base path

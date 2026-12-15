@@ -45,7 +45,7 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="loading" :data="profiles" border fit class="cap-table" max-height="560">
+    <el-table ref="tableRef" v-loading="loading" :data="profiles" border fit class="cap-table" :max-height="tableMaxHeight">
       <el-table-column :label="t('modelCapability.col.model')" min-width="180">
         <template #default="scope">
           <div class="model-cell">
@@ -120,6 +120,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import {
   getCapabilityFacets,
   getCapabilityList,
@@ -131,6 +132,13 @@ import {
 } from '@/api/modelCapabilities'
 
 const { t } = useI18n()
+
+// 表格高度按视口剩余空间自适应：表格自身出滚动条（表头吸顶），
+// 页面不被撑高 → 消除全局内容区的“外层垂直滚动条”。
+// 画像页无分页器，底部只需预留内容区内边距（console-content padding-bottom 20px + 呼吸空间），
+// 故传 32px 而非 composable 默认给分页器预留的 96px，让表格尽量占满视口高度。
+const tableRef = ref()
+const { maxHeight: tableMaxHeight } = useTableMaxHeight(tableRef, 32)
 
 const loading = ref(false)
 const refreshing = ref(false)
@@ -237,7 +245,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 表格高度自适应视口：仅表格内部滚动，页面不撑高 → 无外层垂直滚动条 */
 .capability-profiles { padding: 4px 0; }
+.cap-table { width: 100%; }
 .desc-alert { margin-bottom: 12px; }
 .desc-list div { line-height: 1.7; }
 .desc-source { color: var(--el-text-color-secondary); font-size: 12px; }

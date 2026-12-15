@@ -554,7 +554,7 @@ defineExpose({
 .chat-container {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 100px);
+  height: 100%;
   background-color: var(--ja-main-bg);
   border-radius: 4px;
 }

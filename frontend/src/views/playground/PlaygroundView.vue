@@ -87,10 +87,10 @@ watch(visibleTabs, list => {
 </script>
 
 <template>
-  <div>
+  <div class="playground-page">
     <PageHeader :title="t('shell.playground.title')" :subtitle="t(menuSubtitle('/playground'))" />
-    <el-card shadow="never">
-      <el-tabs v-model="active">
+    <el-card shadow="never" class="playground-card">
+      <el-tabs v-model="active" class="playground-tabs">
         <el-tab-pane label="对话" name="chat">
           <ChatContainer />
         </el-tab-pane>
@@ -111,3 +111,34 @@ watch(visibleTabs, list => {
     </el-card>
   </div>
 </template>
+
+<style scoped>
+/* 整页 flex 撑满内容区：高度链逐层向下传递到各 tab 容器，
+   使容器内部消息/结果区自行滚动，页面外层不再产生垂直滚动条。 */
+.playground-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.playground-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.playground-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.playground-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.playground-tabs :deep(.el-tab-pane) {
+  height: 100%;
+}
+</style>

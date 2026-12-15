@@ -119,6 +119,16 @@ class ExcludedPathsConfigTest {
     }
 
     @Test
+    @DisplayName("企业能力探测端点匿名可达：消除登录页预热的 AUTH_MISSING 401 竞态")
+    void enterpriseFeaturesProbeIsAnonymous() {
+        assertTrue(ExcludedPathsConfig.isAuthExcluded("/api/v1/enterprise/features"),
+                "特性探测无敏感数据且登录页需匿名预热，必须从认证过滤器排除，"
+                        + "否则匿名预热的 401 会在登录后触发全局登出，造成首屏偶发空数据");
+        assertFalse(ExcludedPathsConfig.isAuthExcluded("/api/v1/enterprise/tenants"),
+                "租户管理等企业端点仍须认证，匿名放行面只限特性探测一个 GET");
+    }
+
+    @Test
     @DisplayName("#834 收紧后合法子路径仍按显式 Ant 模式放行")
     void legitimateSubpathsStillExcluded() {
         assertTrue(ExcludedPathsConfig.isAuthExcluded("/health"));
