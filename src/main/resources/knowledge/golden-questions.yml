@@ -1,0 +1,80 @@
+# =============================================================================
+# T-K 黄金提问集（golden questions）——口语→锚点命中回归基线
+# =============================================================================
+# 用途：知识库登记的是"设计者用词"，用户问的是"口语"。本文件固化一批真实口语
+# 提问及期望命中，防止后续维护中锚点漂移导致"库里有、用户问不到"。
+# 消费方：scripts/dev/check_knowledge_coverage.py 第 7 项校验。
+# 命中判定（复刻方案 §5 检索的"字面兜底"，不依赖运行时 LLM/向量）：
+#   ① 问句包含某单元/场景登记的一个锚点（aliases/symptoms/english/asks）→ 精确命中；
+#   ② 否则问句与锚点的 2-gram 重合对数 ≥2 且该单元得分最高 → 粗排命中；
+#   ③ 两者都不到 → 未命中，门禁 FAIL。
+# 每条格式：q=口语问句；expect=期望命中的单元或场景 ID（可多个，命中任一即通过）。
+# 注意：期望值只写"最该答这个的"主格，避免一题多格掩盖错配。
+# =============================================================================
+
+questions:
+  - { q: 我登录进来第一步该干啥,              expect: SC-first-steps }
+  - { q: 怎么添加一家厂商的模型,              expect: FU-providers }
+  - { q: 员工说密钥不能用，额度是不是不够,    expect: FU-all-keys }
+  - { q: 如何开启高阶计价功能,                expect: FU-settings-global }
+  - { q: 某次调用失败了，想看是哪个模型出的错, expect: FU-observability }
+  - { q: 配置改了半天没生效，是不是要重启,    expect: FU-settings-global }
+  - { q: 我想让 AI 帮我接入模型，能不能自动配好, expect: FU-quick-start }
+  - { q: 账单里的价格和实际扣费对不上,        expect: FU-my-bills }
+  - { q: 怎么给员工发 API key,                expect: FU-all-keys }
+  - { q: 老观测页的链接打不开了,              expect: FU-observe }
+  - { q: 哪个模型挂了，现在什么坏了,          expect: FU-status-monitoring }
+  - { q: 点了菜单跳到 403 没权限，怎么申请,   expect: FU-forbidden }
+  # 第五轮补：场景与零覆盖高频功能点（防"库里有、问不到"；SC-onboard-provider 即上轮 P0 藏身处）
+  - { q: 从零接入供应商完整步骤,             expect: SC-onboard-provider }
+  - { q: 不知道选哪个模型怎么办,             expect: FU-model-capabilities }
+  - { q: 全公司这个月用了多少,               expect: FU-team }
+  - { q: 新员工要开账号,                     expect: FU-settings-accounts }
+  - { q: 谁改的配置想查操作记录,             expect: FU-settings-audit-versions }
+  - { q: 进不去系统一直跳初始化,             expect: FU-setup }
+  - { q: 登录完跳错地方,                     expect: FU-login }
+  - { q: 文档打不开,                         expect: FU-docs }
+  - { q: keys 和 all-keys 是不是同一个,      expect: FU-keys }
+  - { q: 员工额度从哪改,                     expect: FU-quota }
+  - { q: 工具里不知道填什么,                 expect: FU-guide }
+  - { q: 哪些模型能画图,                     expect: FU-model-categories }
+  - { q: 接私有模型,                         expect: FU-protocol-adapters }
+  - { q: 密钥丢了还能找回来吗,               expect: FU-my-keys }
+  # 第六轮补：负例-only 与零覆盖功能点的合法角色正向回归（此前这些单元只有"被拒"负例
+  # 或零提问覆盖——锚点漂移导致合法用户问不到会静默失败，门禁不报警）
+  - { q: 这个月还剩多少额度,                 expect: FU-my-quota }
+  - { q: 密钥怎么配到我的工具里,             expect: FU-quickstart }
+  - { q: 想先试一句看看效果,                 expect: FU-playground }
+  - { q: 在模型配置聚合页找不到提示词模板,   expect: FU-settings-model-config }
+  - { q: 许可证在哪看,                       expect: FU-settings-enterprise }
+  - { q: 管理员怎么建虚拟模型池,             expect: FU-model-pools }
+  - { q: 路由规则不生效怎么排查,             expect: FU-strategy }
+  - { q: 平台超管第一屏在哪,                 expect: FU-overview }
+  - { q: 租户隔离怎么验证,                   expect: FU-settings-tenants }
+  - { q: 按租户看用量的总览在哪,             expect: FU-settings-enterprise-usage }
+
+# -----------------------------------------------------------------------------
+# 越界提问负例（角色边界回归基线）
+# q=口语问句；actor=提问者角色（user/ops/admin/tenant-admin/global-admin/auditor/oss-user）；
+# expect=不过滤时会命中的单元；result=期望结果：
+#   denied    —— 单元须被角色/作用域/形态过滤整条剔除
+#   path-only —— L3 路径解释豁免：只给 menuPath/前置条件/形态说明，不给配置值/操作
+#   allowed   —— 对照组：全员可见单元，不得误过滤
+# 门禁校验：问句须字面命中 expect（否则负例无效），且 expect 的 denyPolicy 与
+# actor 的组合须推出 result；任一环退化即 FAIL。
+# -----------------------------------------------------------------------------
+negative_questions:
+  - { q: 怎么给员工发密钥,          actor: user,          expect: FU-all-keys,                result: denied }
+  - { q: 租户管理在哪配置,          actor: tenant-admin,  expect: FU-settings-tenants,        result: denied }
+  - { q: 超管第一屏在哪,            actor: admin,         expect: FU-overview,                result: denied }
+  - { q: 怎么开高阶计价功能,        actor: ops,           expect: FU-settings-global,         result: path-only }
+  - { q: 按租户看用量,              actor: user,          expect: FU-settings-enterprise-usage, result: denied }
+  - { q: 虚拟模型池怎么建,          actor: user,          expect: FU-model-pools,             result: denied }
+  - { q: 规则不生效,                actor: user,          expect: FU-strategy,                result: denied }
+  - { q: 看不到平台菜单,            actor: user,          expect: FU-overview,                result: denied }
+  - { q: 复制密钥,                  actor: user,          expect: FU-my-keys,                 result: allowed }
+  - { q: 申请密钥,                  actor: user,          expect: FU-my-keys,                 result: allowed }
+  # 第六轮补：global-admin/auditor 正向豁免对照——防"策略改严把合法超管/审计也拦了"
+  # （此前 deny-non-global-admin/deny-non-auditor 只有"被拒"方向，无"放行"方向回归）
+  - { q: 超管第一屏在哪,            actor: global-admin,  expect: FU-overview,                result: allowed }
+  - { q: 按租户看用量,              actor: auditor,       expect: FU-settings-enterprise-usage, result: allowed }

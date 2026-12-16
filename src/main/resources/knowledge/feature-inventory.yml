@@ -1,0 +1,110 @@
+# =============================================================================
+# T-K 功能点清单（覆盖率核对基准）
+# =============================================================================
+# 生成方式：scripts/dev/scan_knowledge_features.py 扫描以下代码事实源后人工核对：
+#   ① frontend/src/router/index.ts          —— 命名路由（重定向路由不计功能点）
+#   ② frontend/src/config/menu.ts           —— 菜单项（可见角色 / 权限码 / menuPath）
+#   ③ frontend/src/locales/zh-CN/nav.json   —— title/subtitle（知识种子）
+#   ④ src/main/java/.../SavingsConfigKeys.java —— 46 个节降/治理配置键
+# 新版本合码后重扫：新增功能点未铺知识单元（裸功能点）由
+# scripts/dev/check_knowledge_coverage.py 门禁阻断。
+# 生成时间：2026-12-16 · 扫描基准：trunkline OSS 仓工作区
+# =============================================================================
+
+meta:
+  configKeyCount: 46
+  assistantConfigKeys: 0        # assistant 9 键为新增实现项（方案 §7），落码后重扫补入
+  routePages: 32                # 命名路由全集（含 setup/login/forbidden 系统页，均已铺单元）
+  menuItems: 20                 # menu.ts 四组菜单项
+  covered: 32                   # 全量铺开（所有功能点均有 FU 单元）
+  planned: 0                    # 无遗留裸功能点
+
+# ── 已铺知识单元（覆盖矩阵格子齐全，见 knowledge/units/） ────────────────────
+covered:
+  - { featureId: providers,                id: FU-providers,                name: 接入管理,       domain: 接入与模型,  menuPath: "团队 → 接入管理" }
+  - { featureId: model-pools,              id: FU-model-pools,              name: 虚拟模型,       domain: 接入与模型,  menuPath: "团队 → 虚拟模型" }
+  - { featureId: model-capabilities,       id: FU-model-capabilities,       name: 模型能力档案,   domain: 接入与模型,  menuPath: "团队 → 模型能力档案" }
+  - { featureId: model-categories,         id: FU-model-categories,         name: 模型分类,       domain: 接入与模型,  menuPath: "系统 → 模型配置 → 模型分类" }
+  - { featureId: protocol-adapters,        id: FU-protocol-adapters,        name: 模型适配器,     domain: 接入与模型,  menuPath: "系统 → 模型配置 → 模型适配器" }
+  - { featureId: quick-start,              id: FU-quick-start,              name: 快速接入向导,   domain: 接入与模型,  menuPath: "（非菜单：接入管理/接入指南 CTA）" }
+  - { featureId: guide,                    id: FU-guide,                    name: 接入指南,       domain: 接入与模型,  menuPath: "顶栏帮助图标" }
+  - { featureId: strategy,                 id: FU-strategy,                 name: 路由规则,       domain: 路由与策略,  menuPath: "团队 → 路由规则" }
+  - { featureId: settings-global,          id: FU-settings-global,          name: 全局配置,       domain: 路由与策略,  menuPath: "系统 → 全局配置" }
+  - { featureId: all-keys,                 id: FU-all-keys,                 name: 全部密钥,       domain: 密钥与安全,  menuPath: "团队 → 全部密钥" }
+  - { featureId: keys,                     id: FU-keys,                     name: 密钥管理,       domain: 密钥与安全,  menuPath: "（/keys 兼容路由，同全部密钥）" }
+  - { featureId: observability,            id: FU-observability,            name: 调用观测,       domain: 观测与用量,  menuPath: "团队 → 调用观测" }
+  - { featureId: observe,                  id: FU-observe,                  name: 观测中心,       domain: 观测与用量,  menuPath: "（/observe 旧台兼容入口）" }
+  - { featureId: status-monitoring,        id: FU-status-monitoring,        name: 状态监控,       domain: 观测与用量,  menuPath: "团队 → 状态监控" }
+  - { featureId: team,                     id: FU-team,                     name: 团队用量,       domain: 观测与用量,  menuPath: "团队 → 团队用量" }
+  - { featureId: overview,                 id: FU-overview,                 name: 平台总览,       domain: 观测与用量,  menuPath: "平台 → 平台总览" }
+  - { featureId: settings-enterprise-usage, id: FU-settings-enterprise-usage, name: 企业用量总览, domain: 观测与用量,  menuPath: "企业管理 → 用量 tab" }
+  - { featureId: quota,                    id: FU-quota,                    name: 用量配额,       domain: 观测与用量,  menuPath: "（/quota 兼容入口 → 全局配置 → 用量配额）" }
+  - { featureId: my-quota,                 id: FU-my-quota,                 name: 我的额度,       domain: 员工自助,    menuPath: "我的 → 我的额度" }
+  - { featureId: my-keys,                  id: FU-my-keys,                  name: 我的密钥,       domain: 员工自助,    menuPath: "我的 → 我的密钥" }
+  - { featureId: my-bills,                 id: FU-my-bills,                 name: 我的账单,       domain: 员工自助,    menuPath: "我的 → 我的账单" }
+  - { featureId: quickstart,               id: FU-quickstart,               name: 快速上手,       domain: 员工自助,    menuPath: "我的 → 快速上手" }
+  - { featureId: playground,               id: FU-playground,               name: 测试场,         domain: 员工自助,    menuPath: "我的 → 测试场" }
+  - { featureId: settings-accounts,        id: FU-settings-accounts,        name: 账号管理,       domain: 系统与账号,  menuPath: "系统 → 账号管理" }
+  - { featureId: settings-model-config,    id: FU-settings-model-config,    name: 模型配置,       domain: 系统与账号,  menuPath: "系统 → 模型配置" }
+  - { featureId: settings-audit-versions,  id: FU-settings-audit-versions,  name: 审计合规,       domain: 系统与账号,  menuPath: "系统 → 审计合规" }
+  - { featureId: settings-tenants,         id: FU-settings-tenants,         name: 租户管理,       domain: 系统与账号,  menuPath: "系统 → 租户管理", note: 企业专属，社区版灰态锁 }
+  - { featureId: settings-enterprise,      id: FU-settings-enterprise,      name: 企业管理,       domain: 系统与账号,  menuPath: "系统 → 企业管理", note: 企业专属，社区版灰态锁 }
+  - { featureId: docs,                     id: FU-docs,                     name: 帮助文档,       domain: 系统与账号,  menuPath: "（非菜单，各页 help-link；仅 ops/admin）" }
+  - { featureId: setup,                    id: FU-setup,                    name: 首启初始化向导, domain: 系统与账号,  menuPath: "（/init，部署首启自动引导）" }
+  - { featureId: login,                    id: FU-login,                    name: 登录,           domain: 系统与账号,  menuPath: "（/login，公开页）" }
+  - { featureId: forbidden,                id: FU-forbidden,                name: 无权访问页,     domain: 系统与账号,  menuPath: "（/403，守卫拦截后落地）" }
+
+# ── 待铺（无；新功能点合码后重扫，未铺即由门禁阻断） ─────────────────────────
+planned: []
+
+# ── 配置键全集（46 键，SavingsConfigKeys.java；知识单元按键名关联，A1 一并引用）──
+configKeys:
+  tierA:   # A 类：开关级（kill-switch 级，L3 禁区候选，guardrail 硬编码覆盖）
+    - { key: fallback.price-guard.enabled,   line: 28,  needsPricing: false }
+    - { key: governance.kill-switch.feature, line: 30,  needsPricing: false }
+    - { key: routing.enabled,                line: 32,  needsPricing: false }
+    - { key: capability-floor.enabled,       line: 34,  needsPricing: false }
+  tierB:   # B 类：参数级
+    - { key: cache.semantic.threshold-high,             line: 38,  needsPricing: false }
+    - { key: cache.semantic.threshold-low,              line: 40,  needsPricing: false }
+    - { key: fallback.max-fallback-attempts,            line: 42,  needsPricing: false }
+    - { key: fallback.max-fallback-cost-ratio,          line: 44,  needsPricing: true  }
+    - { key: governance.anomaly.mode,                   line: 46,  needsPricing: false }
+    - { key: governance.approval.threshold-ratio,       line: 48,  needsPricing: false }
+    - { key: governance.credit.ttl-hours,               line: 50,  needsPricing: false }
+    - { key: guard.max-token-inflation,                 line: 52,  needsPricing: true  }
+    - { key: guard.min-payback-turns,                   line: 54,  needsPricing: true  }
+    - { key: guard.min-saving-ratio,                    line: 56,  needsPricing: true  }
+    - { key: governance.batch.max-items,                line: 58,  needsPricing: false }
+    - { key: governance.budget.threshold-percent,       line: 60,  needsPricing: false }
+    - { key: governance.chargeback.markup-ratio,        line: 62,  needsPricing: true  }
+    - { key: governance.whitelist.mode,                 line: 64,  needsPricing: false }
+    - { key: governance.dedup-ttl-seconds,              line: 66,  needsPricing: false }
+    - { key: governance.loop-threshold,                 line: 68,  needsPricing: false }
+    - { key: governance.cost-preflight.threshold-ratio, line: 71,  needsPricing: false }
+    - { key: governance.approval.auto-escalate-hours,   line: 74,  needsPricing: false }
+    - { key: governance.input-compression.keep-recent-turns, line: 77, needsPricing: false }
+    - { key: governance.session-boundary.cache-hot-threshold, line: 80, needsPricing: false }
+    - { key: governance.anomaly.whitelist.*,            line: 82,  needsPricing: false }
+  tierC:   # C 类：进阶调优
+    - { key: cache.semantic.enabled,                    line: 86,  needsPricing: false }
+    - { key: classifier,                                line: 88,  needsPricing: false }
+    - { key: governance.anomaly-detection.enabled,      line: 91,  needsPricing: false }
+    - { key: governance.cost-preflight.enabled,         line: 93,  needsPricing: false }
+    - { key: governance.task-attribution.enabled,       line: 95,  needsPricing: false }
+    - { key: output.max-tokens-by-task.{task},          line: 97,  needsPricing: false }
+    - { key: output.max-tokens-by-task.enabled,         line: 99,  needsPricing: false }
+    - { key: output.schema-validation.enabled,          line: 101, needsPricing: false }
+    - { key: prompt-cache.enabled,                      line: 103, needsPricing: false }
+    - { key: provider-price-routing.enabled,            line: 105, needsPricing: false }
+    - { key: governance.bill.price-table-version,       line: 107, needsPricing: false }
+    - { key: governance.downgrade-notice.enabled,       line: 109, needsPricing: false }
+    - { key: governance.health-first.enabled,           line: 111, needsPricing: false }
+    - { key: governance.inflight-dedup.enabled,         line: 113, needsPricing: false }
+    - { key: governance.input-compression.enabled,      line: 116, needsPricing: false }
+    - { key: governance.price-tag.enabled,              line: 118, needsPricing: true  }
+    - { key: governance.saving-attribution.enabled,     line: 121, needsPricing: false }
+    - { key: governance.session-boundary.enabled,       line: 123, needsPricing: false }
+    - { key: governance.showback.enabled,               line: 125, needsPricing: false }
+    - { key: governance.health-first.drop-params.enabled, line: 128, needsPricing: false }
+    - { key: governance.batch.enabled,                  line: 130, needsPricing: false }

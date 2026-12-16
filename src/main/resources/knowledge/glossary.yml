@@ -1,0 +1,50 @@
+# =============================================================================
+# T-K 表达层术语词典（glossary）——让 AI 回答"说人话"
+# =============================================================================
+# 用途：知识单元正文是给 AI 读的事实源（保留源码行号/权限码/配置键，可溯源），
+#       但输出给用户必须人话。本词典提供术语→人话对照，随检索命中的条目注入 prompt。
+# 消费方：KnowledgeRetriever 组装 prompt 时（§6.3 表达层），只注入本次命中涉及的术语。
+# 门禁：scripts/dev/check_knowledge_coverage.py 校验高频术语均有登记（防无米下锅）。
+# 人话来源：权限码=permissions.json 官方标签；配置键=globalSettings.json keyInfo；
+#           产品术语=nav.json i18n；内部字段=不暴露规则。
+# 字段：term=裸术语；plain=给用户说的人话；source=人话出处；expose=是否可在正文出现
+# =============================================================================
+
+# 一、权限码（正文禁裸出，改说人话"需要 XX 权限"）
+permissions:
+  - { term: config:instances:read,    plain: "查看接入模型的权限",       source: "permissions.json:45" }
+  - { term: monitoring:tokenusage:read, plain: "查看调用观测与用量",     source: "permissions.json:76" }
+  - { term: security:apikeys:manage,  plain: "管理密钥的权限",           source: "permissions.json:82" }
+  - { term: system:accounts:manage,   plain: "管理系统账号的权限",       source: "permissions.json:87" }
+  - { term: ai:playground:use,        plain: "使用测试场的权限",         source: "permissions.json:89" }
+  - { term: enterprise:usage:read,    plain: "查看企业版用量总览的权限", source: "权限矩阵（企业专属）" }
+  - { term: tracing:dashboard:read,   plain: "查看调用链路追踪的权限",   source: "权限矩阵" }
+  - { term: config:rules:read,        plain: "查看路由规则配置的权限",   source: "权限矩阵" }
+  - { term: config:services:write,    plain: "管理模型分类的权限",       source: "permissions.json:44" }
+  - { term: tracing:config:manage,    plain: "管理链路采样配置的权限",   source: "permissions.json:81" }
+
+# 二、配置键（首次出现带人话解释，之后可短称）
+configKeys:
+  - { term: capability-floor.enabled, plain: "模型能力下限开关——打开后，能力不达标的模型不会被自动选用", source: "globalSettings.json:112" }
+  - { term: assistant.enabled,        plain: "AI 助手总开关——关掉后侧栏问答入口消失、接口返回不可用", source: "assistant 配置项" }
+  - { term: assistant.embedding-model, plain: "语义检索用的向量模型——留空则只用关键词匹配，不启用语义召回", source: "assistant 配置项" }
+  - { term: assistant.rate-limit-per-min, plain: "AI 问答每分钟最多问几次", source: "assistant 配置项" }
+
+# 三、产品术语（用听得懂的话，取自 i18n）
+productTerms:
+  - { term: 虚拟模型,       plain: "把一家或多家厂商的模型打包成一个可直接调用的池", source: "nav.json:42" }
+  - { term: 路由规则,       plain: "按条件把请求转给不同模型的规则",                 source: "nav.json:51" }
+  - { term: 能力档案,       plain: "记录每个模型擅长什么、快不快的参考数据",         source: "nav.json:45" }
+  - { term: 服务类型,       plain: "模型的用途分类（比如聊天、画图、向量）",         source: "nav.json" }
+  - { term: 虚拟模型池,     plain: "一组可互相备份的模型组合（主模型坏了切备模型）", source: "nav.json:51" }
+
+# 四、内部字段/坐标（一律不进用户正文，只在出处 chip 或审计里出现）
+internalOnly:
+  - { term: menuPath,            plain: "（内部菜单路径字段，不给用户看符号本身）", expose: false }
+  - { term: denyPolicy,          plain: "（内部角色过滤策略字段，不给用户看）",     expose: false }
+  - { term: scope,               plain: "（内部作用域字段，不给用户看）",           expose: false }
+  - { term: requireGlobalAdmin,  plain: "（内部平台超管约束，对用户只说'平台超管功能'）", expose: false }
+  - { term: revealMyApiKeyValue, plain: "（内部解密接口名，对用户只说'点复制按钮取回'）", expose: false }
+  - { term: resolveLandingRoute, plain: "（内部落地路由函数，对用户只说'按角色进不同首页'）", expose: false }
+  - { term: 源码行号,           plain: "（文件:行号不进正文，出处走 chip）",         expose: false }
+  - { term: 知识单元ID,         plain: "（FU-*/SC-* 不进正文，出处走 chip）",        expose: false }

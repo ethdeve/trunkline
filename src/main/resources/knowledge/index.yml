@@ -1,0 +1,593 @@
+# =============================================================================
+# T-K 知识库索引清单（白名单 + 锚点 + 关系图）
+# =============================================================================
+# 显式登记进本清单的知识才对 AI 可见（收录制，非黑名单）。
+# 检索：功能点/面向坐标归一 → 锚点精确匹配 → 2-gram 粗排 → 语义向量（可选）
+# → 命中主格沿关系边取一跳邻居。
+# 元数据闸：缺 menuPath / 角色 / 形态差异 / 面向覆盖清单的单元不予收录。
+# menuPath 为人工核对 i18n 显示名的登记值，AI 解释 L3 时按此输出、不得编造。
+# 发布闸：status=reviewed 且 owner 非「待指派」才对 AI 可见；draft 仅入库不生效。
+# =============================================================================
+
+schemaVersion: 2
+updatedAt: 2026-12-16
+visibilityRule: reviewed-only    # draft/may-stale 不进 AI 可见白名单
+
+# ── 知识单元（FU-<featureId>） ────────────────────────────────────────────────
+units:
+  - id: FU-providers
+    file: units/FU-providers.md
+    title: 接入管理
+    menuPath: 团队 → 接入管理
+    url: /providers
+    roles: [ops, admin]
+    permission: config:instances:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [接厂商, 加模型, 配价格, 接供应商, 供应商管理, 接 OpenAI, 配额度, 模型接入, 添加厂商, 添加一家厂商, 添加模型, 新增厂商, 接入新厂商]
+      symptoms: [发现不了模型, 价格配不了, 模型加不上, 价格同步灰的, 怎么添加一家厂商的模型]
+      english: [providers, adapter, upstream, model access]
+
+  - id: FU-model-pools
+    file: units/FU-model-pools.md
+    title: 虚拟模型
+    menuPath: 团队 → 虚拟模型
+    url: /model-pools
+    roles: [ops, admin]
+    permission: config:instances:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [虚拟模型池, 模型池, 建虚拟模型, 模型分组, 员工用的模型名, 场景创建]
+      symptoms: [员工说模型不存在, 池里没模型, 主备切换, 想加备用模型]
+      english: [model-pools, virtual model, pool]
+
+  - id: FU-model-capabilities
+    file: units/FU-model-capabilities.md
+    title: 模型能力档案
+    menuPath: 团队 → 模型能力档案
+    url: /model-capabilities
+    roles: [ops, admin]
+    permission: config:instances:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [模型画像, 能力档案, 模型擅长什么, 选型参考, 画像库]
+      symptoms: [不知道选哪个模型, 模型能力不清楚, 画像数据过期]
+      english: [model capabilities, profile]
+
+  - id: FU-model-categories
+    file: units/FU-model-categories.md
+    title: 模型分类
+    menuPath: 系统 → 模型配置 → 模型分类
+    url: /model-categories
+    roles: [ops, admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [服务类型, 加分类, 配 embedding, 哪些模型能画图]
+      symptoms: [分类选不到, 加不了服务类型]
+      english: [model categories, service types]
+
+  - id: FU-protocol-adapters
+    file: units/FU-protocol-adapters.md
+    title: 模型适配器
+    menuPath: 系统 → 模型配置 → 模型适配器
+    url: /protocol-adapters
+    roles: [ops, admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [协议适配, 自定义协议, 自定义端点, 接私有模型, 适配器]
+      symptoms: [测试连接失败, 协议对不上, 内置适配器改不了]
+      english: [protocol adapters, adapter wizard]
+
+  - id: FU-quick-start
+    file: units/FU-quick-start.md
+    title: 快速接入向导
+    menuPath: （非菜单：接入管理/接入指南 CTA）
+    url: /quick-start
+    roles: [ops, admin]
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [一键接入, 向导接入, 快速导入模型, 自动生成 curl, 让 AI 帮我接入, 自动配好模型, AI 自动接入]
+      symptoms: [向导导不进模型, 一键配置失败, 看不到快速接入入口, 能不能自动配好]
+      english: [quick start wizard]
+
+  - id: FU-guide
+    file: units/FU-guide.md
+    title: 接入指南
+    menuPath: 顶栏帮助图标
+    url: /guide
+    roles: [user, ops, admin]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 接入与模型
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [帮助图标, 怎么在工具里用, 拿密钥的说明, client guide]
+      symptoms: [工具里不知道填什么, 找不到上手说明]
+      english: [integration guide, client access guide]
+
+  - id: FU-strategy
+    file: units/FU-strategy.md
+    title: 路由规则
+    menuPath: 团队 → 路由规则
+    url: /strategy
+    roles: [ops, admin]
+    permission: config:rules:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 路由与策略
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [策略中心, 路由策略, 按条件路由, 请求转发规则, 规则管理]
+      symptoms: [请求没走想要的模型, 规则不生效, 规则顺序冲突]
+      english: [strategy, routing rules]
+
+  - id: FU-settings-global
+    file: units/FU-settings-global.md
+    title: 全局配置
+    menuPath: 系统 → 全局配置
+    url: /settings/global
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: l3-path-only   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 路由与策略
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [网关默认配置, 记录治理, 负载均衡默认, 熔断阈值, 高级计价, 高阶计价, 怎么开高阶计价, 其他设置]
+      symptoms: [高级计价开关灰的, 高阶计价在哪开, 怎么开高阶计价功能, 改了配置没生效, 要不要重启, 日志记太少, 熔断太敏感, 配额怎么记账]
+      english: [global settings, gateway defaults]
+
+  - id: FU-all-keys
+    file: units/FU-all-keys.md
+    title: 全部密钥
+    menuPath: 团队 → 全部密钥
+    url: /all-keys
+    roles: [ops, admin]
+    permission: security:apikeys:manage
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 密钥与安全
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [密钥管理, 发密钥, 发 API key, 给员工发密钥, 员工密钥, API Key, 令牌, token 限额]
+      symptoms: [员工密钥不能用, 密钥额度不够, 密钥丢了要补, 想看谁有哪些密钥, 怎么给员工发 API key]
+      english: [api keys, keys]
+
+  - id: FU-keys
+    file: units/FU-keys.md
+    title: 密钥管理
+    menuPath: （/keys 兼容路由，同全部密钥）
+    url: /keys
+    roles: [ops, admin]
+    permission: security:apikeys:manage
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 密钥与安全
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [keys 旧地址, 管理员密钥页]
+      symptoms: [keys 和 all-keys 是不是同一个, 权限怎么不一样]
+      english: [keys（legacy route）]
+
+  - id: FU-observability
+    file: units/FU-observability.md
+    title: 调用观测
+    menuPath: 团队 → 调用观测
+    url: /observability
+    roles: [ops, admin]
+    permission: monitoring:tokenusage:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [调用历史, 调用详情, 调用分析, 链路追踪, trace, Trace ID, 哪个模型出的错]
+      symptoms: [某次调用失败了想看原因, 某次调用失败想看是哪个模型出的错, 请求走到哪个模型, trace 打不开, 调用记录不见了]
+      english: [observability, call history, tracing]
+
+  - id: FU-observe
+    file: units/FU-observe.md
+    title: 观测中心
+    menuPath: （/observe 旧台兼容入口）
+    url: /observe
+    roles: [ops, admin]
+    permission: monitoring:tokenusage:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [老观测页, observe 旧地址]
+      symptoms: [旧书签打不开, observe 和 observability 不一样]
+      english: [observe center（legacy）]
+
+  - id: FU-status-monitoring
+    file: units/FU-status-monitoring.md
+    title: 状态监控
+    menuPath: 团队 → 状态监控
+    url: /settings/monitoring
+    roles: [ops, admin]
+    permission: monitoring:tokenusage:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [服务健康, 熔断状态, 哪个模型挂了, 被停用的模型, 持久化状态, 告警]
+      symptoms: [模型老报错被熔断, 服务状态红, 想恢复被停用的模型, 告警太多]
+      english: [status monitoring, health]
+
+  - id: FU-team
+    file: units/FU-team.md
+    title: 团队用量
+    menuPath: 团队 → 团队用量
+    url: /team
+    roles: [ops, admin]
+    permission: monitoring:tokenusage:read
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [团队花费, 全公司用了多少, 按部门看用量, 谁用得最多, 拆账]
+      symptoms: [月底账超了想找原因, 按部门拆费用, 用量和账单对不上]
+      english: [team usage]
+
+  - id: FU-overview
+    file: units/FU-overview.md
+    title: 平台总览
+    menuPath: 平台 → 平台总览
+    url: /overview
+    roles: [admin]
+    scope: globalAdmin       # 平台超管作用域：租户级 admin/ops 亦不可见
+    permission: monitoring:tokenusage:read
+    denyPolicy: deny-non-global-admin   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [第一屏, 全局总览, 平台健康, 平台用了多少]
+      symptoms: [看不到平台菜单, 租户排行是空的, 超管第一屏在哪]
+      english: [platform overview]
+
+  - id: FU-settings-enterprise-usage
+    file: units/FU-settings-enterprise-usage.md
+    title: 企业用量总览
+    menuPath: 企业管理 → 用量 tab
+    url: /settings/enterprise/usage
+    roles: [auditor]
+    permission: enterprise:usage:read
+    denyPolicy: deny-non-auditor   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [按租户看用量, 租户成本汇总, usage overview]
+      symptoms: [用量总览看不到, 租户数不够, 不能下钻明细]
+      english: [enterprise usage overview]
+
+  - id: FU-quota
+    file: units/FU-quota.md
+    title: 用量配额
+    menuPath: （/quota 兼容入口 → 全局配置 → 用量配额）
+    url: /quota
+    roles: [ops, admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 观测与用量
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [配额配置, 账本, fail-open, 额度上限（管理员侧）]
+      symptoms: [配额没生效, 账本连不上, 员工额度从哪改]
+      english: [quota, usage quota]
+
+  - id: FU-my-quota
+    file: units/FU-my-quota.md
+    title: 我的额度
+    menuPath: 我的 → 我的额度
+    url: /my-quota
+    roles: [user, ops, admin]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 员工自助
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [本月用了多少, 还剩多少额度, 我的用量, 额度不够, 申请额度]
+      symptoms: [额度用完了, 进度条满了, 额度和账单数字对不上]
+      english: [my quota]
+
+  - id: FU-my-keys
+    file: units/FU-my-keys.md
+    title: 我的密钥
+    menuPath: 我的 → 我的密钥
+    url: /my-keys
+    roles: [user, ops, admin]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 员工自助
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [我的 API Key, 拿密钥, 复制密钥, 密钥明文, 申请密钥]
+      symptoms: [密钥复制失败, 看不到密钥, 密钥金额不对, 不知道密钥能用哪些模型, 密钥丢了还能找回来吗, 密钥忘了怎么办]
+      english: [my keys, api key reveal]
+
+  - id: FU-my-bills
+    file: units/FU-my-bills.md
+    title: 我的账单
+    menuPath: 我的 → 我的账单
+    url: /my-bills
+    roles: [user, ops, admin]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 员工自助
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [我花了多少钱, 月度账单, 看账单, 费用明细, 实际扣费]
+      symptoms: [账单是未计价, 账单金额不对, 账单里看不到厂商模型, 价格和实际扣费对不上]
+      english: [my bills, billing]
+
+  - id: FU-quickstart
+    file: units/FU-quickstart.md
+    title: 快速上手
+    menuPath: 我的 → 快速上手
+    url: /quickstart
+    roles: [user, ops, admin]
+    permission: ai:playground:use
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 员工自助
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [怎么配到我的工具, 密钥装进工具, 三步上手, 配置到客户端]
+      symptoms: [不知道密钥填哪里, 工具连不上, 配置完测试失败]
+      english: [quickstart, setup guide]
+
+  - id: FU-playground
+    file: units/FU-playground.md
+    title: 测试场
+    menuPath: 我的 → 测试场
+    url: /playground
+    roles: [user, ops, admin]
+    permission: ai:playground:use
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 员工自助
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [试一句, 调试台, 聊天测试, 画个图试试, embedding 调试]
+      symptoms: [测试失败, 试了一句报错, 看不到向量 tab]
+      english: [playground, chat test]
+
+  - id: FU-settings-accounts
+    file: units/FU-settings-accounts.md
+    title: 账号管理
+    menuPath: 系统 → 账号管理
+    url: /settings/accounts
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [员工账号, 加人, 开账号, 权限设置, 角色, 重置密码, 禁用账号]
+      symptoms: [新员工要开账号, 有人离职要停用, 想给某人提权, 密码忘了]
+      english: [accounts, users, roles]
+
+  - id: FU-settings-model-config
+    file: units/FU-settings-model-config.md
+    title: 模型配置
+    menuPath: 系统 → 模型配置
+    url: /settings/model-config
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [厂商预设, 服务类型, 协议适配, 模型配置聚合页]
+      symptoms: [提示词模板看不到, 适配器生命周期灰的, ops 点不进去]
+      english: [model config, settings model config]
+
+  - id: FU-settings-audit-versions
+    file: units/FU-settings-audit-versions.md
+    title: 审计合规
+    menuPath: 系统 → 审计合规
+    url: /settings/audit-versions
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [审计日志, 配置版本, 查操作记录, 谁改的配置, 合规证据]
+      symptoms: [审计记录找不到, 版本回退, 导出失败, 证据页灰的]
+      english: [audit, versions, compliance]
+
+  - id: FU-settings-tenants
+    file: units/FU-settings-tenants.md
+    title: 租户管理
+    menuPath: 系统 → 租户管理
+    url: /settings/tenants
+    roles: [admin]
+    scope: globalAdmin       # 平台超管作用域：租户级 admin/ops 亦不可见
+    permission: system:accounts:manage
+    denyPolicy: deny-non-global-admin   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [开租户, 停用租户, 租户隔离, 多租户, tenant]
+      symptoms: [租户菜单灰的, 租户隔离怎么验证, 看不到租户管理]
+      english: [tenants, tenant management]
+
+  - id: FU-settings-enterprise
+    file: units/FU-settings-enterprise.md
+    title: 企业管理
+    menuPath: 系统 → 企业管理
+    url: /settings/enterprise
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [许可证, 企业后台, 对账, Agent 工具, 安全能力]
+      symptoms: [企业菜单灰的, license 在哪改, 对账页找不到]
+      english: [enterprise admin, license, reconciliation]
+
+  - id: FU-docs
+    file: units/FU-docs.md
+    title: 帮助文档
+    menuPath: （非菜单，各页 help-link；仅 ops/admin）
+    url: /docs
+    roles: [ops, admin]
+    denyPolicy: deny-user   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [内置文档, 查文档, 看这一页的帮助, help docs]
+      symptoms: [文档打不开, 文档跳回首页]
+      english: [help docs, documentation viewer]
+
+  - id: FU-setup
+    file: units/FU-setup.md
+    title: 首启初始化向导
+    menuPath: （/init，部署首启自动引导）
+    url: /init
+    roles: [public]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [初始化, 装系统, 建管理员, 配数据库, 第一次登录]
+      symptoms: [进不去系统一直跳初始化, PG 连不上, 管理员怎么建]
+      english: [setup wizard, initialization]
+
+  - id: FU-login
+    file: units/FU-login.md
+    title: 登录
+    menuPath: （/login，公开页）
+    url: /login
+    roles: [public]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [登录页, 进系统, 登不上, 账号锁定]
+      symptoms: [登录失败, 密码错误, 账号被锁, 登录完跳错地方]
+      english: [login, sign in]
+
+  - id: FU-forbidden
+    file: units/FU-forbidden.md
+    title: 无权访问页
+    menuPath: （/403，守卫拦截后落地）
+    url: /403?from=<被拦路径>&missing=<权限码>&role=<角色>
+    roles: [user, ops, admin]
+    denyPolicy: none   # 读越界：召回后按提问者角色/作用域/形态过滤；none=全员可见
+    domain: 系统与账号
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [403, 没权限, 被拦了, 申请权限, 撞墙页]
+      symptoms: [点菜单跳到 403, 无权限页面, 怎么申请权限]
+      english: [forbidden, 403, access denied]
+
+# ── 场景条目（SC-<slug>，跨功能点操作序列） ──────────────────────────────────
+scenarios:
+  - id: SC-first-steps
+    file: scenarios/SC-first-steps.md
+    title: 登录后第一步做什么（按角色分叉）
+    relatedUnits: [FU-login, FU-setup, FU-overview, FU-team, FU-my-quota, FU-quickstart]
+    anchors:
+      asks: [登录后先做什么, 进系统第一件事, 刚拿到账号怎么开始, 部署完怎么开始, 登录进来第一步该干啥, 登录后第一步做什么, 我登录进来第一步该干啥]
+
+  - id: SC-onboard-provider
+    file: scenarios/SC-onboard-provider.md
+    title: 接入新厂商全流程
+    relatedUnits: [FU-providers, FU-model-pools, FU-all-keys, FU-quick-start]
+    anchors:
+      asks: [怎么接一家新厂商, 接入新模型全流程, 从零接入供应商, 新增厂商步骤, 怎么添加一家厂商的模型, 添加一家厂商, 怎么添加厂商]
+
+# ── 多义锚点消歧（同一锚点命中多个单元时的归一层规则） ─────────────────────
+# 锚点「协议适配」「服务类型」跨单元登记，归一到功能点坐标时按下列规则择主格。
+ambiguousAnchors:
+  - { anchor: 协议适配, primary: FU-protocol-adapters, fallback: FU-settings-model-config,
+      rule: 问「配协议/适配器怎么用」→适配器功能点；问「在哪个菜单找协议适配」→模型配置聚合页子页签, source: SettingsView.vue:79 }
+  - { anchor: 服务类型, primary: FU-model-categories, fallback: FU-settings-model-config,
+      rule: 问「服务类型分类/有哪些」→模型分类；问「在哪配服务类型」→模型配置聚合页, source: SettingsView.vue:79 }
+  - { anchor: 额度, primary: FU-my-quota, fallback: FU-quota,
+      rule: user 问「我的额度/还剩多少」→我的额度（自助）；ops/admin 问「配额怎么配/账本」→用量配额（管理员侧）。两者同名不同功能、不同角色, source: MyQuotaView.vue:16-19 / StrategyView.vue:10-12 }
+  - { anchor: 快速上手, primary: FU-quickstart, fallback: FU-quick-start,
+      rule: employee 问「怎么把密钥配到工具」→快速上手（只读引导）；ops/admin 问「一键接入/自动配模型」→快速接入向导（实际写入）。两者名字相近但角色与副作用不同, source: router/index.ts:327,130 }
+
+# ── 关系图（边也是知识；命中主格后取一跳邻居） ───────────────────────────────
+# 端点：FU-<featureId>=已登记单元；EXT-=企业/外部能力锚点；CFG-=配置键锚点（非 FU，走词表检索）
+# 边类型固定五种：影响 / 前置依赖 / 生效链路 / 互斥 / 先后
+relations:
+  - { from: FU-providers,            edge: 前置依赖, to: FU-model-pools,            why: 接完厂商才能按场景建虚拟模型（引导卡明示后两步）, source: ProviderConsoleView.vue:448 }
+  - { from: FU-model-pools,          edge: 前置依赖, to: FU-all-keys,              why: 密钥按虚拟模型发放，模型就绪才能发密钥给员工, source: ProviderConsoleView.vue:609 }
+  - { from: FU-providers,            edge: 前置依赖, to: EXT-billing-feature,      why: 价格同步入口企业形态才有，社区版空位（展示但禁用）, source: ProviderConsoleView.vue:490,561 }
+  - { from: FU-protocol-adapters,    edge: 影响,     to: FU-providers,             why: 协议适配是接入的补充维度；两者都完成后模型才可用, source: AdapterWizard.vue:8-13 }
+  - { from: FU-quick-start,          edge: 先后,     to: FU-providers,             why: 向导一键写入（厂商+分组+密钥）后，精细化配置回到接入管理页, source: router/index.ts:129-135 }
+  - { from: FU-model-pools,          edge: 前置依赖, to: FU-model-capabilities,    why: 配池选成员时以画像作为能力/延迟参考数据, source: nav.json:45-48 }
+  - { from: FU-strategy,             edge: 生效链路, to: FU-model-pools,           why: 规则把请求按条件转给虚拟模型；routing.enabled 关闭时整条规则链路失效, source: SavingsConfigKeys.java:32 }
+  - { from: FU-settings-global,      edge: 影响,     to: FU-model-pools,           why: 负载均衡默认策略/熔断阈值是池内成员切换的兜底口径, source: GlobalSettingsView.vue:26-43 }
+  - { from: FU-settings-global,      edge: 生效链路, to: CFG-savings-keys,         why: savings tab 承载 46 键中的治理开关；A 类以 Redis 为事实源、广播加速, source: GlobalSettingsView.vue:55-61 }
+  - { from: FU-settings-global,      edge: 前置依赖, to: EXT-billing-feature,      why: 其他 tab 高级计价企业专属：OSS 形态开关展示但禁用（灰度锁）, source: MiscSettings.vue:34-46 }
+  - { from: FU-observability,        edge: 影响,     to: FU-status-monitoring,     why: 观测看「谁调了什么」，状态监控看「现在什么坏了」——排障两页配合, source: ObserveView.vue:23-25 设计注释 }
+  - { from: FU-my-quota,             edge: 前置依赖, to: FU-all-keys,              why: 额度上限口径来自密钥的 token 限额折算，两处数字必须自洽, source: MyQuotaView.vue:16-19 注释 }
+  - { from: FU-team,                 edge: 先后,     to: FU-login,                 why: 登录后按角色分叉落地（超管→总览，租户 admin/ops→团队，员工→我的额度）, source: landing.ts:18-27 }
+  - { from: CFG-capability-floor.enabled, edge: 影响, to: FU-model-capabilities,   why: 能力下限开启但画像库为空时 S1 下限实际不生效（A4 巡检规则同源）, source: 方案 T-A4 巡检表 }
+  - { from: FU-my-keys,              edge: 影响,     to: FU-quickstart,            why: 快速上手页只展示密钥前缀，明文到我的密钥点复制取回（reveal 接口）, source: MyKeysView.vue:189-205 }
+  - { from: FU-my-bills,             edge: 前置依赖, to: FU-providers,             why: 账单按厂商模型名计价，单价来自接入管理的模型配置表, source: MyBillsView.vue:16-18 }
+  - { from: FU-playground,           edge: 先后,     to: FU-quickstart,            why: 快速上手配完工具后到测试场试一句验证, source: nav.quickstart/playground.subtitle }
+  - { from: FU-settings-model-config, edge: 影响, to: FU-model-categories,      why: 模型配置聚合页承载模型分类子页签, source: SettingsView.vue:79 }
+  - { from: FU-settings-model-config, edge: 影响, to: FU-protocol-adapters,      why: 模型配置聚合页承载模型适配器子页签, source: SettingsView.vue:79 }
+  - { from: FU-settings-enterprise,  edge: 影响,     to: FU-settings-enterprise-usage, why: 企业用量总览作为企业管理页的用量 tab / 独立承载路由, source: SettingsView.vue:110-113 }
+  - { from: FU-settings-tenants,     edge: 前置依赖, to: EXT-billing-feature,      why: 租户管理为企业专属模块，社区版灰态锁, source: menu.ts:300-301 }
+  - { from: FU-forbidden,            edge: 影响,     to: FU-settings-accounts,     why: 撞墙页复制申请文本找管理员开权限，账号在账号管理页配, source: ForbiddenView.vue:17-24 }
+  - { from: FU-quota,                edge: 影响,     to: FU-my-quota,              why: 全局配额账本与员工密钥 token 限额是两层口径, source: StrategyView.vue:10-12 注释 }
+  - { from: FU-docs,                 edge: 影响,     to: FU-settings-global,       why: 各页 help-link 指到内置帮助文档对应章节（如全局配置）, source: GlobalSettingsView.vue:9 }
+  - { from: FU-setup,                edge: 前置依赖, to: FU-login,                 why: 未创建管理员时任意路由引导到 /init，初始化完成后回登录页, source: router/index.ts:411-430 }
+  - { from: FU-guide,                edge: 先后,     to: FU-quick-start,           why: 接入指南的ops/admin CTA 进入一键向导，员工只见只读正文, source: GuideView.vue:19-39 }
+  - { from: FU-observe,              edge: 先后,     to: FU-observability,         why: 旧 /observe 入口内容与调用观测相同，主入口已收敛到 observability, source: router/index.ts:171-177 }
+  - { from: FU-keys,                 edge: 先后,     to: FU-all-keys,              why: /keys 与 /all-keys 同一视图、同一权限（P0-K 统一派生）, source: menu.ts:238-241 }
+  - { from: FU-overview,             edge: 先后,     to: FU-team,                  why: 平台超管第一屏落总览、租户 admin/ops 落团队用量（角色分叉）, source: landing.ts:18-27 }
+  - { from: FU-settings-audit-versions, edge: 前置依赖, to: FU-settings-global,     why: 配置变更产生版本记录、操作落审计日志（AI 问答按 action 过滤）, source: VersionManagement.vue:4-10 }
+
+# ── 覆盖率门禁锚定（check_knowledge_coverage.py 消费） ───────────────────────
+coverageGate:
+  domains: [接入与模型, 路由与策略, 密钥与安全, 观测与用量, 员工自助, 系统与账号]
+  requiredFaces: [是什么/给谁用, 怎么进, 怎么用/怎么配, 出问题怎么办, 锚点]
+  scenariosMin: 2
+  faultPatternsMin: 4      # 4 类高频排障各 ≥1 条处置（menu 缺失/无权限/灰态锁/功能失败）
+  minUnits: 32             # 功能点全集全量覆盖
+  plannedTimeoutDays: 7    # 新功能点合码后 7 天内必须铺单元，否则门禁阻断

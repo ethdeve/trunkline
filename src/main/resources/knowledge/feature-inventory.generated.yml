@@ -1,0 +1,104 @@
+# 自动生成：python scripts/dev/scan_knowledge_features.py
+# 事实源：router/index.ts · config/menu.ts · locales/zh-CN/nav.json · SavingsConfigKeys.java
+meta:
+  routePages: 29
+  menuItems: 20
+  configKeys: 46
+routes:
+  - { name: overview, path: overview, titleKey: nav.platformOverview.title, titleSeed: 平台总览 }
+  - { name: model-categories, path: model-categories, titleKey: nav.pages.modelCategories, titleSeed: 模型分类 }
+  - { name: model-pools, path: model-pools, titleKey: nav.modelPools.title, titleSeed: 虚拟模型 }
+  - { name: model-capabilities, path: model-capabilities, titleKey: nav.modelCapabilities.title, titleSeed: 模型能力档案 }
+  - { name: quick-start, path: quick-start, titleKey: nav.pages.quickStartWizard, titleSeed: 快速接入 }
+  - { name: protocol-adapters, path: protocol-adapters, titleKey: nav.pages.protocolAdapters, titleSeed: 模型适配器 }
+  - { name: playground, path: playground, titleKey: nav.playground.title, titleSeed: 测试场 }
+  - { name: keys, path: keys, titleKey: nav.pages.keyManagement, titleSeed: 密钥管理 }
+  - { name: guide, path: guide, titleKey: nav.pages.integrationGuide, titleSeed: 接入指南 }
+  - { name: docs, path: docs, titleKey: nav.pages.helpDocs, titleSeed: 帮助文档 }
+  - { name: observe, path: observe, titleKey: nav.pages.observeCenter, titleSeed: 观测中心 }
+  - { name: strategy, path: strategy, titleKey: nav.routingRules.title, titleSeed: 路由规则 }
+  - { name: quota, path: quota, titleKey: nav.pages.usageQuota, titleSeed: 用量配额 }
+  - { name: settings-accounts, path: settings/accounts, titleKey: nav.accounts.title, titleSeed: 账号管理 }
+  - { name: settings-model-config, path: settings/model-config, titleKey: nav.modelConfig.title, titleSeed: 模型配置 }
+  - { name: settings-audit-versions, path: settings/audit-versions, titleKey: nav.auditVersions.title, titleSeed: 审计合规 }
+  - { name: settings-monitoring, path: settings/monitoring, titleKey: nav.statusMonitoring.title, titleSeed: 状态监控 }
+  - { name: settings-tenants, path: settings/tenants, titleKey: nav.tenants.title, titleSeed: 租户管理 }
+  - { name: settings-enterprise, path: settings/enterprise, titleKey: nav.enterpriseAdmin.title, titleSeed: 企业管理 }
+  - { name: settings-enterprise-usage, path: settings/enterprise/usage, titleKey: nav.usageOverview.title, titleSeed: 企业用量总览 }
+  - { name: settings-global, path: settings/global, titleKey: nav.globalConfig.title, titleSeed: 全局配置 }
+  - { name: my-quota, path: my-quota, titleKey: nav.myQuota.title, titleSeed: 我的额度 }
+  - { name: my-keys, path: my-keys, titleKey: nav.myKeys.title, titleSeed: 我的密钥 }
+  - { name: my-bills, path: my-bills, titleKey: nav.myBills.title, titleSeed: 我的账单 }
+  - { name: team, path: team, titleKey: nav.teamUsage.title, titleSeed: 团队用量 }
+  - { name: quickstart, path: quickstart, titleKey: nav.quickstart.title, titleSeed: 快速上手 }
+  - { name: providers, path: providers, titleKey: nav.providers.title, titleSeed: 接入管理 }
+  - { name: all-keys, path: all-keys, titleKey: nav.allKeys.title, titleSeed: 全部密钥 }
+  - { name: observability, path: observability, titleKey: nav.observability.title, titleSeed: 调用观测 }
+menuItems:
+  - { path: /overview, titleKey: nav.platformOverview.title, permission: monitoring:tokenusage:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /my-quota, titleKey: nav.myQuota.title, permission: , roles: [], enterpriseOnly: false }
+  - { path: /my-keys, titleKey: nav.myKeys.title, permission: , roles: [user, ops, admin], enterpriseOnly: false }
+  - { path: /quickstart, titleKey: nav.quickstart.title, permission: ai:playground:use, roles: [], enterpriseOnly: false }
+  - { path: /playground, titleKey: nav.playground.title, permission: ai:playground:use, roles: [], enterpriseOnly: false }
+  - { path: /my-bills, titleKey: nav.myBills.title, permission: , roles: [user, ops, admin], enterpriseOnly: false }
+  - { path: /team, titleKey: nav.teamUsage.title, permission: monitoring:tokenusage:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /providers, titleKey: nav.providers.title, permission: config:instances:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /model-pools, titleKey: nav.modelPools.title, permission: config:instances:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /model-capabilities, titleKey: nav.modelCapabilities.title, permission: config:instances:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /strategy, titleKey: nav.routingRules.title, permission: config:rules:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /all-keys, titleKey: nav.allKeys.title, permission: security:apikeys:manage, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /observability, titleKey: nav.observability.title, permission: monitoring:tokenusage:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /settings/monitoring, titleKey: nav.statusMonitoring.title, permission: monitoring:tokenusage:read, roles: [ops, admin], enterpriseOnly: false }
+  - { path: /settings/accounts, titleKey: nav.accounts.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: false }
+  - { path: /settings/model-config, titleKey: nav.modelConfig.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: false }
+  - { path: /settings/tenants, titleKey: nav.tenants.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: true }
+  - { path: /settings/enterprise, titleKey: nav.enterpriseAdmin.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: true }
+  - { path: /settings/audit-versions, titleKey: nav.auditVersions.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: false }
+  - { path: /settings/global, titleKey: nav.globalConfig.title, permission: system:accounts:manage, roles: [admin], enterpriseOnly: true }
+configKeys:
+  - { key: fallback.price-guard.enabled, tier: A, needsPricing: false }
+  - { key: governance.kill-switch.feature, tier: A, needsPricing: false }
+  - { key: routing.enabled, tier: A, needsPricing: false }
+  - { key: capability-floor.enabled, tier: A, needsPricing: false }
+  - { key: cache.semantic.threshold-high, tier: B, needsPricing: false }
+  - { key: cache.semantic.threshold-low, tier: B, needsPricing: false }
+  - { key: fallback.max-fallback-attempts, tier: B, needsPricing: false }
+  - { key: fallback.max-fallback-cost-ratio, tier: B, needsPricing: true }
+  - { key: governance.anomaly.mode, tier: B, needsPricing: false }
+  - { key: governance.approval.threshold-ratio, tier: B, needsPricing: false }
+  - { key: governance.credit.ttl-hours, tier: B, needsPricing: false }
+  - { key: guard.max-token-inflation, tier: B, needsPricing: true }
+  - { key: guard.min-payback-turns, tier: B, needsPricing: true }
+  - { key: guard.min-saving-ratio, tier: B, needsPricing: true }
+  - { key: governance.batch.max-items, tier: B, needsPricing: false }
+  - { key: governance.budget.threshold-percent, tier: B, needsPricing: false }
+  - { key: governance.chargeback.markup-ratio, tier: B, needsPricing: true }
+  - { key: governance.whitelist.mode, tier: B, needsPricing: false }
+  - { key: governance.dedup-ttl-seconds, tier: B, needsPricing: false }
+  - { key: governance.loop-threshold, tier: B, needsPricing: false }
+  - { key: governance.cost-preflight.threshold-ratio, tier: B, needsPricing: false }
+  - { key: governance.approval.auto-escalate-hours, tier: B, needsPricing: false }
+  - { key: governance.input-compression.keep-recent-turns, tier: B, needsPricing: false }
+  - { key: governance.session-boundary.cache-hot-threshold, tier: B, needsPricing: false }
+  - { key: governance.anomaly.whitelist.*, tier: B, needsPricing: false }
+  - { key: cache.semantic.enabled, tier: C, needsPricing: false }
+  - { key: classifier, tier: C, needsPricing: false }
+  - { key: governance.anomaly-detection.enabled, tier: C, needsPricing: false }
+  - { key: governance.cost-preflight.enabled, tier: C, needsPricing: false }
+  - { key: governance.task-attribution.enabled, tier: C, needsPricing: false }
+  - { key: output.max-tokens-by-task.{task}, tier: C, needsPricing: false }
+  - { key: output.max-tokens-by-task.enabled, tier: C, needsPricing: false }
+  - { key: output.schema-validation.enabled, tier: C, needsPricing: false }
+  - { key: prompt-cache.enabled, tier: C, needsPricing: false }
+  - { key: provider-price-routing.enabled, tier: C, needsPricing: false }
+  - { key: governance.bill.price-table-version, tier: C, needsPricing: false }
+  - { key: governance.downgrade-notice.enabled, tier: C, needsPricing: false }
+  - { key: governance.health-first.enabled, tier: C, needsPricing: false }
+  - { key: governance.inflight-dedup.enabled, tier: C, needsPricing: false }
+  - { key: governance.input-compression.enabled, tier: C, needsPricing: false }
+  - { key: governance.price-tag.enabled, tier: C, needsPricing: true }
+  - { key: governance.saving-attribution.enabled, tier: C, needsPricing: false }
+  - { key: governance.session-boundary.enabled, tier: C, needsPricing: false }
+  - { key: governance.showback.enabled, tier: C, needsPricing: false }
+  - { key: governance.health-first.drop-params.enabled, tier: C, needsPricing: false }
+  - { key: governance.batch.enabled, tier: C, needsPricing: false }
