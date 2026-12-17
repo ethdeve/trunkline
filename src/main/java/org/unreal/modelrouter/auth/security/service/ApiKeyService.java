@@ -139,6 +139,19 @@ public class ApiKeyService {
     /** controller 透传 X-Tenant-Id：新建 Key 绑定顶部当前租户，唯一可靠来源。 */
     public Mono<ApiKeyCreationVO> createApiKey(final ApiKeyCreateRequest req, final String by, final String ip,
                                                final String tenantHeader) {
+        return createApiKeyInternal(req, by, ip, tenantHeader, false);
+    }
+
+    /**
+     * 内部标志重载（AI 助手专用系统 key）：{@code systemInternal=true} 时在服务端信任锚
+     * metadata 写入 {@code system=true}，供记账入口按 apiKeyId 隔离成本、密钥列表过滤识别。
+     *
+     * <p><b>安全边界</b>：标志只经服务端内部调用传入，不进 {@link ApiKeyCreateRequest}
+     * DTO、不进 Controller——外部调用方无法经 HTTP 传值伪造系统 key。</p>
+     */
+    public Mono<ApiKeyCreationVO> createApiKeyInternal(final ApiKeyCreateRequest req, final String by,
+                                                       final String ip, final String tenantHeader,
+                                                       final boolean systemInternal) {
         return Mono.fromCallable(() -> {
             // issue #96：创建路径此前对 quotaAlertThreshold 完全没有校验，现与更新路径统一区间
             QuotaLimits.validateAlertThreshold(req.getQuotaAlertThreshold());
@@ -171,6 +184,10 @@ public class ApiKeyService {
             final String classification = DataClassification.fromCode(req.getClassification()).getCode();
             final Map<String, Object> metadata = new HashMap<>();
             metadata.put("classification", classification);
+            // AI 助手系统 key：服务端内部标志盖章，外部 DTO/Controller 无此入参，不可伪造。
+            if (systemInternal) {
+                metadata.put("system", true);
+            }
             ApiKey ak = ApiKey.builder().keyId(kid).keyHash(kh).keyPrefix("sk-")
                 .tenantId(tenantId)
                 .metadata(metadata)
@@ -349,6 +366,7 @@ public class ApiKeyService {
         final String scope = tenantScope(tenantHeader);
         return Mono.fromCallable(() -> {
             ApiKey ak = requireInScope(kid, scope);
+            rejectIfSystemKey(ak); // AI 助手系统 key 不可改（含改密级）
 
             // 2026-10-24：白名单与权限分类一致性校验。
             // 只拦截「本次改动新引入的」不一致项 —— 存量数据里已有的不一致
@@ -427,6 +445,7 @@ public class ApiKeyService {
         final String scope = tenantScope(tenantHeader);
         return Mono.fromRunnable(() -> {
             ApiKey ak = requireInScope(kid, scope);
+            rejectIfSystemKey(ak); // AI 助手系统 key 不可删（只能随助手开关停用）
             String kh = ak.getKeyHash();
             apiKeyCache.remove(kh); keyIdIndex.remove(kid);
             apiKeyPersistenceService.saveApiKeysToStore(apiKeyCache);
@@ -451,12 +470,17 @@ public class ApiKeyService {
     private Mono<ApiKeyListVO> getAllApiKeysVOFromScope(final String scope) {
         return Mono.fromCallable(() -> {
             List<ApiKeyVO> items = apiKeyCache.values().stream()
+                .filter(ak -> !isSystemKeyEntity(ak))
                 .filter(ak -> scope == null || scope.equals(TenantContextHolder.normalize(ak.getTenantId())))
                 .map(this::convertToVO)
                 .sorted(Comparator.comparing(ApiKeyVO::getCreatedAt).reversed()).toList();
             int en = 0, dis = 0, exp = 0; long ttr = 0, tsr = 0, tfr = 0;
             String td = LocalDateTime.now().toLocalDate().toString();
             for (ApiKey ak : apiKeyCache.values()) {
+                // AI 助手系统 key 不进「全部密钥」列表与统计卡（服务端过滤，UI 无法枚举）。
+                if (isSystemKeyEntity(ak)) {
+                    continue;
+                }
                 if (scope != null && !scope.equals(TenantContextHolder.normalize(ak.getTenantId()))) {
                     continue;
                 }
@@ -1164,6 +1188,39 @@ public class ApiKeyService {
 
     public Map<String, ApiKey> getApiKeyCache() { return apiKeyCache; }
     public Map<String, String> getKeyIdIndex() { return keyIdIndex; }
+
+    /**
+     * 只读判定某 keyId 是否为 AI 助手系统 key（记账入口按 apiKeyId 隔离成本用）。
+     *
+     * <p>经 {@code keyIdIndex→apiKeyCache} 取权威对象读 {@code metadata.system}，O(1)、
+     * 不暴露缓存与明文、不改归属逻辑。查不到返回 false（普通 key / 已删除 key 一视同仁）。</p>
+     */
+    public boolean isSystemKey(final String keyId) {
+        if (keyId == null || keyId.isBlank()) {
+            return false;
+        }
+        final String keyHash = keyIdIndex.get(keyId);
+        if (keyHash == null) {
+            return false;
+        }
+        final ApiKey ak = apiKeyCache.get(keyHash);
+        return isSystemKeyEntity(ak);
+    }
+
+    /** 实体级系统 key 判定（读服务端 metadata.system，不暴露明文）。 */
+    private boolean isSystemKeyEntity(final ApiKey ak) {
+        return ak != null && ak.getMetadata() != null
+                && Boolean.TRUE.equals(ak.getMetadata().get("system"));
+    }
+
+    /** 变更类操作（改/删）拒绝系统 key——它只能随助手总闸停用，不可手工改动。 */
+    private void rejectIfSystemKey(final ApiKey ak) {
+        if (isSystemKeyEntity(ak)) {
+            // ApiException 保留错误码——DELETE Controller 的 onErrorResume 只对非 ApiException 兜底改写为 NOT_FOUND
+            throw org.unreal.modelrouter.common.exception.ApiException.of(
+                    "INVALID_REQUEST", "系统 key 不可修改或删除（请通过 AI 助手开关停用）");
+        }
+    }
 
     /**
      * 将当前密钥缓存全量持久化到存储（文件/Redis）。

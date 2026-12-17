@@ -16,8 +16,8 @@ import java.util.List;
  * 未知统一用字符串 {@code "unknown"}（而非 false，避免假阴性）。</p>
  *
  * <p>本 DTO 同时承载内置基线（builtin）、现场持久化（persisted）、名称识别
- * （resolver）、能力探测（probe）四种来源，通过 {@link #source} 区分，前端展示时
- * 标注来源，避免把实测/推测值误读为厂商承诺。</p>
+ * （resolver）、能力探测（probe）、AI 生成（ai）五种来源，通过 {@link #source} 区分，
+ * 前端展示时标注来源，避免把实测/推测值误读为厂商承诺。</p>
  *
  * @author Trunkline Team
  */
@@ -39,6 +39,8 @@ public final class ModelCapabilityProfile {
     public static final String SOURCE_RESOLVER = "resolver";
     /** 主动能力探测实测。 */
     public static final String SOURCE_PROBE = "probe";
+    /** AI 助手按 JSON Schema 生成（方案 T-A2）；低于 persisted/probe，可被人工改动或实测覆盖。 */
+    public static final String SOURCE_AI = "ai";
     /** SPI 注入。 */
     public static final String SOURCE_SPI = "spi";
 
@@ -68,7 +70,7 @@ public final class ModelCapabilityProfile {
     private String latency = UNKNOWN;
     /** 适用场景标签（与场景模板 useCases 对应）。 */
     private List<String> useCases = new ArrayList<>();
-    /** 画像来源（builtin/persisted/resolver/probe/spi）。 */
+    /** 画像来源（builtin/persisted/resolver/probe/ai/spi）。 */
     private String source = SOURCE_BUILTIN;
     /** 说明。 */
     private String description;

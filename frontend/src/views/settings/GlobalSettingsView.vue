@@ -60,6 +60,15 @@
           <SavingsControlPanel />
         </el-tab-pane>
 
+        <!-- AI 助手：assistant 9 键只读分区（出处 chip 定位锚点，方案 §3.3.2 / §7） -->
+        <el-tab-pane :label="t('globalSettings.tabs.assistant')" name="assistant">
+          <div class="tab-hint">
+            <p class="tab-hint__affects">{{ t('globalSettings.hints.assistant.affects') }}</p>
+            <p class="tab-hint__when">{{ t('globalSettings.hints.assistant.when') }}</p>
+          </div>
+          <AssistantConfigPanel :highlight-key="route.query.key as string || ''" />
+        </el-tab-pane>
+
         <!-- 其他：暂未归类的零散功能开关（2026-11-28，目前只有高级计价热开关） -->
         <el-tab-pane :label="t('globalSettings.tabs.misc')" name="misc">
           <div class="tab-hint">
@@ -72,7 +81,7 @@
         <!-- 底部出口：说明这些是默认值，单个模型要去接入管理调。
              「其他」「节降成本」tab 不是按模型的配置，不适用本提示。 -->
         <el-alert
-          v-if="!['misc', 'savings'].includes(active)"
+          v-if="!['misc', 'savings', 'assistant'].includes(active)"
           type="info"
           :closable="false"
           show-icon
@@ -124,6 +133,7 @@ import CircuitBreakerGlobalConfig from '@/views/circuit-breaker/GlobalConfig.vue
 import QuotaConfigManagement from '@/views/config/QuotaConfigManagement.vue'
 import MiscSettings from '@/views/config/MiscSettings.vue'
 import SavingsControlPanel from '@/views/config/SavingsControlPanel.vue'
+import AssistantConfigPanel from '@/components/AssistantConfigPanel.vue'
 import { menuSubtitle } from '@/config/menu'
 import {
   LOAD_BALANCER_GLOBAL_CONFIG_KEY,
@@ -140,7 +150,7 @@ const { t } = useI18n()
 // 否则「服务级配置」卡片 inject 拿不到全局默认值。
 provide(LOAD_BALANCER_GLOBAL_CONFIG_KEY, loadBalancerGlobalConfig)
 
-const TABS = ['record', 'lb', 'circuit', 'quota', 'savings', 'misc'] as const
+const TABS = ['record', 'lb', 'circuit', 'quota', 'savings', 'assistant', 'misc'] as const
 type TabKey = (typeof TABS)[number]
 
 const active = ref<TabKey>(TABS.includes(route.query.tab as TabKey) ? (route.query.tab as TabKey) : 'record')

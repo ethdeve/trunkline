@@ -25,6 +25,9 @@ import { useTenantStore } from '@/stores/tenant'
 import { getApiKeys, getQuotaAlerts } from '@/api/apiKey'
 import CommandPalette from '@/components/command/CommandPalette.vue'
 import TenantSwitcher from '@/components/TenantSwitcher.vue'
+import AssistantCopilot from '@/components/AssistantCopilot.vue'
+import { useAssistantStatus } from '@/composables/useAssistantStatus'
+import { useCopilot } from '@/composables/useCopilot'
 import { ElMessage } from 'element-plus'
 
 const collapsed = ref(false)
@@ -72,6 +75,26 @@ const showClusterBadge = computed(
  * 不再提供按菜单组织的全站帮助中心。与 /docs 路由的 meta.roles、后端 OPS 级别同口径。
  */
 const canViewDocs = computed(() => userStore.hasLogicalRoleOneOf(['ops', 'admin']))
+
+/**
+ * AI Copilot 入口（方案 §3.3.5）：仅运维/管理员可见（后端 /api/assistant/** 也只放 OPS），
+ * 且总闸开启时才渲染；状态由 status 拉取 + SSE 心跳 + 轮询三路同步，关闭后 1-10s 内自愈。
+ */
+const canUseAssistant = computed(() => userStore.hasLogicalRoleOneOf(['ops', 'admin']))
+const assistant = useAssistantStatus()
+const copilot = useCopilot()
+function openCopilot() {
+  copilot.open({ taskType: 'config-qa' })
+}
+// 模板不自动解包普通对象里的 ref，显式 computed 保证 v-if / v-model 拿到布尔值
+const showCopilot = computed(() => canUseAssistant.value && assistant.ready.value && assistant.enabled.value)
+const copilotVisible = computed({
+  get: () => copilot.visible.value,
+  set: (v: boolean) => { copilot.visible.value = v }
+})
+const copilotContext = computed(() => copilot.context.value)
+// 模块级共享总闸态 → 画像页/配置页的页内入口无需各自再开 SSE + 轮询
+watch(assistant.enabled, (v) => copilot.setEnabled(v), { immediate: true })
 
 /**
  * 菜单/路由标题统一经 t() 解析（nav.* / menu.* 为 i18n key）。
@@ -197,10 +220,13 @@ onMounted(() => {
     // 功能位加载完成后，多租户可用性才确定 → 再加载租户列表
     void tenant.ensureLoaded()
   })
+  // AI 助手状态同步只对 OPS 启动（元端点仍需管理员鉴权，避免其他角色 403 噪声）
+  if (canUseAssistant.value) assistant.start()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', syncCollapsed)
   if (badgeTimer) clearInterval(badgeTimer)
+  assistant.stop()
 })
 
 async function onLogout() {
@@ -331,6 +357,13 @@ async function onLogout() {
           <el-tag size="small" type="info" effect="plain">Ctrl K</el-tag>
         </div>
 
+        <!-- AI Copilot：仅管理员 + 总闸开启时渲染（后端业务端点 404 双保险） -->
+        <el-tooltip v-if="showCopilot" :content="t('assistant.open')">
+          <el-button text class="topbar-assistant" @click="openCopilot">
+            <el-icon :size="17"><ChatDotRound /></el-icon>
+          </el-button>
+        </el-tooltip>
+
         <el-tooltip :content="t('topbar.guide')">
           <el-button text @click="router.push('/guide')">
             <el-icon :size="16"><QuestionFilled /></el-icon>
@@ -396,6 +429,7 @@ async function onLogout() {
     </div>
 
     <CommandPalette v-model="paletteVisible" />
+    <AssistantCopilot v-if="canUseAssistant" v-model="copilotVisible" :context="copilotContext" />
   </div>
 </template>
 

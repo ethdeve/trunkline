@@ -98,7 +98,7 @@ public class ModelCapabilityProfileService {
 
     /**
      * 按模型名（modelId / alias / canonicalId，大小写不敏感）查找画像。
-     * 多个画像命中时优先返回来源优先级更高的（persisted > probe > resolver > spi > builtin）。
+     * 多个画像命中时优先返回来源优先级更高的（persisted > probe > ai > resolver > spi > builtin）。
      */
     public Optional<ModelCapabilityProfile> findByModelName(final String modelName) {
         if (!hasText(modelName)) {
@@ -183,8 +183,10 @@ public class ModelCapabilityProfileService {
         }
         switch (source) {
             case ModelCapabilityProfile.SOURCE_PERSISTED:
-                return 5;
+                return 6;
             case ModelCapabilityProfile.SOURCE_PROBE:
+                return 5;
+            case ModelCapabilityProfile.SOURCE_AI:
                 return 4;
             case ModelCapabilityProfile.SOURCE_RESOLVER:
                 return 3;

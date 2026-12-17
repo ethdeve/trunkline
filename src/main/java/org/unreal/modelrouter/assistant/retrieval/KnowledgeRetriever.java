@@ -66,13 +66,26 @@ public final class KnowledgeRetriever {
                     }
                 }
             }
+            final Object scenariosObj = idx.get("scenarios");
+            if (scenariosObj instanceof List<?> list) {
+                for (final Object o : list) {
+                    if (o instanceof Map<?, ?> m) {
+                        final UnitMeta meta = parseScenario(m);
+                        units.put(meta.id(), meta);
+                    }
+                }
+            }
             final Object relObj = idx.get("relations");
             if (relObj instanceof List<?> list) {
                 for (final Object o : list) {
                     if (o instanceof Map<?, ?> m) {
-                        final String from = String.valueOf(m.get("from"));
-                        final String to = String.valueOf(m.get("to"));
-                        final String edge = String.valueOf(m.getOrDefault("edge", "关联"));
+                        final String from = str(m.get("from"));
+                        final String to = str(m.get("to"));
+                        if (from == null || to == null) {
+                            continue;
+                        }
+                        final Object edgeObj = m.get("edge");
+                        final String edge = edgeObj == null ? "关联" : String.valueOf(edgeObj);
                         relations.computeIfAbsent(from, k -> new ArrayList<>()).add(new String[]{edge, to});
                     }
                 }
@@ -282,6 +295,35 @@ public final class KnowledgeRetriever {
         final boolean enterpriseOnly = extractField(body, "适用版本").contains("企业版");
         return new UnitMeta(id, title, menuPath, roles, scope, denyPolicy,
                 denyMessage, body, aliases, anchorsAll, enterpriseOnly);
+    }
+
+    /**
+     * 解析场景条目（SC-*）。场景正文是「谁 → 去哪」全角色分叉引导，本身不含越权操作，
+     * 故设为全角色可见（public）；但 relatedUnits 若全为企业专属则该场景在 OSS 形态剔除。
+     */
+    private UnitMeta parseScenario(final Map<?, ?> m) {
+        final String id = str(m.get("id"));
+        final String file = str(m.get("file"));
+        final String title = str(m.get("title"));
+        final String body = readResource(KB + file);
+
+        final List<String> aliases = new ArrayList<>();
+        final Object anchorsObj = m.get("anchors");
+        if (anchorsObj instanceof Map<?, ?> am) {
+            aliases.addAll(strList(am.get("asks")));
+        }
+        if (title != null) {
+            aliases.add(title);
+        }
+
+        // 场景整条返回：仅当所有 relatedUnits 都是企业专属时才按形态过滤。
+        final List<String> related = strList(m.get("relatedUnits"));
+        final boolean allEnterprise = !related.isEmpty() && related.stream().allMatch(uid -> {
+            final UnitMeta u = units.get(uid);
+            return u != null && u.enterpriseOnly();
+        });
+        return new UnitMeta(id, title, "", List.of("public"), null, "none", "",
+                body, aliases, aliases, allEnterprise);
     }
 
     private void loadGlossary() {

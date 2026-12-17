@@ -5,7 +5,6 @@
 package org.unreal.modelrouter.assistant.retrieval;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * 检索命中单元/场景的运行时快照——由 index.yml 元数据 + 单元正文片段组装。

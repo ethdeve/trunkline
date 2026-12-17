@@ -12,8 +12,8 @@ import java.util.stream.Collectors;
 /**
  * AI 助手配置键常量集合（《Trunkline 嵌入式 AI 能力 — 系统复杂度治理方案》§7）。
  *
- * <p><b>9 键全部登记为 A 类热改</b>：改后即时生效、无需重启；走 Redis 事实源 +
- * {@code SavingsConfigChangeBus} 广播。assistant 域是独立域，<b>不进</b>
+ * <p><b>全部键登记为 A 类热改</b>：改后即时生效、无需重启；走 Redis 事实源 +
+ * {@code AssistantConfigChangeBus} 广播。assistant 域是独立域，<b>不进</b>
  * {@code SavingsConfigKeys}（那是节降域专用登记表）。</p>
  *
  * <p><b>安全边界</b>：全部 9 键在 {@code AssistantGuardrail} 的 L3 禁区集合中——

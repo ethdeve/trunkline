@@ -42,6 +42,9 @@
         <el-button type="primary" @click="loadList">{{ t('modelCapability.filter.apply') }}</el-button>
         <el-button @click="resetFilter">{{ t('modelCapability.filter.reset') }}</el-button>
         <el-button :loading="refreshing" @click="reloadProfiles">重新载入画像</el-button>
+        <el-button v-if="canGenerate" type="success" plain @click="openGenerate">
+          {{ t('assistant.profile.title') }}
+        </el-button>
       </el-form-item>
     </el-form>
 
@@ -97,9 +100,11 @@
           <span v-if="!scope.row.useCases?.length">-</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('modelCapability.col.source')" width="100" align="center">
+      <el-table-column :label="t('modelCapability.col.source')" width="110" align="center">
         <template #default="scope">
-          <el-tag :type="sourceTagType(scope.row.source)" size="small">{{ scope.row.source }}</el-tag>
+          <el-tag :type="sourceTagType(scope.row.source)" size="small" :effect="scope.row.source === 'ai' ? 'dark' : 'light'">
+            {{ scope.row.source === 'ai' ? 'AI 生成' : scope.row.source }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column label="版本" width="80" align="center">
@@ -113,11 +118,55 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <div v-if="!loading && profiles.length === 0" class="profile-empty">
+      <span>{{ t('assistant.profile.emptyHint') }}</span>
+      <el-button v-if="canGenerate" type="success" plain size="small" @click="openGenerate">
+        {{ t('assistant.profile.generate') }}
+      </el-button>
+    </div>
+
+    <!-- T-A2：生成草稿的入口对话框（模型名 → 后端收集事实 → LLM 产草稿） -->
+    <el-dialog
+      v-model="generateVisible"
+      :title="t('assistant.profile.title')"
+      width="420px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item :label="t('assistant.profile.modelName')">
+          <el-input
+            v-model="modelName"
+            :placeholder="t('assistant.profile.modelNamePlaceholder')"
+            clearable
+            @keyup.enter="doGenerate"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="generateVisible = false">{{ t('assistant.profile.cancel') }}</el-button>
+        <el-button type="primary" :loading="generating" :disabled="!modelName.trim()" @click="doGenerate">
+          {{ generating ? t('assistant.profile.generating') : t('assistant.profile.generate') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 草稿预览卡：确认前不落库；编辑/冲突/失败均保留草稿 -->
+    <ProfileDraftCard
+      v-if="draft"
+      :draft="draft"
+      :current="currentForDraft"
+      :saving="saving"
+      :conflict="conflict"
+      @confirm="confirmDraft"
+      @cancel="draft = null"
+      @view-latest="reloadProfiles"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
@@ -130,8 +179,71 @@ import {
   type CapabilityFilter,
   type ModelCapabilityProfile
 } from '@/api/modelCapabilities'
+import { generateProfile, confirmProfile, type ProfileDraft } from '@/api/assistant'
+import ProfileDraftCard from '@/components/ProfileDraftCard.vue'
+import { useCopilot } from '@/composables/useCopilot'
 
 const { t } = useI18n()
+
+/* ---------- T-A2：AI 一键生成画像（草稿确认前不落库） ---------- */
+const copilot = useCopilot()
+const canGenerate = computed(() => copilot.enabled.value)
+const generateVisible = ref(false)
+const generating = ref(false)
+const modelName = ref('')
+const draft = ref<ProfileDraft | null>(null)
+const saving = ref(false)
+const conflict = ref(false)
+const currentForDraft = computed(() =>
+  profiles.value.find(p => p.canonicalId === draft.value?.canonicalId || p.modelId === draft.value?.modelId) || null
+)
+
+const openGenerate = () => {
+  modelName.value = ''
+  generateVisible.value = true
+}
+
+const doGenerate = async () => {
+  const name = modelName.value.trim()
+  if (!name || generating.value) return
+  generating.value = true
+  try {
+    const res = await generateProfile(name)
+    if (res.data?.success) {
+      draft.value = res.data.data || null
+      conflict.value = false
+      generateVisible.value = false
+    } else {
+      ElMessage.error(res.data?.message || t('assistant.errors.unavailable'))
+    }
+  } catch {
+    ElMessage.error(t('assistant.errors.unavailable'))
+  } finally {
+    generating.value = false
+  }
+}
+
+/** 确认入库：source=ai 由服务端裁决；409/网络失败都保留草稿供修改重试。 */
+const confirmDraft = async (value: ProfileDraft) => {
+  saving.value = true
+  try {
+    const res = await confirmProfile(value)
+    if (res.data?.success) {
+      draft.value = null
+      ElMessage.success(t('assistant.profile.saved'))
+      await loadList()
+    } else {
+      ElMessage.warning(t('assistant.profile.failedKeep'))
+    }
+  } catch (error: unknown) {
+    if ((error as { response?: { status?: number } })?.response?.status === 409) {
+      conflict.value = true
+    }
+    ElMessage.warning(t('assistant.profile.failedKeep'))
+  } finally {
+    saving.value = false
+  }
+}
 
 // 表格高度按视口剩余空间自适应：表格自身出滚动条（表头吸顶），
 // 页面不被撑高 → 消除全局内容区的“外层垂直滚动条”。
@@ -228,6 +340,7 @@ const boolTagType = (v?: string): 'success' | 'info' | 'warning' => {
   return 'warning'
 }
 const sourceTagType = (v?: string): 'success' | 'warning' | 'info' | 'primary' => {
+  if (v === 'ai') return 'primary'
   if (v === 'persisted' || v === 'spi') return 'success'
   if (v === 'probe' || v === 'resolver') return 'warning'
   return 'info'
@@ -257,4 +370,13 @@ onMounted(() => {
 .model-canonical { color: var(--el-text-color-secondary); font-size: 12px; }
 .strength-tags { display: flex; gap: 4px; flex-wrap: wrap; }
 .strength-tag, .usecase-tag { margin-right: 2px; }
+.profile-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
 </style>

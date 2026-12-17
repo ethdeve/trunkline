@@ -313,7 +313,23 @@ public class FixedRoleAccessPolicy {
                 AccessRule.get("/api/auth/jwt/cleanup/stats", AccessLevel.ADMIN),
                 AccessRule.write("/api/auth/jwt/cleanup", AccessLevel.ADMIN),
                 AccessRule.write("/api/auth/jwt/revoke/batch", AccessLevel.ADMIN),
-                AccessRule.get("/api/auth/jwt/tokens/{tokenId}", AccessLevel.ADMIN)
+                AccessRule.get("/api/auth/jwt/tokens/{tokenId}", AccessLevel.ADMIN),
+
+                // ===== AI 助手（方案 §8 依赖⑨：未登记端点 fail-closed 仅 ADMIN，
+                // 漏登则 OPS 读端点全 403、静默落空；元端点 status/events 也在此登记鉴权）=====
+                AccessRule.get("/api/assistant/status", AccessLevel.OPS),
+                AccessRule.get("/api/assistant/events", AccessLevel.OPS),
+                // 本月企业消耗：助手系统 key 独立核算，运维可在配置页查看（成本卡片）
+                AccessRule.get("/api/assistant/cost", AccessLevel.OPS),
+                // config：GET 只读回显 + PUT 热改（同为 OPS；漏登会静默落 ADMIN-only）
+                AccessRule.get("/api/assistant/config", AccessLevel.OPS),
+                AccessRule.write("/api/assistant/config", AccessLevel.OPS),
+                // qa/stream 是 POST 带 body 的只读端点，用 write 工厂登记其 HTTP 方法集合
+                AccessRule.write("/api/assistant/qa", AccessLevel.OPS),
+                AccessRule.write("/api/assistant/stream", AccessLevel.OPS),
+                // T-A2 画像生成：generate 产草稿（L2 只读预览），confirm 需 OPS+确认写
+                AccessRule.write("/api/assistant/generate-profile", AccessLevel.OPS),
+                AccessRule.write("/api/assistant/confirm-profile", AccessLevel.OPS)
         );
     }
 }

@@ -1,8 +1,9 @@
 package org.unreal.modelrouter.monitor.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.unreal.modelrouter.auth.security.service.ApiKeyService;
 import org.unreal.modelrouter.monitor.dto.SavingAttributionFacts;
 import org.unreal.modelrouter.monitor.dto.TokenUsageRecordDTO;
 import org.unreal.modelrouter.auth.security.model.JwtAuthentication;
@@ -24,10 +25,24 @@ import java.time.LocalDateTime;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class TokenUsageRecorder {
 
     private final TokenUsageService tokenUsageService;
+    /** AI 助手系统 key 判定（延迟解析避循环依赖；可空=测试/极简上下文）。 */
+    private final ObjectProvider<ApiKeyService> apiKeyServiceProvider;
+
+    /** 测试/极简上下文：无系统 key 概念，普通用量照记。 */
+    public TokenUsageRecorder(final TokenUsageService tokenUsageService) {
+        this(tokenUsageService, null);
+    }
+
+    /** 生产注入：ObjectProvider 延迟解析 ApiKeyService。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public TokenUsageRecorder(final TokenUsageService tokenUsageService,
+                              final ObjectProvider<ApiKeyService> apiKeyServiceProvider) {
+        this.tokenUsageService = tokenUsageService;
+        this.apiKeyServiceProvider = apiKeyServiceProvider;
+    }
 
     /**
      * 异步记录 Token 使用量
@@ -409,6 +424,13 @@ public class TokenUsageRecorder {
             final SavingAttributionFacts attributionFacts) {
 
         try {
+            // AI 助手系统 key 的消耗不写普通 token_usage——企业额外成本在助手侧审计
+            // （AssistantAuditService.metadata.tokens）独立核算，普通账单天然干净。
+            // 判定基于认证主体 apiKeyId + 服务端 metadata.system，不看任何请求头，不可伪造。
+            if (isAssistantSystemKey(apiKeyId)) {
+                log.debug("助手系统 key 用量跳过普通账单记账: apiKeyId={}, tokens={}", apiKeyId, totalTokens);
+                return;
+            }
             final SavingAttributionFacts facts = attributionFacts != null
                     ? attributionFacts : SavingAttributionFacts.EMPTY;
             TokenUsageRecordDTO record = TokenUsageRecordDTO.builder()
@@ -454,6 +476,20 @@ public class TokenUsageRecorder {
                     modelName, totalTokens, serviceType, clientIp);
         } catch (Exception e) {
             log.error("Failed to record token usage for model: {}", modelName, e);
+        }
+    }
+
+    /** 是否 AI 助手系统 key（服务端 metadata.system 判定；无 provider / 异常时按普通用量处理）。 */
+    private boolean isAssistantSystemKey(final String apiKeyId) {
+        if (apiKeyId == null || apiKeyId.isBlank() || apiKeyServiceProvider == null) {
+            return false;
+        }
+        try {
+            final ApiKeyService apiKeyService = apiKeyServiceProvider.getIfAvailable();
+            return apiKeyService != null && apiKeyService.isSystemKey(apiKeyId);
+        } catch (final RuntimeException e) {
+            log.warn("系统 key 判定失败，按普通用量记账: {}", e.toString());
+            return false;
         }
     }
 }

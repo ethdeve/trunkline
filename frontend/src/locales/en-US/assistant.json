@@ -1,0 +1,145 @@
+{
+  "assistant": {
+    "title": "AI Assistant",
+    "open": "Open AI Assistant",
+    "close": "Close AI Assistant",
+    "disabled": "AI Assistant is off. Enable it under Global Config > AI Assistant.",
+    "sidebar": {
+      "subtitle": "Ask how to configure anything — answers include verifiable sources",
+      "welcome": "Hi, I'm the Trunkline assistant. Ask about configuration, troubleshooting or where a feature lives; every answer comes with sources you can check.",
+      "suggestions": {
+        "nonDefault": "Which settings are non-default?",
+        "capabilityFloor": "What happens if I enable the capability floor?",
+        "onboarding": "What should I do first after signing in?",
+        "providerFlow": "What is the full flow to onboard a provider?"
+      },
+      "placeholder": "Ask a question, e.g. should capability-floor be enabled?",
+      "send": "Send",
+      "stop": "Stop generating",
+      "thinking": "Searching and generating…",
+      "regenerate": "Regenerate",
+      "clear": "Clear conversation",
+      "contextHint": "Only the last 1-2 turns are kept to resolve references",
+      "sourceLabel": "Sources",
+      "sourceKey": "Config key",
+      "sourceEntry": "Knowledge entry",
+      "guardrailHint": "Some content was hidden because it failed source validation",
+      "answerBadge": "AI-assisted answer — verify against the sources"
+    },
+    "errors": {
+      "timeout": "AI response timed out. Please try again.",
+      "rateLimit": "Too many requests. Please retry later.",
+      "disabled": "AI Assistant is disabled",
+      "unavailable": "AI service is temporarily unavailable",
+      "interrupted": "AI response was interrupted. Please retry.",
+      "noHit": "This question is not covered by the knowledge base. Try rephrasing or check the docs.",
+      "denied": "Your role cannot view this feature. Contact your administrator or platform operator."
+    },
+    "profile": {
+      "title": "Generate profile with AI",
+      "emptyHint": "No profiles yet — enter a model name to generate a draft",
+      "modelName": "Model name",
+      "modelNamePlaceholder": "e.g. qwen3-max",
+      "generate": "Generate draft",
+      "generating": "Generating draft…",
+      "draftTitle": "AI profile draft (not saved)",
+      "draftHint": "Nothing is written until you confirm. Greyed-out 'unknown' means AI was unsure — fill it in if you know the value.",
+      "edit": "Edit draft",
+      "confirm": "Confirm & save",
+      "cancel": "Cancel",
+      "saving": "Saving…",
+      "saved": "Saved (source: AI generated)",
+      "failedKeep": "The operation failed. Your draft is kept — edit and retry.",
+      "conflict": "This profile was updated by someone else. Your draft is kept.",
+      "viewLatest": "View latest",
+      "overwrite": "Overwrite with my draft",
+      "field": "Field",
+      "value": "Draft value",
+      "current": "Current value",
+      "unknown": "Unknown",
+      "reason": "Change reason",
+      "reasonPlaceholder": "Optional: why this draft was generated",
+      "fields": {
+        "canonicalId": "Canonical ID",
+        "modelId": "Model ID",
+        "vendor": "Vendor",
+        "serviceType": "Service type",
+        "aliases": "Aliases",
+        "strengthsCode": "Coding",
+        "strengthsChinese": "Chinese",
+        "strengthsMath": "Math",
+        "strengthsReasoning": "Reasoning",
+        "useCases": "Use cases",
+        "functionCall": "Function call",
+        "contextWindow": "Context window",
+        "multimodal": "Multimodal",
+        "streaming": "Streaming",
+        "cost": "Cost",
+        "latency": "Latency",
+        "description": "Description"
+      }
+    },
+    "config": {
+      "title": "AI Assistant Settings",
+      "hint": "All settings are hot-reloadable: changes apply immediately without restart. These keys are highly sensitive — AI can only explain them, never modify. Third-party API key is environment-variable only.",
+      "askHere": "Ask AI: how should I set these?",
+      "key": "Config key",
+      "default": "Default",
+      "current": "Current",
+      "explain": "What will change",
+      "keys": {
+        "enabled": {
+          "name": "AI Assistant switch",
+          "desc": "Turning it off hides Q&A and generation entries and disables their APIs; status queries stay available."
+        },
+        "generatorModel": {
+          "name": "Generation/QA model",
+          "desc": "Model actually called by the assistant; pick from chat models integrated via Integration Management (or type a routable model name). Empty falls back by deployment shape."
+        },
+        "fallbackModel": {
+          "name": "Fallback model",
+          "desc": "Fixed fallback when generation model is empty; also picked from integrated models."
+        },
+        "rateLimitPerMin": {
+          "name": "Calls per minute",
+          "desc": "AI tasks allowed per administrator per minute; further calls wait for the window to reset."
+        },
+        "maxOutputTokens": {
+          "name": "Generation output limit",
+          "desc": "Maximum reply length for profiles and drafts — larger is more complete but slower."
+        },
+        "qaMaxOutputTokens": {
+          "name": "Q&A output limit",
+          "desc": "Maximum reply length for questions and explanations."
+        },
+        "timeoutSeconds": {
+          "name": "Timeout (seconds)",
+          "desc": "Calls exceeding this fall back to a friendly message instead of blocking the page."
+        },
+        "loopbackUrl": {
+          "name": "Local gateway URL",
+          "desc": "AI calls models through the local gateway; update this if the private deployment changes ports."
+        },
+        "embeddingModel": {
+          "name": "Semantic retrieval model",
+          "desc": "Empty = semantic retrieval disabled, degraded to anchor+literal retrieval."
+        }
+      },
+      "save": "Save",
+      "saved": "Saved and applied immediately",
+      "saveFailed": "Save failed",
+      "envOnly": "Env only",
+      "noModels": "No provider model integrated yet — the assistant relies on chat models already integrated in the gateway. Add a provider under Integration Management first.",
+      "gotoProviders": "Go to Integration Management",
+      "modelPlaceholder": "Pick an integrated model, or type one",
+      "cost": {
+        "title": "Enterprise usage this month",
+        "tokens": "Tokens used",
+        "tasks": "AI tasks",
+        "amount": "Estimated cost",
+        "unpriced": "Unpriced",
+        "estimatedHint": "Estimated at the model's input unit price, for internal cost accounting only; assistant usage is kept separate from regular bills."
+      }
+    }
+  }
+}

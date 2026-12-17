@@ -98,6 +98,20 @@ public final class AssistantConfigService {
         aCache.clear();
     }
 
+    /**
+     * 远端副本热改广播到达时刷新本副本缓存（由 AssistantConfigChangeBus 调用）。
+     *
+     * <p>多副本 Redis 为事实源，本方法只刷新 TTL 缓存条目以加速；
+     * 单副本本地 override 同样更新，保证广播链路在两种部署形态下都能自洽。</p>
+     */
+    public void refreshFromRemote(final String fullKey, final String value) {
+        if (fullKey == null || !AssistantConfigKeys.BY_FULL_KEY.containsKey(fullKey)) {
+            return;
+        }
+        aCache.put(fullKey, new CacheEntry(value, System.currentTimeMillis()));
+        overrides.put(fullKey, value);
+    }
+
     private Object resolve(final String fullKey) {
         if (multiReplica) {
             final CacheEntry cached = aCache.get(fullKey);

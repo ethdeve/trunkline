@@ -96,6 +96,49 @@ class ModelCapabilityProfileTest {
     }
 
     @Test
+    @DisplayName("source 优先级：persisted > probe > ai > resolver > spi > builtin")
+    void sourcePriorityChain() {
+        // 同一 canonicalId 多来源，findByModelName 必须取最高优先级
+        ModelCapabilityProfileProvider provider = () -> List.of(
+                withSource("m", ModelCapabilityProfile.SOURCE_BUILTIN, "low"),
+                withSource("m", ModelCapabilityProfile.SOURCE_AI, "mid"),
+                withSource("m", ModelCapabilityProfile.SOURCE_PROBE, "high"));
+        ModelCapabilityProfileService service = new ModelCapabilityProfileService(provider);
+        ModelCapabilityProfile picked = service.findByModelName("m").orElseThrow();
+        assertEquals(ModelCapabilityProfile.SOURCE_PROBE, picked.getSource(), "probe 高于 ai");
+
+        // 无 probe/persisted 时 ai 胜出
+        ModelCapabilityProfileProvider provider2 = () -> List.of(
+                withSource("m", ModelCapabilityProfile.SOURCE_BUILTIN, "low"),
+                withSource("m", ModelCapabilityProfile.SOURCE_SPI, "mid"),
+                withSource("m", ModelCapabilityProfile.SOURCE_AI, "high"));
+        assertEquals(ModelCapabilityProfile.SOURCE_AI,
+                new ModelCapabilityProfileService(provider2).findByModelName("m").orElseThrow().getSource(),
+                "ai 高于 spi/builtin");
+    }
+
+    @Test
+    @DisplayName("Composite 去重：ai 源覆盖 builtin 种子")
+    void compositeDedupePrefersAi() {
+        ModelCapabilityProfile builtin = withSource("m", ModelCapabilityProfile.SOURCE_BUILTIN, "low");
+        ModelCapabilityProfile ai = withSource("m", ModelCapabilityProfile.SOURCE_AI, "high");
+        var deduped = CompositeProfileProvider.dedupe(List.of(builtin, ai));
+        assertEquals(1, deduped.size());
+        assertEquals(ModelCapabilityProfile.SOURCE_AI, deduped.get(0).getSource());
+    }
+
+    private static ModelCapabilityProfile withSource(String canonical, String source, String code) {
+        ModelCapabilityProfile p = new ModelCapabilityProfile();
+        p.setCanonicalId(canonical);
+        p.setModelId(canonical);
+        p.setSource(source);
+        ModelCapabilityProfile.Strengths s = new ModelCapabilityProfile.Strengths();
+        s.setCode(code);
+        p.setStrengths(s);
+        return p;
+    }
+
+    @Test
     @DisplayName("vendors / useCases 去重排序")
     void facets() {
         ModelCapabilityProfileProvider provider = () -> List.of(

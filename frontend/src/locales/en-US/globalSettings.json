@@ -7,7 +7,8 @@
       "circuit": "When a model keeps failing",
       "quota": "How usage is counted",
       "misc": "Other",
-      "savings": "Cost savings"
+      "savings": "Cost savings",
+      "assistant": "AI Assistant"
     },
     "hints": {
       "record": {
@@ -33,6 +34,10 @@
       "savings": {
         "affects": "Affects: the gateway default cost-saving path — whether to auto-route to cheaper models, whether a price guard applies on fallback, and whether you can hit a one-click kill switch.",
         "when": "When to change: keep defaults normally. For runaway cost, use One-click stop first; tune thresholds under Operating parameters; items tagged C need a restart."
+      },
+      "assistant": {
+        "affects": "Affects: whether the admin AI assistant is available, which model answers, how many questions per minute, and the timeout. All of these are hot-reloaded.",
+        "when": "When to change: enable it when operators should look up configuration meanings or troubleshoot in plain language. Check that the local gateway works before changing the model or gateway URL. AI can explain these keys but can never change them."
       }
     },
     "pricingAdvanced": {

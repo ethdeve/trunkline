@@ -128,8 +128,9 @@ public class CompositeProfileProvider implements ModelCapabilityProfileProvider 
             return RANK_UNKNOWN;
         }
         return switch (source.toLowerCase()) {
-            case ModelCapabilityProfile.SOURCE_PERSISTED -> 5;
-            case ModelCapabilityProfile.SOURCE_PROBE -> 4;
+            case ModelCapabilityProfile.SOURCE_PERSISTED -> 6;
+            case ModelCapabilityProfile.SOURCE_PROBE -> 5;
+            case ModelCapabilityProfile.SOURCE_AI -> 4;
             case ModelCapabilityProfile.SOURCE_RESOLVER -> 3;
             case ModelCapabilityProfile.SOURCE_SPI -> 2;
             case ModelCapabilityProfile.SOURCE_BUILTIN -> 1;

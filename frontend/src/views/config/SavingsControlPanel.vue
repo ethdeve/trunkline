@@ -24,8 +24,13 @@ import {
   updateSavingsConfig,
   type SavingsConfigItem
 } from '@/api/savingsConfig'
+import { useCopilot } from '@/composables/useCopilot'
 
 const { t, locale } = useI18n()
+
+/** 键旁行内解释入口（A6）：AI 助手总闸开启时才渲染，问题自动带当前键名。 */
+const copilot = useCopilot()
+const canExplain = computed(() => copilot.enabled.value)
 
 const loading = ref(false)
 const allItems = ref<SavingsConfigItem[]>([])
@@ -187,7 +192,13 @@ onMounted(load)
       <p class="card-desc">{{ t('globalSettings.savings.stopLoss.desc') }}</p>
       <div v-for="item in aItems" :key="item.key" class="row">
         <div class="row-label">
-          <div class="row-name">{{ displayName(item.key) }}</div>
+          <div class="row-name">
+            {{ displayName(item.key) }}
+            <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
+              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              {{ t('assistant.config.explain') }}
+            </el-button>
+          </div>
           <div v-if="descFor(item.key)" class="row-desc">{{ descFor(item.key) }}</div>
           <div class="row-key">{{ item.key }}</div>
         </div>
@@ -230,7 +241,13 @@ onMounted(load)
       <p class="card-desc">{{ t('globalSettings.savings.ops.desc') }}</p>
       <div v-for="item in bItems" :key="item.key" class="row">
         <div class="row-label">
-          <div class="row-name">{{ displayName(item.key) }}</div>
+          <div class="row-name">
+            {{ displayName(item.key) }}
+            <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
+              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              {{ t('assistant.config.explain') }}
+            </el-button>
+          </div>
           <div v-if="descFor(item.key)" class="row-desc">{{ descFor(item.key) }}</div>
           <div class="row-key">{{ item.key }}</div>
         </div>
@@ -260,6 +277,10 @@ onMounted(load)
         <div v-for="item in cItems" :key="item.key" class="cold-item">
           <div class="cold-text">
             <span class="cold-name">{{ displayName(item.key) }}</span>
+            <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
+              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              {{ t('assistant.config.explain') }}
+            </el-button>
             <span v-if="descFor(item.key)" class="cold-desc">{{ descFor(item.key) }}</span>
             <span class="cold-key">{{ item.key }}</span>
           </div>
@@ -356,5 +377,12 @@ onMounted(load)
   font-size: 11px;
   font-family: monospace;
   color: var(--el-text-color-secondary);
+}
+.row-explain {
+  margin-left: 6px;
+  height: auto;
+  padding: 0;
+  font-size: 11px;
+  vertical-align: baseline;
 }
 </style>

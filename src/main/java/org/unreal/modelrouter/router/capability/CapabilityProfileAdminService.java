@@ -77,9 +77,20 @@ public class CapabilityProfileAdminService implements ApplicationRunner {
         return list;
     }
 
-    /** 新增或整条更新（version 乐观锁；包含软删行时可复活）。 */
+    /** 新增或整条更新（version 乐观锁；包含软删行时可复活）。source 服务端裁决为 persisted。 */
     @Transactional
     public ProfileAdminView save(final ProfileUpsertRequest request, final String operator) {
+        return saveWithSource(request, operator, ModelCapabilityProfile.SOURCE_PERSISTED);
+    }
+
+    /**
+     * A2 画像生成确认入库：走与 PUT 完全相同的白名单校验/乐观锁/审计/广播链路，
+     * 仅 source 由服务端裁决为入参（persisted=人工 / ai=AI 生成），客户端不可绕过。
+     */
+    @Transactional
+    public ProfileAdminView saveWithSource(final ProfileUpsertRequest request, final String operator,
+                                           final String source) {
+        ProfileValidator.validate(request);
         final String id = requireText(request.getCanonicalId(), "canonicalId");
         final Optional<ModelCapabilityProfileEntity> existing = repository.findByCanonicalId(id);
         final ModelCapabilityProfileEntity entity = existing.orElseGet(ModelCapabilityProfileEntity::new);
@@ -101,7 +112,7 @@ public class CapabilityProfileAdminService implements ApplicationRunner {
         entity.setCost(request.getCost());
         entity.setLatency(request.getLatency());
         entity.setDescription(request.getDescription());
-        entity.setSource(ModelCapabilityProfile.SOURCE_PERSISTED); // 服务端裁决
+        entity.setSource(source == null ? ModelCapabilityProfile.SOURCE_PERSISTED : source); // 服务端裁决
         entity.setReason(request.getReason());
         entity.setVersion(existing.map(e -> e.getVersion() == null ? 0L : e.getVersion() + 1).orElse(0L));
         entity.setEnabled(true); // 软删行经 PUT 复活

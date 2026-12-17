@@ -1,0 +1,247 @@
+/*
+ * Copyright (c) 2026 Trunkline Team. All Rights Reserved.
+ */
+
+package org.unreal.modelrouter.assistant.llm;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.unreal.modelrouter.assistant.config.AssistantConfigKeys;
+import org.unreal.modelrouter.assistant.config.AssistantConfigService;
+import org.unreal.modelrouter.assistant.config.AssistantSystemKeyService;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * AI 助手 LLM 客户端（方案 §3.2）——走自家网关 loopback（dogfooding）。
+ *
+ * <p>凭证由 {@link AssistantCredentialResolver} 从服务端系统 key 解密取回（真实过
+ * {@code validateApiKey}），不再依赖环境变量；内部身份经 {@code X-Assistant-Actor}
+ * 传递（服务端从 principal 生成，防伪造）。可用模型来自接入管理（已接入厂商），
+ * 助手不直连第三方端点——厂商接入/凭证统一由接入管理负责。</p>
+ *
+ * <p><b>响应式纪律</b>：WebClient 全链路，禁止 block()；超时由上层 fail-soft。
+ * base-url / model 每次调用都重读配置，配合配置热改即时生效、无需重启。</p>
+ *
+ * @author Trunkline Team
+ */
+@Slf4j
+@Service
+public final class AssistantLlmClient {
+
+    /**
+     * 旧环境变量名（v3.4 起不再依赖，保留常量仅为部署脚本/历史测试兼容）。
+     *
+     * @deprecated 系统 key 由 {@link AssistantCredentialResolver} 从服务端解密取回
+     */
+    @Deprecated
+    public static final String API_KEY_ENV = "TRUNKLINE_ASSISTANT_API_KEY";
+
+    private final AssistantConfigService config;
+    private final ObjectMapper mapper;
+    private final String serverPort;
+    private final AssistantCredentialResolver credentialResolver;
+    private final AssistantSystemKeyService systemKeyService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AssistantLlmClient(final AssistantConfigService config,
+                              final ObjectMapper mapper,
+                              @Value("${server.port:8080}") final String serverPort,
+                              final AssistantCredentialResolver credentialResolver,
+                              final AssistantSystemKeyService systemKeyService) {
+        this.config = config;
+        this.mapper = mapper;
+        this.serverPort = serverPort;
+        this.credentialResolver = credentialResolver;
+        this.systemKeyService = systemKeyService;
+    }
+
+    /** 兼容测试/极简上下文：无凭证解析器时仅纯逻辑可用（isAvailable=false）。 */
+    AssistantLlmClient(final AssistantConfigService config, final ObjectMapper mapper, final String serverPort) {
+        this(config, mapper, serverPort, null, null);
+    }
+
+    /** 凭证是否就绪（系统 key 不存在/未启用时降级）。 */
+    public boolean isAvailable() {
+        try {
+            final String key = apiKey();
+            return key != null && !key.isBlank();
+        } catch (final RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** 补全结果：全文 + 网关回执的真实 tokens（usage.total_tokens，缺失为 0）。 */
+    public record Completion(String text, int totalTokens) {
+    }
+
+    /** 非流式补全：返回全文与真实 tokens；失败由上层降级。 */
+    public Mono<Completion> complete(final List<Map<String, String>> messages,
+                                     final int maxTokens, final String actorId) {
+        return ensureCredential()
+                .flatMap(key -> {
+                    final Map<String, Object> body = buildBody(messages, maxTokens, false);
+                    return client().post()
+                            .uri("/v1/chat/completions")
+                            .headers(h -> applyHeaders(h, actorId, key))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .retrieve()
+                            .bodyToMono(String.class)
+                            .timeout(Duration.ofSeconds(timeoutSeconds()))
+                            .map(resp -> new Completion(extractContent(resp), extractTotalTokens(resp)));
+                })
+                .doOnError(e -> log.warn("AI 补全失败，降级: {}", e.toString()));
+    }
+
+    /**
+     * 流式补全：返回逐 chunk 的 delta 文本（原生 SSE），上层做 chunk 级 guardrail。
+     * chunk 的解析交给 retrieve() 后的 bodyToFlux(String)，网关 stream=true 返回逐帧 data。
+     */
+    public Flux<String> stream(final List<Map<String, String>> messages,
+                               final int maxTokens, final String actorId) {
+        return ensureCredential()
+                .flatMapMany(key -> {
+                    final Map<String, Object> body = buildBody(messages, maxTokens, true);
+                    return client().post()
+                            .uri("/v1/chat/completions")
+                            .headers(h -> applyHeaders(h, actorId, key))
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .retrieve()
+                            .bodyToFlux(String.class)
+                            .timeout(Duration.ofSeconds(timeoutSeconds()))
+                            .map(this::extractDelta)
+                            .filter(s -> !s.isEmpty());
+                })
+                .doOnError(e -> log.warn("AI 流式补全失败，降级: {}", e.toString()));
+    }
+
+    /**
+     * 确保系统 key 存在并取回明文（响应式）：先幂等 ensure，再从权威对象解密。
+     * 任何失败转 {@link LlmUnavailable}，由编排层 fail-soft 降级。
+     */
+    private Mono<String> ensureCredential() {
+        return systemKeyService.ensureSystemKey()
+                .flatMap(keyId -> {
+                    try {
+                        return Mono.just(credentialResolver.resolve(keyId));
+                    } catch (final AssistantCredentialResolver.CredentialUnavailable e) {
+                        return Mono.error(new LlmUnavailable("LLM 系统凭证未就绪: " + e.getMessage()));
+                    }
+                });
+    }
+
+    /** 每次调用新建 client 并重读 base-url，使配置热改即时生效。 */
+    private WebClient client() {
+        return WebClient.builder().baseUrl(resolveBaseUrl()).build();
+    }
+
+    /** loopback-url 占位符按实际端口替换，不硬编码 8080。 */
+    String resolveBaseUrl() {
+        final String raw = config.get(AssistantConfigKeys.LOOPBACK_URL);
+        return raw.replace("${server.port:8080}", serverPort)
+                .replace("${server.port}", serverPort);
+    }
+
+    /** generator-model 留空直接用 fallback-model（诚实降级）。 */
+    public String resolveModel() {
+        final String generator = config.get(AssistantConfigKeys.GENERATOR_MODEL);
+        if (generator != null && !generator.isBlank()) {
+            return generator;
+        }
+        return config.get(AssistantConfigKeys.FALLBACK_MODEL);
+    }
+
+    private Map<String, Object> buildBody(final List<Map<String, String>> messages,
+                                          final int maxTokens, final boolean stream) {
+        final Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", resolveModel());
+        body.put("messages", messages);
+        body.put("stream", stream);
+        body.put("max_tokens", maxTokens);
+        body.put("temperature", 0.3d);
+        return body;
+    }
+
+    /** 真实身份 Bearer + actor（不靠任何可伪造的豁免头）。 */
+    private void applyHeaders(final HttpHeaders h, final String actorId, final String key) {
+        h.set(HttpHeaders.AUTHORIZATION, "Bearer " + key);
+        h.set("X-Assistant-Actor", actorId == null ? "unknown" : actorId);
+    }
+
+    /** 凭证取自服务端系统 key（权威对象解密）；供 isAvailable 同步探测。 */
+    private String apiKey() {
+        try {
+            return credentialResolver.resolve(AssistantSystemKeyService.SYSTEM_KEY_ID);
+        } catch (final AssistantCredentialResolver.CredentialUnavailable e) {
+            throw new IllegalStateException(e.getMessage());
+        }
+    }
+
+    private int timeoutSeconds() {
+        return config.getInt(AssistantConfigKeys.TIMEOUT_SECONDS);
+    }
+
+    private String extractContent(final String response) {
+        try {
+            final JsonNode root = mapper.readTree(response);
+            final JsonNode content = root.path("choices").path(0).path("message").path("content");
+            return content.isMissingNode() ? "" : content.asText();
+        } catch (final Exception e) {
+            log.warn("AI 响应解析失败: {}", e.toString());
+            return "";
+        }
+    }
+
+    /** 提取网关回执的真实消耗 tokens（usage.total_tokens；缺失/异常为 0）。 */
+    int extractTotalTokens(final String response) {
+        try {
+            return mapper.readTree(response).path("usage").path("total_tokens").asInt(0);
+        } catch (final Exception e) {
+            return 0;
+        }
+    }
+
+    /** 流式无 usage 回执（未开 include_usage），按字符数粗估（中文≈2字符/词元），成本页标注估算。 */
+    public static int estimateTokens(final String text) {
+        return text == null || text.isEmpty() ? 0 : Math.max(1, text.length() / 2);
+    }
+
+    private String extractDelta(final String sseFrame) {
+        try {
+            String data = sseFrame;
+            if (data.startsWith("data:")) {
+                data = data.substring(5).trim();
+            }
+            data = data.trim();
+            if (data.isEmpty() || "[DONE]".equals(data)) {
+                return "";
+            }
+            final JsonNode root = mapper.readTree(data);
+            final JsonNode delta = root.path("choices").path(0).path("delta").path("content");
+            return delta.isMissingNode() ? "" : delta.asText();
+        } catch (final Exception e) {
+            return "";
+        }
+    }
+
+    /** AI 层不可用信号（凭证缺失/未配置）——由编排层转兜底文案。 */
+    public static final class LlmUnavailable extends RuntimeException {
+        public LlmUnavailable(final String message) {
+            super(message);
+        }
+    }
+}

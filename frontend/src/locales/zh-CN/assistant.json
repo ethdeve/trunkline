@@ -1,0 +1,145 @@
+{
+  "assistant": {
+    "title": "AI 助手",
+    "open": "打开 AI 助手",
+    "close": "收起 AI 助手",
+    "disabled": "AI 助手已关闭，可在「全局配置 → AI 助手」开启",
+    "sidebar": {
+      "subtitle": "配置怎么用、为什么这么配，直接问",
+      "welcome": "你好，我是 Trunkline 助手。配置含义、排障思路、功能路径都可以问我，回答会附可核对的出处。",
+      "suggestions": {
+        "nonDefault": "当前哪些配置非默认？",
+        "capabilityFloor": "模型能力下限开关改了会怎样？",
+        "onboarding": "登录后第一步做什么？",
+        "providerFlow": "接入新厂商的完整流程是什么？"
+      },
+      "placeholder": "输入问题，例如：capability-floor 该不该开？",
+      "send": "发送",
+      "stop": "停止生成",
+      "thinking": "正在检索并生成…",
+      "regenerate": "重新生成",
+      "clear": "清空对话",
+      "contextHint": "仅保留最近 1-2 轮对话用于理解指代",
+      "sourceLabel": "出处",
+      "sourceKey": "配置键",
+      "sourceEntry": "知识条目",
+      "guardrailHint": "部分内容未通过校验，已隐藏可疑引用",
+      "answerBadge": "AI 辅助回答，请结合出处核对"
+    },
+    "errors": {
+      "timeout": "AI 响应超时，请稍后重试",
+      "rateLimit": "操作过于频繁，请稍后重试",
+      "disabled": "AI 助手已关闭",
+      "unavailable": "AI 服务暂时不可用",
+      "interrupted": "AI 响应中断，请重试",
+      "noHit": "知识库未覆盖该问题，换个说法或到「帮助中心」查文档",
+      "denied": "该功能点你的角色无权查看，如需办理请联系对应管理员或平台运维方"
+    },
+    "profile": {
+      "title": "AI 一键生成画像",
+      "emptyHint": "暂无画像，输入模型名让 AI 先生成一份草稿",
+      "modelName": "模型名",
+      "modelNamePlaceholder": "例如 qwen3-max",
+      "generate": "AI 生成草稿",
+      "generating": "正在生成草稿…",
+      "draftTitle": "AI 画像草稿（未入库）",
+      "draftHint": "确认前不会写入画像库；灰色的 unknown 表示 AI 不确定，可手动补全。",
+      "edit": "编辑草稿",
+      "confirm": "确认入库",
+      "cancel": "取消",
+      "saving": "正在入库…",
+      "saved": "已入库（来源：AI 生成）",
+      "failedKeep": "操作失败，草稿已保留，可修改后重试",
+      "conflict": "该画像已被他人更新，草稿已保留",
+      "viewLatest": "查看最新值",
+      "overwrite": "用我的草稿覆盖",
+      "field": "字段",
+      "value": "草稿值",
+      "current": "当前值",
+      "unknown": "不确定（unknown）",
+      "reason": "变更原因",
+      "reasonPlaceholder": "可选：说明生成依据",
+      "fields": {
+        "canonicalId": "规范 ID",
+        "modelId": "模型 ID",
+        "vendor": "厂商",
+        "serviceType": "服务类型",
+        "aliases": "别名",
+        "strengthsCode": "代码能力",
+        "strengthsChinese": "中文能力",
+        "strengthsMath": "数学能力",
+        "strengthsReasoning": "推理能力",
+        "useCases": "适用场景",
+        "functionCall": "函数调用",
+        "contextWindow": "上下文长度",
+        "multimodal": "多模态",
+        "streaming": "流式输出",
+        "cost": "成本",
+        "latency": "延迟",
+        "description": "说明"
+      }
+    },
+    "config": {
+      "title": "AI 助手配置",
+      "hint": "全部配置项均为热改，保存后立即生效、无需重启。这些键属于高敏感设置，AI 只能解释、不能代为修改；第三方 API key 只接受环境变量注入。",
+      "askHere": "问 AI：这些配置该怎么设？",
+      "key": "配置键",
+      "default": "默认值",
+      "current": "当前值",
+      "explain": "改它会怎样",
+      "keys": {
+        "enabled": {
+          "name": "AI 助手总闸",
+          "desc": "关闭后问答与生成入口隐藏、相关接口不可用；状态查询保持可用。"
+        },
+        "generatorModel": {
+          "name": "生成/问答模型",
+          "desc": "AI 助手实际调用的模型，从接入管理已接入的 chat 模型中选择（也可手动输入网关可路由的模型名）；留空按形态降级。"
+        },
+        "fallbackModel": {
+          "name": "兜底模型",
+          "desc": "生成模型留空时的固定回落模型，同样从接入管理的可用模型中选择。"
+        },
+        "rateLimitPerMin": {
+          "name": "每分钟调用上限",
+          "desc": "每位管理员每分钟可发起的 AI 任务数，超出后需等窗口过去。"
+        },
+        "maxOutputTokens": {
+          "name": "生成输出上限",
+          "desc": "画像/草稿生成单次回复的长度上限，越大越完整但越慢。"
+        },
+        "qaMaxOutputTokens": {
+          "name": "问答输出上限",
+          "desc": "问答与解释单次回复的长度上限。"
+        },
+        "timeoutSeconds": {
+          "name": "调用超时（秒）",
+          "desc": "超过该时间未返回即降级为友好提示，不阻塞页面。"
+        },
+        "loopbackUrl": {
+          "name": "自家网关地址",
+          "desc": "AI 通过本机网关调用模型；私有化改端口时需同步修改。"
+        },
+        "embeddingModel": {
+          "name": "语义检索模型",
+          "desc": "留空=不启用语义检索，降级为锚点+字面检索。"
+        }
+      },
+      "save": "保存",
+      "saved": "已保存并即时生效",
+      "saveFailed": "保存失败",
+      "envOnly": "仅环境变量",
+      "noModels": "尚未接入任何厂商模型——AI 助手依赖网关内已接入的 chat 模型。请先到「接入管理」添加厂商并配置模型。",
+      "gotoProviders": "去接入管理添加厂商",
+      "modelPlaceholder": "从已接入模型中选择，或手动输入",
+      "cost": {
+        "title": "本月企业消耗",
+        "tokens": "调用 token",
+        "tasks": "AI 任务数",
+        "amount": "估算费用",
+        "unpriced": "待定价",
+        "estimatedHint": "按模型输入单价估算，仅供内部成本核算；助手消耗已与普通账单分开。"
+      }
+    }
+  }
+}
