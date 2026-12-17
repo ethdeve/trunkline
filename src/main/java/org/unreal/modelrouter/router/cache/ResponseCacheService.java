@@ -1,14 +1,22 @@
 package org.unreal.modelrouter.router.cache;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.common.dto.ChatDTO;
 import org.unreal.modelrouter.common.dto.EmbeddingDTO;
 import org.unreal.modelrouter.common.dto.RerankDTO;
+import org.unreal.modelrouter.common.util.JacksonHelper;
 import org.unreal.modelrouter.config.core.ResponseCacheProperties;
 import org.unreal.modelrouter.monitor.monitoring.collector.MetricsCollector;
+import org.unreal.modelrouter.persistence.store.RuntimeConfigStore;
 import org.unreal.modelrouter.router.model.ModelServiceRegistry.ServiceType;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -30,6 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * @author JAiRouter Team
  */
+@Slf4j
 @Service
 public class ResponseCacheService {
 
@@ -38,9 +47,13 @@ public class ResponseCacheService {
     /** TTL 合理上界（秒，7 天） */
     private static final long TTL_MAX_SECONDS = 604_800;
 
+    private static final ObjectMapper MAPPER = JacksonHelper.getObjectMapper();
+
     private final CacheStore cacheStore;
     private final ResponseCacheProperties properties;
     private final MetricsCollector metricsCollector;
+    /** DB 兜底层（生产注入；测试用 3 参构造时为 null，跳过持久化保持原语义）。 */
+    private final RuntimeConfigStore store;
 
     /** 线程安全的启动累计命中计数 */
     private final AtomicLong hits = new AtomicLong(0);
@@ -48,19 +61,65 @@ public class ResponseCacheService {
     private final AtomicLong misses = new AtomicLong(0);
 
     /**
-     * 构造函数.
-     *
-     * @param cacheStore 缓存存储
-     * @param properties 响应缓存配置
-     * @param metricsCollector 指标收集器（可选，监控关闭时为 null）
+     * 构造函数（测试用：无 DB 兜底层，热改只动 bean）.
      */
     public ResponseCacheService(
             final CacheStore cacheStore,
             final ResponseCacheProperties properties,
-            @Autowired(required = false) final MetricsCollector metricsCollector) {
+            final MetricsCollector metricsCollector) {
+        this(cacheStore, properties, metricsCollector, null);
+    }
+
+    /** 构造函数（生产：注入 DB 兜底层 V20）。 */
+    @Autowired
+    public ResponseCacheService(
+            final CacheStore cacheStore,
+            final ResponseCacheProperties properties,
+            @Autowired(required = false) final MetricsCollector metricsCollector,
+            final RuntimeConfigStore store) {
         this.cacheStore = cacheStore;
         this.properties = properties;
         this.metricsCollector = metricsCollector;
+        this.store = store;
+    }
+
+    /**
+     * 启动后回放 DB 快照到 properties（fail-soft，不阻断启动）。只覆盖快照中存在的字段。
+     *
+     * <p>R4：{@code ttlSeconds} 与 {@code ttl} 双写进快照、回放也双写——{@code effectiveTtl()}
+     * 以 ttlSeconds 优先，只回放其一会被静态配置覆盖导致热改失效。</p>
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void loadFromDb() {
+        if (store == null) {
+            return;
+        }
+        try {
+            final String raw = store.loadAll().get(RuntimeConfigStore.RESPONSE_CACHE_HOT);
+            if (raw == null || raw.isBlank()) {
+                return;
+            }
+            final JsonNode node = MAPPER.readTree(raw);
+            final JsonNode enabled = node.get("enabled");
+            if (enabled != null && !enabled.isNull()) {
+                properties.setEnabled(enabled.booleanValue());
+            }
+            final JsonNode skip = node.get("skipStreaming");
+            if (skip != null && !skip.isNull()) {
+                properties.setSkipStreaming(skip.booleanValue());
+            }
+            final JsonNode deterministic = node.get("onlyDeterministic");
+            if (deterministic != null && !deterministic.isNull()) {
+                properties.setOnlyDeterministic(deterministic.booleanValue());
+            }
+            final JsonNode ttlSeconds = node.get("ttlSeconds");
+            if (ttlSeconds != null && !ttlSeconds.isNull()) {
+                properties.setTtlSeconds(ttlSeconds.longValue());
+                properties.setTtl(Duration.ofSeconds(ttlSeconds.longValue()));
+            }
+        } catch (final Exception e) {
+            log.warn("响应缓存配置 DB 回放失败，保持静态默认: {}", e.toString());
+        }
     }
 
     /**
@@ -304,27 +363,50 @@ public class ResponseCacheService {
                 && onlyDeterministic == null && ttlSeconds == null) {
             throw new IllegalArgumentException("至少需要指定一个配置参数");
         }
+        if (ttlSeconds != null && (ttlSeconds < TTL_MIN_SECONDS || ttlSeconds > TTL_MAX_SECONDS)) {
+            throw new IllegalArgumentException(
+                    "ttlSeconds 超出范围 [" + TTL_MIN_SECONDS + ", " + TTL_MAX_SECONDS + "]: " + ttlSeconds);
+        }
 
-        if (ttlSeconds != null) {
-            if (ttlSeconds < TTL_MIN_SECONDS || ttlSeconds > TTL_MAX_SECONDS) {
-                throw new IllegalArgumentException(
-                        "ttlSeconds 超出范围 [" + TTL_MIN_SECONDS + ", " + TTL_MAX_SECONDS + "]: " + ttlSeconds);
+        // ① 校验完成 → ② 合并目标快照（请求非 null 字段覆盖 bean 现值）
+        // R4：ttl/ttlSeconds 双写——effectiveTtl() 以 ttlSeconds 优先，只写其一会被静态配置覆盖。
+        final Map<String, Object> target = new LinkedHashMap<>();
+        final Long mergedTtlSeconds = ttlSeconds != null ? ttlSeconds : properties.getTtlSeconds();
+        target.put("enabled", enabled != null ? enabled : properties.isEnabled());
+        target.put("skipStreaming", skipStreaming != null ? skipStreaming : properties.isSkipStreaming());
+        target.put("onlyDeterministic",
+                onlyDeterministic != null ? onlyDeterministic : properties.isOnlyDeterministic());
+        target.put("ttlSeconds", mergedTtlSeconds);
+
+        // ③ 写 DB（失败抛 ApiException → bean 未动、无半态）→ ④ 应用 bean
+        if (store != null) {
+            try {
+                store.save(RuntimeConfigStore.RESPONSE_CACHE_HOT, MAPPER.writeValueAsString(target), null);
+            } catch (final IOException e) {
+                throw new IllegalStateException("响应缓存配置快照序列化失败", e);
             }
-            // T1.5: 双写 ttl 与 ttlSeconds——effectiveTtl() 以 ttlSeconds 优先，
-            // 只写 ttl 会被静态配置值覆盖导致热改失效
-            properties.setTtl(Duration.ofSeconds(ttlSeconds));
-            properties.setTtlSeconds(ttlSeconds);
         }
-        if (enabled != null) {
-            properties.setEnabled(enabled);
-        }
-        if (skipStreaming != null) {
-            properties.setSkipStreaming(skipStreaming);
-        }
-        if (onlyDeterministic != null) {
-            properties.setOnlyDeterministic(onlyDeterministic);
-        }
-
+        applyTarget(target, ttlSeconds != null);
         return snapshot();
+    }
+
+    /**
+     * 应用目标快照到 bean。
+     *
+     * @param target        合并后的目标值
+     * @param ttlWasGiven   本次请求是否显式给了 ttlSeconds——仅当给出时才双写 ttl/ttlSeconds，
+     *                      否则保持「ttlSeconds=null 沿用静态 ttl」语义（T1.5）
+     */
+    private void applyTarget(final Map<String, Object> target, final boolean ttlWasGiven) {
+        properties.setEnabled((Boolean) target.get("enabled"));
+        properties.setSkipStreaming((Boolean) target.get("skipStreaming"));
+        properties.setOnlyDeterministic((Boolean) target.get("onlyDeterministic"));
+        if (ttlWasGiven) {
+            final Long seconds = (Long) target.get("ttlSeconds");
+            if (seconds != null) {
+                properties.setTtl(Duration.ofSeconds(seconds));
+                properties.setTtlSeconds(seconds);
+            }
+        }
     }
 }

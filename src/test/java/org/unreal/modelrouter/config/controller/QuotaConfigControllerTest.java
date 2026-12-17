@@ -14,6 +14,7 @@ import org.unreal.modelrouter.common.controller.response.RouterResponse;
 import org.unreal.modelrouter.common.util.JacksonHelper;
 import org.unreal.modelrouter.persistence.jpa.entity.QuotaLedgerEntity;
 import org.unreal.modelrouter.persistence.jpa.repository.QuotaLedgerRepository;
+import org.unreal.modelrouter.persistence.store.RuntimeConfigStore;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -31,6 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * {@link QuotaConfigController} 端到端测试.
@@ -50,6 +54,7 @@ class QuotaConfigControllerTest {
 
     private QuotaProperties quotaProperties;
     private QuotaLedgerService ledgerService;
+    private RuntimeConfigStore store;
     private QuotaConfigController controller;
 
     @BeforeEach
@@ -57,7 +62,9 @@ class QuotaConfigControllerTest {
         quotaProperties = new QuotaProperties();
         quotaProperties.setEnabled(false);
         ledgerService = createLocalLedgerService(quotaProperties);
-        controller = new QuotaConfigController(quotaProperties, ledgerService);
+        store = mock(RuntimeConfigStore.class);
+        when(store.loadAll()).thenReturn(Map.of());
+        controller = new QuotaConfigController(quotaProperties, ledgerService, store);
     }
 
     @Test
@@ -195,6 +202,30 @@ class QuotaConfigControllerTest {
         putOk("{\"enabled\": true}");
         body = getOk();
         assertEquals("local", body.get("backendName"));
+    }
+
+    @Test
+    @DisplayName("PUT 热改写 DB 兜底快照（quota.hot）")
+    void putPersistsDbSnapshot() throws Exception {
+        putOk("{\"enabled\": true, \"failOpen\": false}");
+        verify(store).save(org.mockito.ArgumentMatchers.eq(RuntimeConfigStore.QUOTA_HOT),
+                org.mockito.ArgumentMatchers.contains("\"enabled\":true"),
+                org.mockito.ArgumentMatchers.isNull());
+    }
+
+    @Test
+    @DisplayName("启动回放 DB 快照：逐字段恢复热改值")
+    void loadFromDbRestoresHotFields() throws Exception {
+        final String snap = "{\"enabled\":true,\"failOpen\":false,\"userScopeEnabled\":true,"
+                + "\"windows\":[\"MINUTE\",\"HOUR\"]}";
+        when(store.loadAll()).thenReturn(Map.of(RuntimeConfigStore.QUOTA_HOT, snap));
+
+        controller.loadFromDb();
+
+        assertTrue(quotaProperties.isEnabled());
+        assertFalse(quotaProperties.isFailOpen());
+        assertTrue(quotaProperties.isUserScopeEnabled());
+        assertEquals(2, quotaProperties.enabledWindows().size());
     }
 
     @Test

@@ -273,7 +273,11 @@ public final class AssistantController {
         }
 
         try {
-            config.set(key, value);
+            config.set(key, value, actor(authentication).id());
+        } catch (final ApiException e) {
+            // DB 兜底层白名单拒绝/持久化失败：原样放行，保文案 + resolveStatus 状态码，
+            // 不依赖全局兜底链路改写语义（D4/R13）。
+            return Mono.error(e);
         } catch (final IllegalStateException e) {
             if ("REDIS_UNAVAILABLE".equals(e.getMessage())) {
                 return Mono.error(ApiException.of("REDIS_UNAVAILABLE",

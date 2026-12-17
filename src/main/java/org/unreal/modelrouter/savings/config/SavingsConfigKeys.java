@@ -33,7 +33,7 @@ public final class SavingsConfigKeys {
     /** #47 能力下限总闸（S1 能力下限 + S5 目标校验；A 类热改）。 */
     public static final ConfigKey CAPABILITY_FLOOR_ENABLED = key("capability-floor.enabled", Tier.A, false);
 
-    // ===== B 类（运营参数，热改；重启回落 yml） =====
+    // ===== B 类（运营参数，热改；重启回落 DB 基线，无基线回落 yml） =====
     /** #2 语义缓存高阈值。 */
     public static final ConfigKey CACHE_SEMANTIC_THRESHOLD_HIGH = key("cache.semantic.threshold-high", Tier.B, false);
     /** #3 语义缓存低阈值。 */

@@ -115,7 +115,10 @@ public final class SavingsConfigController {
         }
 
         try {
-            configService.set(fullKey, normalizeValue(key, request.value));
+            configService.set(fullKey, normalizeValue(key, request.value), null);
+        } catch (final ApiException e) {
+            // DB 兜底层白名单拒绝/持久化失败：原样放行，不吞不改写（R13）。
+            return Mono.error(e);
         } catch (final IllegalStateException e) {
             final String code = e.getMessage();
             if ("CLUSTER_EVENTS_DISABLED".equals(code)) {

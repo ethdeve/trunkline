@@ -2,14 +2,21 @@ package org.unreal.modelrouter.savings.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.persistence.store.RuntimeConfigStore;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys.ConfigKey;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys.Tier;
 
 import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -50,19 +57,59 @@ public final class SavingsConfigService {
     /** A 类本地缓存：fullKey → (值, 写入时刻_ms)。 */
     private final ConcurrentHashMap<String, CacheEntry> aCache = new ConcurrentHashMap<>();
 
+    private final RuntimeConfigStore store;
+
+    /** 多副本 DB 持久基线（启动加载 + 本机写/广播同步），纯内存，A 类 Redis miss 兜底。 */
+    private final Map<String, String> dbBaseline = new ConcurrentHashMap<>();
+
+    /** 已懒读过 DB 的键（每键至多一次）。 */
+    private final Set<String> lazyDbLoaded = ConcurrentHashMap.newKeySet();
+
+    @Autowired
     public SavingsConfigService(final SavingsProperties properties,
                                 final SavingsRuntimeOverride overrides,
                                 final ObjectProvider<StringRedisTemplate> redisTemplateProvider,
                                 @Value("${trunkline.cluster.replicas:1}") final int replicas,
                                 @Value("${trunkline.cluster.events.enabled:false}")
-                                final boolean clusterEventsEnabled) {
+                                final boolean clusterEventsEnabled,
+                                final RuntimeConfigStore store) {
         this.properties = properties;
         this.overrides = overrides;
         this.redisTemplateProvider = redisTemplateProvider;
         this.clusterEventsEnabled = clusterEventsEnabled;
+        this.store = store;
         // replicas 已由 prod overlay 的 ${TRUNKLINE_REPLICAS:1} 解析；K8s 环境探测兜底。
         this.multiReplica = org.unreal.modelrouter.common.cluster.MultiReplicaSharedStateGate
                 .detectMultiReplica(replicas, System.getenv());
+    }
+
+    /**
+     * 启动后从 DB 兜底层加载本域 A/B 热改值（fail-soft，不阻断启动）。
+     *
+     * <p>单副本灌入 {@link SavingsRuntimeOverride}；多副本 A 类灌入进程级 dbBaseline
+     * （Redis 事实源不变），B 类仍灌 overrides（B 类所有形态都走本地覆盖）。</p>
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void loadFromDb() {
+        if (store == null) {
+            return;
+        }
+        try {
+            for (final Map.Entry<String, String> row : store.loadAll().entrySet()) {
+                final String key = row.getKey();
+                if (!key.startsWith(RuntimeConfigStore.SAVINGS_PREFIX)) {
+                    continue;
+                }
+                final ConfigKey meta = SavingsConfigKeys.BY_FULL_KEY.get(key);
+                if (multiReplica && meta != null && meta.tier() == Tier.A) {
+                    dbBaseline.put(key, row.getValue());
+                } else {
+                    overrides.put(key, row.getValue());
+                }
+            }
+        } catch (final RuntimeException e) {
+            log.warn("节降配置 DB 兜底加载失败，保持静态默认: {}", e.toString());
+        }
     }
 
     // ========== 统一读入口 ==========
@@ -125,21 +172,60 @@ public final class SavingsConfigService {
      * {@link IllegalStateException("CLUSTER_EVENTS_DISABLED")}，由 controller 转 409。
      */
     public void set(final String fullKey, final Object value) {
+        set(fullKey, value, null);
+    }
+
+    /**
+     * 写 A/B 类键（带操作者，用于 DB 兜底行 updated_by）。
+     *
+     * <p>单副本：先 DB 后内存（D1）；多副本 A 类：Redis 在前 DB 在后（D3，DB 失败 warn）；
+     * B 类所有形态：先 DB 后写 overrides。</p>
+     */
+    public void set(final String fullKey, final Object value, final String updatedBy) {
         final ConfigKey key = requireKey(fullKey);
         if (key.tier() == Tier.C) {
             throw new IllegalArgumentException("IMMUTABLE_AT_RUNTIME");
         }
+        final String text = String.valueOf(value);
         if (key.tier() == Tier.A) {
-            setAKey(key, value);
+            setAKey(key, text, updatedBy);
         } else {
+            if (store != null) {
+                store.save(fullKey, text, updatedBy);
+            }
             overrides.put(fullKey, value);
         }
     }
 
-    /** 清空运行时覆盖（回滚点）。 */
+    /** 清空运行时覆盖（回滚点）：同步清 DB 行与多副本基线。 */
     public void clearOverrides() {
         overrides.clear();
         aCache.clear();
+        dbBaseline.clear();
+        lazyDbLoaded.clear();
+        if (store != null) {
+            store.deleteByPrefix(RuntimeConfigStore.SAVINGS_PREFIX);
+        }
+    }
+
+    /**
+     * 远端广播刷新（由 SavingsConfigChangeBus 调用，替代直接写 overrides）。
+     *
+     * <p>多副本 A 类：事实源是 Redis，写 dbBaseline + aCache（不写死状态 overrides），
+     * 与本机写路径保持基线一致，避免 Redis 清空后复活启动旧值；B 类/单副本：写 overrides。</p>
+     */
+    public void refreshFromRemote(final String fullKey, final String value) {
+        final ConfigKey key = SavingsConfigKeys.BY_FULL_KEY.get(fullKey);
+        if (key == null) {
+            return;
+        }
+        if (multiReplica && key.tier() == Tier.A) {
+            dbBaseline.put(fullKey, value);
+            aCache.put(fullKey, new CacheEntry(value, System.currentTimeMillis()));
+        } else {
+            overrides.put(fullKey, value);
+            dbBaseline.put(fullKey, value);
+        }
     }
 
     /** 当前是否多副本部署。 */
@@ -181,18 +267,53 @@ public final class SavingsConfigService {
         }
         try {
             final String raw = redis.opsForValue().get(redisKey(fullKey));
-            if (raw == null) {
-                return null; // Redis 正常、键未覆盖 → 回落 yml 静态默认
+            if (raw != null) {
+                aCache.put(fullKey, new CacheEntry(raw, System.currentTimeMillis()));
+                return raw;
             }
-            aCache.put(fullKey, new CacheEntry(raw, System.currentTimeMillis()));
-            return raw;
+            // Redis 正常但键不存在 → 查进程级 DB 基线，命中则幂等回种
+            final String baseline = dbBaseline.get(fullKey);
+            if (baseline != null) {
+                reseedRedis(redis, fullKey, baseline);
+                return baseline;
+            }
+            // 双故障窗口：每键懒读一次 DB 并缓存
+            if (store != null && lazyDbLoaded.add(fullKey)) {
+                final Optional<String> persisted = store.get(fullKey);
+                if (persisted.isPresent()) {
+                    final String value = persisted.get();
+                    dbBaseline.put(fullKey, value);
+                    reseedRedis(redis, fullKey, value);
+                    return value;
+                }
+            }
+            return null; // Redis/DB 均无覆盖 → 回落 yml 静态默认
         } catch (final RuntimeException e) {
-            log.warn("多副本 A 类键 {} 读取 Redis 失败，回落 fail-safe: {}", fullKey, e.toString());
+            log.warn("多副本 A 类键 {} 读取/回种失败，回落 fail-safe: {}", fullKey, e.toString());
             return REDIS_FAILURE;
         }
     }
 
-    private void setAKey(final ConfigKey key, final Object value) {
+    /** Redis 键被裸删后用基线值幂等回种。 */
+    private void reseedRedis(final StringRedisTemplate redis, final String fullKey, final String value) {
+        try {
+            redis.opsForValue().set(redisKey(fullKey), value);
+            aCache.put(fullKey, new CacheEntry(value, System.currentTimeMillis()));
+        } catch (final RuntimeException e) {
+            log.warn("多副本 A 类键 {} 回种 Redis 失败（下次 miss 重试）: {}", fullKey, e.toString());
+        }
+    }
+
+    /** 构造器（测试用：无 DB 兜底层，热改只动内存，保持既有测试语义）。 */
+    public SavingsConfigService(final SavingsProperties properties,
+                                final SavingsRuntimeOverride overrides,
+                                final ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+                                final int replicas,
+                                final boolean clusterEventsEnabled) {
+        this(properties, overrides, redisTemplateProvider, replicas, clusterEventsEnabled, null);
+    }
+
+    private void setAKey(final ConfigKey key, final String text, final String updatedBy) {
         if (multiReplica) {
             if (!clusterEventsEnabled) {
                 throw new IllegalStateException("CLUSTER_EVENTS_DISABLED");
@@ -202,14 +323,26 @@ public final class SavingsConfigService {
                 throw new IllegalStateException("REDIS_UNAVAILABLE");
             }
             try {
-                redis.opsForValue().set(redisKey(key.fullKey()), String.valueOf(value));
+                redis.opsForValue().set(redisKey(key.fullKey()), text);
             } catch (final RuntimeException e) {
                 throw new IllegalStateException("REDIS_UNAVAILABLE", e);
             }
-            aCache.put(key.fullKey(), new CacheEntry(String.valueOf(value), System.currentTimeMillis()));
+            aCache.put(key.fullKey(), new CacheEntry(text, System.currentTimeMillis()));
+            dbBaseline.put(key.fullKey(), text);
+            if (store != null) {
+                try {
+                    store.save(key.fullKey(), text, updatedBy);
+                } catch (final RuntimeException e) {
+                    log.warn("节降 A 类键 {} 多副本 DB 基线写入失败（Redis 已生效，仅缺重启基线）: {}",
+                            key.fullKey(), e.toString());
+                }
+            }
         } else {
-            // 单副本/纯 OSS：本地 override 立即生效
-            overrides.put(key.fullKey(), value);
+            // 单副本/纯 OSS：先 DB 后本地 override 立即生效
+            if (store != null) {
+                store.save(key.fullKey(), text, updatedBy);
+            }
+            overrides.put(key.fullKey(), text);
         }
     }
 

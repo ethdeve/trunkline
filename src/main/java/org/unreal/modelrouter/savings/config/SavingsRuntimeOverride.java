@@ -9,8 +9,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 节降成本运行时覆盖值载体（C0.1）。
  *
- * <p>只存 A/B 类键的运行时值：写入本机立即生效，<b>重启后自动回落到 yml</b>
- * （不持久化，与高级计价开关语义一致）。多副本部署下 A 类的事实源是 Redis，
+ * <p>只存 A/B 类键的运行时值：写入本机立即生效，<b>重启后回落到 DB 兜底基线
+ * （{@code runtime_config}），无基线再回落到 yml</b>。启动加载由
+ * {@code SavingsConfigService#loadFromDb()} 完成。多副本部署下 A 类的事实源是 Redis，
  * 本类仅作为单副本/纯 OSS 部署的 A 类载体与全部署形态的 B 类载体。</p>
  *
  * @author Trunkline Team

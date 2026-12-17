@@ -29,16 +29,13 @@ public final class SavingsConfigChangeBus {
 
     private final ClusterEventBus bus;
     private final ObjectMapper mapper;
-    private final SavingsRuntimeOverride overrides;
     private final SavingsConfigService configService;
 
     public SavingsConfigChangeBus(final ClusterEventBus bus,
                                   final ObjectMapper mapper,
-                                  final SavingsRuntimeOverride overrides,
                                   final SavingsConfigService configService) {
         this.bus = bus;
         this.mapper = mapper;
-        this.overrides = overrides;
         this.configService = configService;
     }
 
@@ -66,8 +63,9 @@ public final class SavingsConfigChangeBus {
                             return;
                         }
                         final String value = valueNode.asText();
-                        // A 类缓存刷新由读取侧 TTL 负责；这里只更新本地 override（B 类直接生效）。
-                        overrides.put(key, value);
+                        // 委托服务按 tier/部署形态路由：多副本 A 类写 dbBaseline（避免复活旧值），
+                        // B 类/单副本写 override（V20 R7）。
+                        configService.refreshFromRemote(key, value);
                     } catch (final Exception e) {
                         log.warn("解析节降成本配置变更事件失败，忽略: payload={}", event.payload(), e);
                     }

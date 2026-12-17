@@ -1,8 +1,12 @@
 package org.unreal.modelrouter.config.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -13,6 +17,8 @@ import org.unreal.modelrouter.auth.security.quota.QuotaLedgerService;
 import org.unreal.modelrouter.auth.security.quota.QuotaProperties;
 import org.unreal.modelrouter.auth.security.quota.QuotaWindow;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
+import org.unreal.modelrouter.common.util.JacksonHelper;
+import org.unreal.modelrouter.persistence.store.RuntimeConfigStore;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -49,19 +55,67 @@ import java.util.Map;
 @Tag(name = "配额配置管理", description = "配额账本的运行时配置查询与热改接口")
 public class QuotaConfigController {
 
+    private static final ObjectMapper MAPPER = JacksonHelper.getObjectMapper();
+
     private final QuotaProperties quotaProperties;
     private final QuotaLedgerService ledgerService;
+    private final RuntimeConfigStore store;
 
     /**
      * 构造配额配置控制器.
      *
      * @param quotaProperties 配额配置属性
      * @param ledgerService   配额账本服务
+     * @param store           运行时配置 DB 兜底层（V20）
      */
     public QuotaConfigController(final QuotaProperties quotaProperties,
-                                 final QuotaLedgerService ledgerService) {
+                                 final QuotaLedgerService ledgerService,
+                                 final RuntimeConfigStore store) {
         this.quotaProperties = quotaProperties;
         this.ledgerService = ledgerService;
+        this.store = store;
+    }
+
+    /**
+     * 启动后回放 DB 快照到 properties（fail-soft，不阻断启动）。
+     *
+     * <p>只覆盖快照中存在的热改字段，向前兼容（日后加字段忘改快照不会误覆盖静态默认）。
+     * windows 存名称，回放走 {@link QuotaWindow#parse(String)}。</p>
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void loadFromDb() {
+        try {
+            final String raw = store.loadAll().get(RuntimeConfigStore.QUOTA_HOT);
+            if (raw == null || raw.isBlank()) {
+                return;
+            }
+            final JsonNode node = MAPPER.readTree(raw);
+            applyIfPresent(node, "enabled", v -> quotaProperties.setEnabled(v.booleanValue()));
+            applyIfPresent(node, "failOpen", v -> quotaProperties.setFailOpen(v.booleanValue()));
+            applyIfPresent(node, "userScopeEnabled", v -> quotaProperties.setUserScopeEnabled(v.booleanValue()));
+            applyIfPresent(node, "departmentScopeEnabled",
+                    v -> quotaProperties.setDepartmentScopeEnabled(v.booleanValue()));
+            applyIfPresent(node, "tenantScopeEnabled", v -> quotaProperties.setTenantScopeEnabled(v.booleanValue()));
+            final JsonNode windows = node.get("windows");
+            if (windows != null && windows.isArray()) {
+                final List<QuotaWindow> parsed = new ArrayList<>();
+                for (final JsonNode w : windows) {
+                    QuotaWindow.parse(w.asText()).ifPresent(parsed::add);
+                }
+                quotaProperties.setWindows(parsed);
+            }
+            log.info("配额运行时配置从 DB 兜底基线回放完成");
+        } catch (final Exception e) {
+            log.warn("配额运行时配置 DB 回放失败，保持静态默认: {}", e.toString());
+        }
+    }
+
+    private static void applyIfPresent(final JsonNode node, final String field,
+                                       final java.util.function.Consumer<JsonNode> applier) {
+        final JsonNode value = node.get(field);
+        if (value != null && !value.isNull()) {
+            applier.accept(value);
+        }
     }
 
     /**
@@ -115,36 +169,52 @@ public class QuotaConfigController {
                     .body(RouterResponse.error("至少需要指定一个可热改的配置参数", "INVALID_REQUEST"));
         }
 
-        if (request.enabled != null) {
-            quotaProperties.setEnabled(request.enabled);
-            log.info("配额 enabled 已热改为: {}", request.enabled);
-        }
-        if (request.failOpen != null) {
-            quotaProperties.setFailOpen(request.failOpen);
-            log.info("配额 failOpen 已热改为: {}", request.failOpen);
-        }
+        // ① 校验已完成（RESTART_REQUIRED / 全 null）→ ② 合并目标快照（请求非 null 字段覆盖当前 bean 值）
+        // 注意 windows 为 QuotaWindow 枚举列表：快照存名称，回放走 QuotaWindow.parse（R4）。
+        final Map<String, Object> target = new LinkedHashMap<>();
+        target.put("enabled", request.enabled != null ? request.enabled : quotaProperties.isEnabled());
+        target.put("failOpen", request.failOpen != null ? request.failOpen : quotaProperties.isFailOpen());
         if (request.windows != null) {
-            final List<QuotaWindow> parsed = new ArrayList<>();
+            final List<String> names = new ArrayList<>();
             for (final String name : request.windows) {
-                QuotaWindow.parse(name).ifPresent(parsed::add);
+                QuotaWindow.parse(name).ifPresent(w -> names.add(w.name()));
             }
-            quotaProperties.setWindows(parsed);
-            log.info("配额 windows 已热改为: {}", parsed);
+            target.put("windows", names);
+        } else {
+            target.put("windows", windowNames(quotaProperties.enabledWindows()));
         }
-        if (request.userScopeEnabled != null) {
-            quotaProperties.setUserScopeEnabled(request.userScopeEnabled);
-            log.info("配额 userScopeEnabled 已热改为: {}", request.userScopeEnabled);
+        target.put("userScopeEnabled",
+                request.userScopeEnabled != null ? request.userScopeEnabled : quotaProperties.isUserScopeEnabled());
+        target.put("departmentScopeEnabled", request.departmentScopeEnabled != null
+                ? request.departmentScopeEnabled : quotaProperties.isDepartmentScopeEnabled());
+        target.put("tenantScopeEnabled", request.tenantScopeEnabled != null
+                ? request.tenantScopeEnabled : quotaProperties.isTenantScopeEnabled());
+
+        // ③ 写 DB（失败抛 ApiException → 500，bean 未动，天然无半态）→ ④ 应用 bean
+        try {
+            store.save(RuntimeConfigStore.QUOTA_HOT, MAPPER.writeValueAsString(target), null);
+        } catch (final java.io.IOException e) {
+            throw new IllegalStateException("配额配置快照序列化失败", e);
         }
-        if (request.departmentScopeEnabled != null) {
-            quotaProperties.setDepartmentScopeEnabled(request.departmentScopeEnabled);
-            log.info("配额 departmentScopeEnabled 已热改为: {}", request.departmentScopeEnabled);
-        }
-        if (request.tenantScopeEnabled != null) {
-            quotaProperties.setTenantScopeEnabled(request.tenantScopeEnabled);
-            log.info("配额 tenantScopeEnabled 已热改为: {}", request.tenantScopeEnabled);
-        }
-        log.info("配额运行时配置已更新");
+        applyTarget(target);
+        log.info("配额运行时配置已更新并持久化到 DB 兜底基线");
         return ResponseEntity.ok(RouterResponse.success(buildSnapshot(), "配额配置已更新"));
+    }
+
+    /** 把合并后的目标快照应用到 properties bean（DB 写成功后才调用）。 */
+    private void applyTarget(final Map<String, Object> target) {
+        quotaProperties.setEnabled((Boolean) target.get("enabled"));
+        quotaProperties.setFailOpen((Boolean) target.get("failOpen"));
+        quotaProperties.setUserScopeEnabled((Boolean) target.get("userScopeEnabled"));
+        quotaProperties.setDepartmentScopeEnabled((Boolean) target.get("departmentScopeEnabled"));
+        quotaProperties.setTenantScopeEnabled((Boolean) target.get("tenantScopeEnabled"));
+        @SuppressWarnings("unchecked")
+        final List<String> names = (List<String>) target.get("windows");
+        final List<QuotaWindow> parsed = new ArrayList<>();
+        for (final String name : names) {
+            QuotaWindow.parse(name).ifPresent(parsed::add);
+        }
+        quotaProperties.setWindows(parsed);
     }
 
     /**

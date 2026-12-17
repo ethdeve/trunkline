@@ -84,9 +84,10 @@ public final class ProfileGenerationService {
                     final String prompt = buildPrompt(name, facts);
                     final List<Map<String, String>> messages = List.of(Map.of("role", "user", "content", prompt));
                     return llm.complete(messages, config.getInt(AssistantConfigKeys.MAX_OUTPUT_TOKENS), actorId)
-                            .map(text -> parseDraft(text, name, facts))
+                            .map(c -> parseDraft(c.text(), name, facts))
                             .doOnSuccess(draft -> audit.record(actorId, AssistantAuditService.ACTION_GENERATE_PROFILE,
-                                    "generate", llm.resolveModel(), 0, System.currentTimeMillis() - start, false,
+                                    "generate", llm.resolveModel(), 0,
+                                    System.currentTimeMillis() - start, false,
                                     AssistantAuditService.OUTCOME_SUCCESS, List.of(), List.of(), prompt).subscribe());
                 })
                 .onErrorResume(e -> {
