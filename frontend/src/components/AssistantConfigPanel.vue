@@ -9,17 +9,16 @@
  *
  * <p>渲染 assistant 全部键的人话名称/说明/当前值，支持管理员热改（即时生效无需重启）；
  * 出处 chip 点 assistant 键可跳到这里并高亮定位。全部键仍是 L3 禁区：AI 只能解释、
- * 不能代为修改。generator-model / fallback-model / embedding-model 从接入管理的可用
- * chat 模型下拉选择（allow-create 覆盖未注册模型）；无可用模型时显示引导卡跳转
- * 接入管理添加厂商，返回后自动刷新。</p>
+ * 不能代为修改。generator-model / fallback-model / embedding-model 从「助手可调用
+ * chat 模型」下拉选择（与 /v1/models 同源的路由分组名，allow-create 覆盖手填）；
+ * 无可用模型时显示引导卡跳转接入管理添加厂商并建分组，返回后自动刷新。</p>
  */
 
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { getAssistantConfig, getAssistantCost, updateAssistantConfig, type AssistantConfigItem, type AssistantCost } from '@/api/assistant'
-import { getAvailableModels } from '@/api/service'
+import { getAssistantConfig, getAssistantCost, getAssistantModels, updateAssistantConfig, type AssistantConfigItem, type AssistantCost } from '@/api/assistant'
 import { useCopilot } from '@/composables/useCopilot'
 
 interface Props {
@@ -94,7 +93,7 @@ const rows = computed(() => items.value.map(item => ({
 const loadModels = async () => {
   modelsLoading.value = true
   try {
-    const res = await getAvailableModels('chat')
+    const res = await getAssistantModels()
     if (res.data?.success) {
       chatModels.value = [...(res.data.data || [])].sort()
     }

@@ -14,7 +14,7 @@
  * （静态 md 资源无详情端点，方案 §3.3.2 明确）。</p>
  */
 
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElDrawer, ElIcon, ElTag, ElTooltip, ElPopover, ElInput } from 'element-plus'
@@ -101,7 +101,11 @@ const send = (override?: string) => {
   const key = props.context?.key
   const prefixed = key ? `关于配置键 ${key}：${question}` : question
   messages.value.push({ id: ++seq, role: 'user', text: question })
-  const answer: ChatMessage = { id: ++seq, role: 'assistant', text: '' }
+  // 关键：必须用 reactive 包一层再 push。ref 数组内部存原始对象，直接 push 普通对象后，
+  // 局部变量 answer 指向的是原始对象（非 proxy），onChunk 里 `answer.text += text` 不会
+  // 触发视图更新——只有流末 streaming.value=false 触发重渲染时才一次性显示完整文本。
+  // reactive() 让 answer 本身就是 proxy，逐 chunk 追加即时反映到 DOM（打字效果）。
+  const answer: ChatMessage = reactive({ id: ++seq, role: 'assistant', text: '' })
   messages.value.push(answer)
   trimHistory()
   scrollToBottom()

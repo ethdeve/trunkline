@@ -126,6 +126,15 @@ export const getAssistantCost = () =>
 export const getAssistantConfig = () =>
   request.get<RouterResponse<AssistantConfigItem[]>>('/assistant/config')
 
+/**
+ * 助手真正可调用的 chat 模型（配置页下拉数据源）。
+ *
+ * 与 /v1/models 同源（路由分组名），而非配置态实例名——后者 loopback 调
+ * /v1/chat/completions 必 404 降级成一次性兜底文案，表现为「不是流式」。
+ */
+export const getAssistantModels = () =>
+  request.get<RouterResponse<string[]>>('/assistant/available-models')
+
 /** 热改单个 assistant 配置键（即时生效、无需重启；第三方 key 键服务端拒写）。 */
 export const updateAssistantConfig = (key: string, value: string) =>
   request.put<RouterResponse<{ key: string; value: string }>>('/assistant/config', { key, value })

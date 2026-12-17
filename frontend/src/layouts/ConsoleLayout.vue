@@ -26,6 +26,7 @@ import { getApiKeys, getQuotaAlerts } from '@/api/apiKey'
 import CommandPalette from '@/components/command/CommandPalette.vue'
 import TenantSwitcher from '@/components/TenantSwitcher.vue'
 import AssistantCopilot from '@/components/AssistantCopilot.vue'
+import AssistantFloatingBubble from '@/components/AssistantFloatingBubble.vue'
 import { useAssistantStatus } from '@/composables/useAssistantStatus'
 import { useCopilot } from '@/composables/useCopilot'
 import { ElMessage } from 'element-plus'
@@ -430,6 +431,8 @@ async function onLogout() {
 
     <CommandPalette v-model="paletteVisible" />
     <AssistantCopilot v-if="canUseAssistant" v-model="copilotVisible" :context="copilotContext" />
+    <!-- 悬浮气泡入口：总闸开启且状态就绪时渲染，点击打开 Copilot 侧栏 -->
+    <AssistantFloatingBubble v-if="showCopilot" />
   </div>
 </template>
 

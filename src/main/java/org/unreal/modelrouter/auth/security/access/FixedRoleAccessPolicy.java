@@ -324,6 +324,8 @@ public class FixedRoleAccessPolicy {
                 // config：GET 只读回显 + PUT 热改（同为 OPS；漏登会静默落 ADMIN-only）
                 AccessRule.get("/api/assistant/config", AccessLevel.OPS),
                 AccessRule.write("/api/assistant/config", AccessLevel.OPS),
+                // 助手可调用 chat 模型列表（配置页下拉数据源，与 /v1/models 同源）
+                AccessRule.get("/api/assistant/available-models", AccessLevel.OPS),
                 // qa/stream 是 POST 带 body 的只读端点，用 write 工厂登记其 HTTP 方法集合
                 AccessRule.write("/api/assistant/qa", AccessLevel.OPS),
                 AccessRule.write("/api/assistant/stream", AccessLevel.OPS),

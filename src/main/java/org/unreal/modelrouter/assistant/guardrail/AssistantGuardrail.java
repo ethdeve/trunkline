@@ -7,6 +7,7 @@ package org.unreal.modelrouter.assistant.guardrail;
 import org.springframework.stereotype.Component;
 import org.unreal.modelrouter.assistant.config.AssistantConfigKeys;
 import org.unreal.modelrouter.assistant.retrieval.RetrievalResult;
+import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -31,6 +32,12 @@ public final class AssistantGuardrail {
 
     // ===== L3 禁区：硬编码键名（含前缀/裸键名两种形态），方案 §6.1 =====
     private static final Set<String> L3_KEYS = buildL3Keys();
+
+    // ===== 合法白名单配置键（prompt 注入的全部键，方案 §6.3 v1.6）=====
+    // 这些键由 buildPrompt 注入给模型并要求反引号引用，因此引用校验必须认它们为合法，
+    // 否则模型照 prompt 引用的键会被判幻觉剔除，正文被切碎成「答不出来」。
+    // 静态键集不随检索结果变化，构件期一次性收录（全限定 / savings./assistant. 前缀 / 裸键名）。
+    private static final Set<String> ALLOWED_CONFIG_KEYS = buildAllowedConfigKeys();
 
     // ===== 引用候选正则：全限定键 / 裸键 / 知识单元 ID =====
     // 键名：savings.xxx / assistant.xxx / 裸键（capability-floor.enabled 等，含 - _ . 片段）
@@ -72,9 +79,51 @@ public final class AssistantGuardrail {
         return Set.copyOf(keys);
     }
 
+    /** 收录全部白名单配置键的三种引用形态（均小写存储，与 normalizeKey 对齐）。 */
+    private static Set<String> buildAllowedConfigKeys() {
+        final Set<String> keys = new LinkedHashSet<>();
+        final List<String> allFullKeys = new ArrayList<>();
+        SavingsConfigKeys.ALL.forEach(k -> allFullKeys.add(k.fullKey()));
+        AssistantConfigKeys.ALL.forEach(k -> allFullKeys.add(k.fullKey()));
+        for (final String fullKey : allFullKeys) {
+            final String lower = fullKey.toLowerCase(Locale.ROOT);
+            keys.add(lower);                                   // trunkline.savings.xxx.yyy
+            keys.add(stripTrunklinePrefix(lower));             // savings.xxx.yyy / assistant.xxx
+            // 按点分段收录所有后缀子串：KEY_REF 正则只认「首段含 -/_」，对
+            // trunkline.savings.governance.budget.threshold-percent 仅截出 threshold-percent，
+            // 故须把 threshold-percent、budget.threshold-percent 等各段后缀都登记为合法形态。
+            final String[] segments = lower.split("\\.");
+            for (int i = 0; i < segments.length; i++) {
+                keys.add(String.join(".", java.util.Arrays.copyOfRange(segments, i, segments.length)));
+            }
+        }
+        return Set.copyOf(keys);
+    }
+
+    /** 去 trunkline. 一级前缀；非 trunkline. 开头原样返回。 */
+    private static String stripTrunklinePrefix(final String lower) {
+        return lower.startsWith("trunkline.") ? lower.substring("trunkline.".length()) : lower;
+    }
+
     private static String relativeKey(final String fullKey) {
         final int dot = fullKey.indexOf('.');
         return dot >= 0 ? fullKey.substring(dot + 1) : fullKey;
+    }
+
+    /**
+     * 统一引用合法性判定：单元 ID 用原始大小写比对 allowedRefs（检索层存的是原始大小写），
+     * 配置键用小写比对内置白名单集合。这是修复「合法引用被误删」的核心口径。
+     */
+    private static boolean isAllowedRef(final String raw, final boolean isUnit, final Set<String> allowedRefs) {
+        if (isUnit) {
+            // FU-/SC- 单元 ID：检索层 allowedRefs 存原始大小写（SC-first-steps），
+            // 不能用小写 raw 去 contains，否则合法 ID 永不匹配。
+            return allowedRefs.contains(raw);
+        }
+        final String lower = normalizeKey(raw);
+        return ALLOWED_CONFIG_KEYS.contains(lower)
+                || allowedRefs.contains(raw)
+                || allowedRefs.contains(lower);
     }
 
     /** L3 硬拦截：AI 产物（文本/JSON）是否触碰禁区键。命中即拒，永不生成写请求。 */
@@ -117,17 +166,18 @@ public final class AssistantGuardrail {
         final Set<String> allowed = retrieval.allowedRefs();
         final Matcher km = KEY_REF.matcher(text == null ? "" : text);
         while (km.find()) {
-            final String ref = normalizeKey(km.group());
+            final String raw = km.group();
+            final String ref = normalizeKey(raw);
             // 只校验"看起来像配置键"（含点或连字符）的引用，普通英文单词跳过
             if ((ref.contains(".") || ref.contains("-") || ref.contains("_"))
-                    && !allowed.contains(ref) && !allowed.contains(stripPrefix(ref))) {
+                    && !isAllowedRef(raw, isUnitRef(raw), allowed)) {
                 bad.add(ref);
             }
         }
         final Matcher um = UNIT_REF.matcher(text == null ? "" : text);
         while (um.find()) {
             final String ref = um.group();
-            if (!allowed.contains(ref)) {
+            if (!isAllowedRef(ref, true, allowed)) {
                 bad.add(ref);
             }
         }
@@ -138,14 +188,13 @@ public final class AssistantGuardrail {
         return s.toLowerCase(Locale.ROOT);
     }
 
-    private static String stripPrefix(final String s) {
-        if (s.startsWith("savings.")) {
-            return s.substring("savings.".length());
+    /** 是否知识单元 ID 形态（FU-/SC- 前缀，大小写不敏感）。 */
+    private static boolean isUnitRef(final String raw) {
+        if (raw == null || raw.length() < 3) {
+            return false;
         }
-        if (s.startsWith("assistant.")) {
-            return s.substring("assistant.".length());
-        }
-        return s;
+        final String lower = raw.toLowerCase(Locale.ROOT);
+        return lower.startsWith("fu-") || lower.startsWith("sc-");
     }
 
     /**
@@ -188,14 +237,19 @@ public final class AssistantGuardrail {
                     lastEnd = m.end();
                     continue;
                 }
-                // 半截候选：匹配落在 chunk 末尾且以分隔符收尾——缓存到下一 chunk 拼齐再判，
-                // 本 chunk 不下发该片段（连同其前面的文本一起回退到 m.start()）
-                if (m.end() == combined.length() && endsWithSeparator(ref)) {
+                // 半截候选缓存：只要引用候选落在 chunk 末尾，本 chunk 就不下发、留到下一
+                // chunk 拼齐再判。LLM 流式常把引用拆成多段且中间段不以分隔符结尾
+                // （SC- | first | -steps、trunkline.savings.governance.budget. | threshold-percent），
+                // 若在此就判幻觉删除，会吞字残留成「-steps）。」「trunkline.cent=80」这类残片。
+                // 因此不再要求 endsWithSeparator——末尾的 unit 与配置键候选一律缓存。
+                // 不会泄漏编造引用：下一 chunk 拼上标点/空格后 m.end()<len 会正常判定；
+                // 若到流末仍未拼齐，finish() 全量兜底会拦截。
+                if (m.end() == combined.length()) {
                     pending.append(raw);
                     break;
                 }
                 safe.append(combined, lastEnd, m.start());
-                final boolean ok = allowed.contains(ref) || (!isUnit && allowed.contains(stripPrefix(ref)));
+                final boolean ok = isAllowedRef(raw, isUnit, allowed);
                 if (ok) {
                     safe.append(raw);
                 } else {
@@ -215,20 +269,36 @@ public final class AssistantGuardrail {
             return safe.toString();
         }
 
+        /**
+         * 流末冲刷：最后一个 chunk 若为引用候选会被缓存在 pending 等下一 chunk 拼齐，
+         * 但流已结束不会再有下一 chunk——此处对 pending 做终局判定，合法则原样下发、
+         * 非法则丢弃。返回可补发的文本（可能为空）。须在 {@link #finish(String)} 之前调用。
+         */
+        public String flush() {
+            if (pending.length() == 0) {
+                return "";
+            }
+            final String raw = pending.toString();
+            pending.setLength(0);
+            final boolean isUnit = isUnitRef(raw);
+            return isAllowedRef(raw, isUnit, allowed) ? raw : "";
+        }
+
         /** 流末兜底：全量扫描抓跨 chunk 拼接的编造引用（O(n) 本地操作，无网络往返）。 */
         public boolean finish(final String fullText) {
             final Matcher km = KEY_REF.matcher(fullText == null ? "" : fullText);
             while (km.find()) {
-                final String ref = normalizeKey(km.group());
+                final String raw = km.group();
+                final String ref = normalizeKey(raw);
                 if ((ref.contains(".") || ref.contains("-") || ref.contains("_"))
-                        && !allowed.contains(ref) && !allowed.contains(stripPrefix(ref))) {
+                        && !isAllowedRef(raw, isUnitRef(raw), allowed)) {
                     guardrailHit = true;
                     blocked++;
                 }
             }
             final Matcher um = UNIT_REF.matcher(fullText == null ? "" : fullText);
             while (um.find()) {
-                if (!allowed.contains(um.group())) {
+                if (!isAllowedRef(um.group(), true, allowed)) {
                     guardrailHit = true;
                     blocked++;
                 }
@@ -243,15 +313,6 @@ public final class AssistantGuardrail {
 
         public int blockedCount() {
             return blocked;
-        }
-
-        /** 半截候选判定：以分隔符收尾，下一 chunk 必然要补齐键名片段。 */
-        private static boolean endsWithSeparator(final String ref) {
-            if (ref.isEmpty()) {
-                return false;
-            }
-            final char c = ref.charAt(ref.length() - 1);
-            return c == '-' || c == '_' || c == '.';
         }
     }
 }

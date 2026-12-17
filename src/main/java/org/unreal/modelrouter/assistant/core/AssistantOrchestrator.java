@@ -144,6 +144,12 @@ public final class AssistantOrchestrator {
                     sink.tryEmitNext(StreamEvent.meta(List.of(), citedIds(retrieval), false));
                     sink.tryEmitComplete();
                 }, () -> {
+                    // 流末冲刷：最后 chunk 若是引用候选曾被缓存等拼齐，流已结束需终局判定补发，
+                    // 否则合法引用（如回答以 SC-first-steps 结尾）会被吞字
+                    final String tail = streamGuard.flush();
+                    if (!tail.isEmpty()) {
+                        sink.tryEmitNext(StreamEvent.chunk(tail));
+                    }
                     final boolean hit = streamGuard.finish(full.toString());
                     // 流式无 usage 回执，按输出字符数粗估 tokens（成本页口径为估算）
                     audit.record(actorId, AssistantAuditService.ACTION_QA, taskType,

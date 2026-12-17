@@ -34,6 +34,7 @@ import org.unreal.modelrouter.common.controller.response.RouterResponse;
 import org.unreal.modelrouter.common.exception.ApiException;
 import org.unreal.modelrouter.router.capability.ProfileAdminView;
 import org.unreal.modelrouter.router.capability.ProfileUpsertRequest;
+import org.unreal.modelrouter.router.model.ModelCatalogService;
 import reactor.core.scheduler.Schedulers;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -70,6 +71,7 @@ public final class AssistantController {
     private final AssistantConfigChangeBus changeBus;
     private final SecurityAuditService auditService;
     private final AssistantCostService costService;
+    private final ModelCatalogService modelCatalog;
 
     /** 审计复用既有可落库类型（无独立 assistant 配置事件类型，避免触碰 V1 基线哈希链）。 */
     private static final String AUDIT_EVENT_TYPE = "MONITORING_CONFIG_CHANGED";
@@ -84,7 +86,8 @@ public final class AssistantController {
                                final AssistantConfigChangeBus changeBus,
                                final AssistantCostService costService,
                                final org.springframework.beans.factory.ObjectProvider<SecurityAuditService>
-                                       auditProvider) {
+                                       auditProvider,
+                               final ModelCatalogService modelCatalog) {
         this.config = config;
         this.orchestrator = orchestrator;
         this.profileGeneration = profileGeneration;
@@ -94,6 +97,7 @@ public final class AssistantController {
         this.changeBus = changeBus;
         this.costService = costService;
         this.auditService = auditProvider.getIfAvailable();
+        this.modelCatalog = modelCatalog;
     }
 
     /** A1/A6 只读问答（非流式）。 */
@@ -244,6 +248,35 @@ public final class AssistantController {
             values.add(row);
         }
         return Mono.just(ResponseEntity.ok(RouterResponse.success(values)));
+    }
+
+    /**
+     * 元端点：助手真正可调用的 chat 模型列表（配置页下拉数据源，豁免总闸 404 但走 OPS 鉴权）。
+     *
+     * <p><b>为什么不用 /api/config/type/chat/models</b>：那个端点是配置态的实例/模型名，
+     * 助手 loopback 调 {@code /v1/chat/completions} 走的是<b>路由可调用分组名</b>，两者名字空间
+     * 不同——照着配置态名字选，loopback 必 404 降级成一次性兜底文案（表现为「不是流式」）。
+     * 这里直接复用 {@code GET /v1/models} 的同一数据源（模型分组，按 service_type=chat 过滤），
+     * 保证下拉里选到的名字就是助手真正能逐字流式调通的名字。</p>
+     */
+    @GetMapping("/available-models")
+    @Operation(summary = "助手可调用的 chat 模型（配置页下拉）")
+    public Mono<ResponseEntity<RouterResponse<List<String>>>> availableModels(
+            final Authentication authentication) {
+        if (actor(authentication).role() == null) {
+            return Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+        }
+        final List<String> chatModels = new ArrayList<>();
+        for (final Map<String, Object> entry : modelCatalog.listCallableModels()) {
+            if ("chat".equalsIgnoreCase(String.valueOf(entry.get("service_type")))) {
+                final Object id = entry.get("id");
+                if (id instanceof String name && !name.isBlank()) {
+                    chatModels.add(name);
+                }
+            }
+        }
+        chatModels.sort(String::compareTo);
+        return Mono.just(ResponseEntity.ok(RouterResponse.success(chatModels)));
     }
 
     /**
