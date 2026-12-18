@@ -48,7 +48,8 @@ public final class SavingsConfigKeys {
     public static final ConfigKey APPROVAL_THRESHOLD_RATIO = key("governance.approval.threshold-ratio", Tier.B, false);
     /** #12 额度 TTL 小时。 */
     public static final ConfigKey CREDIT_TTL_HOURS = key("governance.credit.ttl-hours", Tier.B, false);
-    /** #16 token 膨胀上限。 */
+    /** #16 token 膨胀上限（步骤二启用：待 DecisionContext 接入换后实测 token，
+     *  按 actualTokens/baselineTokens-1 接线；步骤一规则层不消费本键）。 */
     public static final ConfigKey GUARD_MAX_TOKEN_INFLATION = key("guard.max-token-inflation", Tier.B, true);
     /** #17 最小回本轮数。 */
     public static final ConfigKey GUARD_MIN_PAYBACK_TURNS = key("guard.min-payback-turns", Tier.B, true);

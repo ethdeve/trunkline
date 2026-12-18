@@ -6,13 +6,16 @@ package org.unreal.modelrouter.savings.guard;
 
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.util.Map;
 
 /**
  * S4 默认规则分类器（T4.2，零成本）.
  *
- * <p>四规则分工：规则 1（token 膨胀）在规则层判 DENY；规则 2（价差）交价格层 NetSavingGuard；
+ * <p>四规则分工：规则 1（token 膨胀）在当前步骤一无「换后实测 token」信号，按方法论定义
+ * （跨厂商 tokenizer 导致的 token 数变化）无法计算，此处不再用「缓存命中占比」代替——该比值既非
+ * token 膨胀，又与价格层 {@code NetSavingGuard.switchPenalty} 重复计罚缓存重建成本；规则 1
+ * 暂交价格层的金额判定（步骤二采集真实 usage 后按 actualTokens/baselineTokens-1 接线）；
+ * 规则 2（价差）交价格层 NetSavingGuard；
  * 规则 3（剩余轮次×稳态节省&gt;SwitchPenalty）在会话数据缺失时为 null → ABSTAIN（步骤一），
  * 采集合入后（步骤二）才判；规则 4（同系列优先/跨厂商 +10% 边际）交价格层。
  * 同时产出 {@link Classification.ComplexityContext} 供 S5 规则引擎消费（唯一生产者）。</p>
@@ -22,9 +25,6 @@ import java.util.Map;
 @Component
 public final class RuleDecisionClassifier implements RouterDecisionClassifier {
 
-    /** 默认跨厂商 token 膨胀上限放宽量（+10 个百分点），与 B 类 guard.max-token-inflation 叠加。 */
-    private static final BigDecimal CROSS_VENDOR_RELAX = new BigDecimal("0.10");
-
     @Override
     public Classification classify(final DecisionContext ctx) {
         if (ctx == null || ctx.modelA() == null || ctx.modelB() == null) {
@@ -33,39 +33,13 @@ public final class RuleDecisionClassifier implements RouterDecisionClassifier {
         final Classification.ComplexityContext complexity = complexityOf(ctx);
 
         // 步骤一：无会话状态 → 规则3 ABSTAIN（交价格层与上层，不误判）
+        // 规则1（token 膨胀）同理 ABSTAIN：无换后实测 token，不能用缓存命中占比代替
+        // （既非 token 膨胀定义，又与价格层 switchPenalty 对缓存重建重复计罚）。
         if (ctx.remainingTurns() == null || ctx.cacheRebuildCount() == null) {
-            // 规则1：token 膨胀（prompt+completion 相对缓存命中前的膨胀率）
-            if (inflated(ctx)) {
-                return Classification.deny("TOKEN_INFLATION", complexity);
-            }
             return Classification.abstain("NO_SESSION_STATE", complexity);
         }
-
-        // 步骤二：会话数据齐备，规则3 的 payback 仍交价格层（需金额），规则层只做膨胀判定
-        if (inflated(ctx)) {
-            return Classification.deny("TOKEN_INFLATION", complexity);
-        }
+        // 步骤二：会话数据齐备，规则3 的 payback 与规则1 的 token 膨胀均交价格层（需金额/真实 usage）
         return Classification.allow("RULE_OK", complexity);
-    }
-
-    /** 规则1：token 膨胀率超上限则 DENY；上限读 B 类配置（调用方可覆盖，这里用默认 0.10）。 */
-    private boolean inflated(final DecisionContext ctx) {
-        final long total = ctx.promptTokens() + ctx.completionTokens();
-        if (total <= 0) {
-            return false;
-        }
-        final BigDecimal inflation = BigDecimal.valueOf(ctx.cachedTokens())
-                .divide(BigDecimal.valueOf(total), 4, java.math.RoundingMode.HALF_UP);
-        // 缓存 token 占比如异常地高（> 上限）视作 token 结构异常膨胀信号
-        final BigDecimal limit = isCrossVendor(ctx) ? BigDecimal.valueOf(0.10).add(CROSS_VENDOR_RELAX)
-                : BigDecimal.valueOf(0.10);
-        return inflation.compareTo(limit) > 0;
-    }
-
-    /** 跨厂商判定：型号前缀（厂商段）不同。 */
-    private boolean isCrossVendor(final DecisionContext ctx) {
-        return vendorOf(ctx.modelA()) != null && vendorOf(ctx.modelB()) != null
-                && !vendorOf(ctx.modelA()).equals(vendorOf(ctx.modelB()));
     }
 
     /** 型号名厂商段：取首个 '/' 之前或 '-' 之前的段；无分隔符返回全名小写。 */

@@ -7,6 +7,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.unreal.modelrouter.billing.price.PriceQuote;
 import org.unreal.modelrouter.billing.price.PriceResolver;
 import org.unreal.modelrouter.config.core.SavingsProperties;
+import org.unreal.modelrouter.billing.price.provider.CapabilityFloorContext;
+import org.unreal.modelrouter.router.capability.ModelCapabilityProfile;
+import org.unreal.modelrouter.router.capability.ModelCapabilityProfileService;
 import org.unreal.modelrouter.savings.config.SavingsConfigService;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 import org.unreal.modelrouter.savings.config.SavingsRuntimeOverride;
@@ -28,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * T4.4 S5 语义路由降档测试（验收①②③④）.
@@ -76,10 +80,26 @@ class SemanticRoutingGuardTest {
                 null, null, null, Map.of());
     }
 
+    /** 4 参构造：显式注入 profileService，走与生产同一条 4 参装配路径。 */
+    private SemanticRoutingGuard newGuard(final ModelCapabilityProfileService profileService) {
+        return new SemanticRoutingGuard(netSavingGuard, config, props, provider(profileService));
+    }
+
+    /** 构造能力不足画像：high 档目标维度为 low → meetsFloor=false。 */
+    private static ModelCapabilityProfile weakProfile(final String modelName) {
+        final ModelCapabilityProfile p = new ModelCapabilityProfile();
+        p.setCanonicalId(modelName);
+        final ModelCapabilityProfile.Strengths s = new ModelCapabilityProfile.Strengths();
+        s.setReasoning(ModelCapabilityProfile.LOW);
+        s.setCode(ModelCapabilityProfile.LOW);
+        p.setStrengths(s);
+        return p;
+    }
+
     @Test
     @DisplayName("验收④：总闸关闭时恒放行，trace=ROUTING_DISABLED")
     void routingDisabledPasses() {
-        final SemanticRoutingGuard guard = new SemanticRoutingGuard(netSavingGuard, config, props);
+        final SemanticRoutingGuard guard = newGuard(null);
         assertFalse(guard.isRoutingEnabled());
         final SemanticRoutingGuard.GuardResult r = guard.allowRewrite("a-model", "b-model", false, ctx());
         assertTrue(r.allowRewrite());
@@ -92,7 +112,8 @@ class SemanticRoutingGuardTest {
         props.setRoutingEnabled(true);
         // 需覆盖 A 类：经 configService.set（单副本本地覆盖）
         config.set(SavingsConfigKeys.ROUTING_ENABLED.fullKey(), true);
-        final SemanticRoutingGuard guard = new SemanticRoutingGuard(netSavingGuard, config, props);
+        final SemanticRoutingGuard guard = new SemanticRoutingGuard(netSavingGuard, config, props,
+                provider(mock(ModelCapabilityProfileService.class)));
         assertTrue(guard.isRoutingEnabled());
         assertFalse(guard.allowRewrite("a-model", "b-model", true, ctx()).allowRewrite());
         assertFalse(guard.allowRewrite("a-model", "a-model", false, ctx()).allowRewrite());
@@ -103,7 +124,8 @@ class SemanticRoutingGuardTest {
     @DisplayName("验收①：S4 允许则重写，拒绝则 trace 原因且不重写")
     void netSavingGate() {
         config.set(SavingsConfigKeys.ROUTING_ENABLED.fullKey(), true);
-        final SemanticRoutingGuard guard = new SemanticRoutingGuard(netSavingGuard, config, props);
+        final SemanticRoutingGuard guard = new SemanticRoutingGuard(netSavingGuard, config, props,
+                provider(mock(ModelCapabilityProfileService.class)));
         final SemanticRoutingGuard.GuardResult allowed = guard.allowRewrite("a-model", "b-model", false, ctx());
         assertTrue(allowed.allowRewrite());
         assertEquals("S4_ALLOW", allowed.traceReason());
@@ -114,6 +136,28 @@ class SemanticRoutingGuardTest {
         final SemanticRoutingGuard.GuardResult denied = guard.allowRewrite("b-model", "a-model", false, reverse);
         assertFalse(denied.allowRewrite());
         assertTrue(denied.traceReason().startsWith("S4_"));
+    }
+
+    @Test
+    @DisplayName("T2 能力下限：画像不达标时拦截（覆盖此前 profileService=null 的盲区分支）")
+    void capabilityFloorBlocksWeakModel() {
+        config.set(SavingsConfigKeys.ROUTING_ENABLED.fullKey(), true);
+        config.set(SavingsConfigKeys.CAPABILITY_FLOOR_ENABLED.fullKey(), true);
+        final ModelCapabilityProfileService profileService = mock(ModelCapabilityProfileService.class);
+        when(profileService.findByModelName("b-model"))
+                .thenReturn(Optional.of(weakProfile("b-model")));
+        final SemanticRoutingGuard guard = newGuard(profileService);
+        final CapabilityFloorContext floor = new CapabilityFloorContext("high", "reasoning");
+
+        // S4 放行（a-model 贵 → b-model 便宜），但 b-model 能力画像 reasoning=low → T2 拦截
+        final SemanticRoutingGuard.GuardResult r =
+                guard.allowRewrite("a-model", "b-model", false, ctx(), floor);
+        assertFalse(r.allowRewrite());
+        assertEquals("S5_CAPABILITY_FLOOR", r.traceReason());
+
+        // floor 为空时行为不变：仍放行（T2 总闸/空 Context 短路）
+        assertTrue(guard.allowRewrite("a-model", "b-model", false, ctx(),
+                new CapabilityFloorContext(null, null)).allowRewrite());
     }
 
     @Test

@@ -119,15 +119,16 @@ class NetSavingGuardTest {
     }
 
     @Test
-    @DisplayName("规则层 DENY（token 膨胀）→ RULE_DENY，不进价格层")
-    void ruleDenyShortCircuits() {
-        final PriceResolver boom = model -> { throw new IllegalStateException("should not reach"); };
-        // cached 占比 > 0.20 → 规则层 DENY（跨厂商放宽至 0.20，这里用 0.30）
-        final DecisionContext inflated = new DecisionContext("t1", "a-model", "b-model",
+    @DisplayName("缓存占比高不再被规则层 RULE_DENY（token 膨胀交金额层，避免重复计罚）")
+    void noCacheRatioDeny() {
+        // 旧实现 cached/(prompt+completion)=0.90 会触发 RULE_DENY；
+        // 新实现规则 1 ABSTAIN，缓存重建成本由金额层 switchPenalty 唯一计罚。
+        final DecisionContext highCache = new DecisionContext("t1", "a-model", "b-model",
                 100, 90, 100, null, null, null, Map.of());
-        final NetSavingDecision d = guard(boom).evaluate(inflated);
-        assertFalse(d.allowed());
-        assertTrue(d.reason().startsWith("RULE_DENY"), "reason=" + d.reason());
+        final Classification c = ruleClassifier.classify(highCache);
+        assertEquals(Classification.Verdict.ABSTAIN, c.verdict());
+        assertTrue(guard().evaluate(highCache).allowed(),
+                "高缓存命中不应再被规则层拒绝，交金额层按净节省判定");
     }
 
     @Test

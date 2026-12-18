@@ -92,7 +92,9 @@ public class NetSavingGuard {
         // 3) 金额：cost = prompt×输入价 + completion×输出价（/1000），缓存命中用 cacheHitUnitPrice 覆盖输入价
         final BigDecimal costA = cost(pa.get(), ctx);
         final BigDecimal costB = cost(pb.get(), ctx);
-        final BigDecimal switchPenalty = switchPenalty(pa.get(), ctx);
+        // SwitchPenalty：缓存失效后须在换后模型上重新写入，按换后模型输入价计
+        // （与企业 EnterpriseSavingCalculator 同口径——实际模型价）。
+        final BigDecimal switchPenalty = switchPenalty(pb.get(), ctx);
         final BigDecimal save = costA.subtract(costB).subtract(switchPenalty);
 
         // 3.5) 步骤二（2026-12-13）：S5 改写决策点在请求前，token 数不可知（ctx 全 0）时
@@ -178,7 +180,7 @@ public class NetSavingGuard {
         return promptCost.add(completionCost);
     }
 
-    /** SwitchPenalty：缓存重建成本 = 重建次数 × 缓存命中 token × 输入价 / 1000（近似）。 */
+    /** SwitchPenalty：缓存重建成本 = 重建次数 × 缓存命中 token × 换后模型输入价 / 1000（近似）。 */
     private BigDecimal switchPenalty(final PriceResolver.PricingResult pricing,
                                      final DecisionContext ctx) {
         if (ctx.cacheRebuildCount() == null || ctx.cacheRebuildCount() <= 0) {

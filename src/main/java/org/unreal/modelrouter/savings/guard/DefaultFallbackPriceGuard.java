@@ -5,8 +5,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 import org.unreal.modelrouter.savings.config.SavingsConfigService;
 
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * S0 降级链价格守卫（OSS 默认实现）。
@@ -33,8 +32,9 @@ public final class DefaultFallbackPriceGuard implements FallbackPriceGuard {
     private static final int GLOBAL_WINDOW_BUDGET = 1000;
 
     private final SavingsConfigService configService;
-    private final AtomicLong windowStart = new AtomicLong(System.currentTimeMillis());
-    private final AtomicInteger windowCount = new AtomicInteger(0);
+    /** 窗口起点与计数合并为单一不可变状态，单次 CAS 完成翻转/累加，杜绝两原子变量间的竞态窗口。 */
+    private final AtomicReference<WindowState> window =
+            new AtomicReference<>(new WindowState(System.currentTimeMillis(), 0));
 
     public DefaultFallbackPriceGuard(final SavingsConfigService configService) {
         this.configService = configService;
@@ -61,15 +61,26 @@ public final class DefaultFallbackPriceGuard implements FallbackPriceGuard {
     /** 固定窗口计数：超限回退，不污染窗口（超出部分不计入下一窗）。 */
     private boolean tryAcquireGlobalBudget() {
         final long now = System.currentTimeMillis();
-        final long start = windowStart.get();
-        if (now - start >= WINDOW_MS && windowStart.compareAndSet(start, now)) {
-            windowCount.set(0); // 仅翻转窗口的线程重置，避免并发重复清零
+        while (true) {
+            final WindowState cur = window.get();
+            if (now - cur.start() >= WINDOW_MS) {
+                // 新窗口：原子翻转并直接计入本次（count=1），翻转与计数一步到位
+                if (window.compareAndSet(cur, new WindowState(now, 1))) {
+                    return true;
+                }
+                continue; // CAS 失败重试
+            }
+            if (cur.count() >= GLOBAL_WINDOW_BUDGET) {
+                return false; // 超额，不占预算、不污染窗口
+            }
+            if (window.compareAndSet(cur, new WindowState(cur.start(), cur.count() + 1))) {
+                return true;
+            }
+            // CAS 失败重试
         }
-        final int count = windowCount.incrementAndGet();
-        if (count > GLOBAL_WINDOW_BUDGET) {
-            windowCount.decrementAndGet(); // 回退：被拒的不占预算
-            return false;
-        }
-        return true;
+    }
+
+    /** 窗口状态：起点与计数不可变，作为单个原子引用整体替换。 */
+    private record WindowState(long start, int count) {
     }
 }
