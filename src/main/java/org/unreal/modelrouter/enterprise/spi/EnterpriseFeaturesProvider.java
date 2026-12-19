@@ -21,8 +21,9 @@ import java.util.Map;
  * {@code NoopBillingProvider} 等五个扩展点同一覆盖模式。</p>
  *
  * <p><b>契约约束</b>：键名使用稳定的小写能力标识（{@code sso} / {@code tenant} /
- * {@code auditChain} / {@code dlp} / {@code billing}），值为 {@code true} 表示可用；
- * 前端把「缺键或 false」一律按不可用渲染，不得假设键恒在。
+ * {@code auditChain} / {@code dlp} / {@code billing} / {@code basicPricing}），值为
+ * {@code true} 表示可用；前端把「缺键或 false」一律按不可用渲染，不得假设键恒在。
+ * {@code basicPricing} 为 OSS 基础价表能力（V21），与企业 {@code billing} 总开关职责分离。
  * 破坏性变更遵循 {@link EnterpriseSpiVersion} 版本纪律。</p>
  *
  * @author Trunkline Team

@@ -9,21 +9,27 @@ import org.unreal.modelrouter.enterprise.spi.EnterpriseFeaturesProvider;
 import java.util.Map;
 
 /**
- * 社区版企业能力兜底（O6）：恒返回空能力集。
+ * 社区版企业能力兜底（O6）：只暴露社区已有的基础能力，企业能力位恒缺。
  *
- * <p>开源版调用 {@code GET /api/v1/enterprise/features} 得到 {@code {}}，
- * 前端据此把所有企业专属 UI 渲染为「升级企业版」占位而非报错。
- * 商业版 jar 在场时本类随 {@code @ConditionalOnMissingBean} 退位。</p>
+ * <p>V21 基础价下沉后返回 {@code {edition=community, basicPricing=true}}：
+ * {@code basicPricing} 仅解锁价表页（OSS 已有 {@code /api/config/prices}），
+ * 不触碰多页共用的企业 {@code billing} 总开关（R17），企业 UI 仍全部按「升级企业版」渲染。
+ * <b>{@code edition=community} 必须同键返回</b>（R26）：前端以它判定 features 加载完成，
+ * 缺键会导致 {@code ensureLoaded()} 每次重发请求、缓存永不生效。</p>
+ *
+ * <p>商业版 jar 在场时本类随 {@code @ConditionalOnMissingBean} 退位，
+ * 企业版 features 由企业仓实现，前端 OR 判据 {@code billing || basicPricing} 保证行为逐字不变。</p>
  *
  * @author Trunkline Team
  */
 public class CommunityFeaturesProvider implements EnterpriseFeaturesProvider {
 
-    /** 空能力集（不可变，共享实例防每请求重建） */
-    private static final Map<String, Object> EMPTY_FEATURES = Map.of();
+    /** 社区能力集（不可变，共享实例防每请求重建）。 */
+    private static final Map<String, Object> COMMUNITY_FEATURES = Map.of(
+            "edition", "community", "basicPricing", true);
 
     @Override
     public Map<String, Object> getFeatures() {
-        return EMPTY_FEATURES;
+        return COMMUNITY_FEATURES;
     }
 }

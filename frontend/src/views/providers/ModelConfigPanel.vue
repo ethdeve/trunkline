@@ -252,8 +252,8 @@
       <!-- 单价：输入 / 输出 / 缓存 竖排。改完即存（el-input-number 的 change 在值变化并失焦时触发一次），
            不再单列「保存价格」按钮 —— 少一个要找的按钮。
            界面单位统一 ¥ / 百万 tokens（业内口径），API 边界自动换算回后端 ¥/千 token。
-           仅 enterprise.billing 功能位解锁时可见（商业能力）。 -->
-      <el-table-column v-if="enterpriseStore.billing" width="220" align="right" header-align="center">
+           basicPricing（OSS 基础价）或 billing（企业计费）解锁时可见。 -->
+      <el-table-column v-if="enterpriseStore.basicPricing" width="220" align="right" header-align="center">
         <template #header>
           <div class="price-col-head">
             <span>{{ t('modelConfig.columnPrice') }}</span>
@@ -322,8 +322,8 @@
         </template>
       </el-table-column>
 
-      <!-- 计价开关：关闭 → 该模型不参与账单计价（¥0）。仅 enterprise.billing 功能位解锁时可见 -->
-      <el-table-column v-if="enterpriseStore.billing" :label="t('modelConfig.columnBilling')" width="86" align="center">
+      <!-- 计价开关：关闭 → 该模型不参与账单计价（¥0）。basicPricing 或 billing 解锁时可见 -->
+      <el-table-column v-if="enterpriseStore.basicPricing" :label="t('modelConfig.columnBilling')" width="86" align="center">
         <template #header>
           <span>{{ t('modelConfig.columnBilling') }}</span>
           <el-tooltip :content="t('modelConfig.billingTip')" placement="top">
@@ -633,7 +633,7 @@ const canWrite = computed(() => hasPermission('config:instances:write'))
 
 // ---------- 单价行的高级计价入口门控（规则 UI 由企业子应用在挂载位渲染） ----------
 const pricingRulesEnabled = computed(
-  () => enterpriseStore.billing && enterpriseStore.isEnabled('pricingAdvanced')
+  () => enterpriseStore.basicPricing && enterpriseStore.isEnabled('pricingAdvanced')
 )
 
 /** 工具栏企业动作位门控：价格同步随 billing 功能位（外联开关在企业后端守卫） */
@@ -971,10 +971,10 @@ const load = async () => {
           }
         })
       ),
-      // 单价目录属商业能力：社区版（billing 未解锁）绝不请求 /config/prices/catalog，
-      // 否则端点不存在必然 404 并刷控制台错误（方案 3.6 / DoD 8：不渲染、也不 404）。
-      // enterpriseStore.billing 在 onMounted 里已 await ensureLoaded() 就绪，不会误伤企业版首屏。
-      enterpriseStore.billing
+      // 单价目录：basicPricing（OSS 基础价）或 billing（企业计费）解锁时才请求；
+      // 两者都未解锁的旧社区版绝不请求 /config/prices/catalog（避免 404 刷屏）。
+      // basicPricing 在 onMounted 里已 await ensureLoaded() 就绪，不会误伤企业版首屏。
+      enterpriseStore.basicPricing
         ? getPriceCatalog().catch(error => {
             console.error('获取模型价格目录失败:', error)
             return null

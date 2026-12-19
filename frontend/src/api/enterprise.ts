@@ -31,8 +31,10 @@ export interface EnterpriseFeatures {
   multiTenant?: boolean
   /** 内容审核 */
   moderation?: boolean
-  /** 商业计费 */
+  /** 商业计费（企业金额能力总开关） */
   billing?: boolean
+  /** OSS 基础价表能力（V21）：与 billing 职责分离，前端按 billing || basicPricing 解锁价表页 */
+  basicPricing?: boolean
   /** 租户管理控制台（license 解锁 + 注册表已装配 才为 true） */
   tenantManagement?: boolean
   /** B6：安全态势中心（一屏态势 + 风险处置闭环） */

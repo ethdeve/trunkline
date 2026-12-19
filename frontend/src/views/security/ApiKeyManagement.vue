@@ -257,7 +257,7 @@
         <div class="quota-overview__row">
           <span class="quota-overview__k">{{ t('apiKeys.quotaForm.usedThisMonth') }}</span>
           <span class="quota-overview__v">
-            <template v-if="billingEnabled && quotaDrawerPrice !== null">
+            <template v-if="amountEnabled && quotaDrawerPrice !== null">
               {{ formatAmount(tokenToAmount(monthlyTokenUsed(quotaDrawer.keyId) || 0, quotaDrawerPrice)) }}
             </template>
             <template v-else>—</template>
@@ -267,7 +267,7 @@
         <div class="quota-overview__row">
           <span class="quota-overview__k">{{ t('apiKeys.quotaForm.monthlyQuota') }}</span>
           <span class="quota-overview__v">
-            <template v-if="billingEnabled && quotaDrawerPrice !== null">
+            <template v-if="amountEnabled && quotaDrawerPrice !== null">
               {{ formatAmount(tokenToAmount(quotaDrawer.form.monthlyTokenLimit, quotaDrawerPrice)) }}
             </template>
             <template v-else>—</template>
@@ -297,7 +297,7 @@
         </div>
       </div>
       <!-- 金额维度仅企业版（billing 功能位）可见；社区版整块隐藏，只留 token 维度 -->
-      <div v-if="billingEnabled" class="quota-field" :class="{ 'is-inert': !multiWindowEnforced }">
+      <div v-if="amountEnabled" class="quota-field" :class="{ 'is-inert': !multiWindowEnforced }">
         <div class="quota-field__label">{{ t('apiKeys.quotaForm.monthlyAmountLimit') }}</div>
         <el-input-number
           v-model="quotaDrawerAmount"
@@ -536,7 +536,7 @@
         <!-- 每月额度（仅创建弹窗）：金额行仅企业版可见；社区版只留 token 上限 -->
         <div v-if="!isEdit" class="proto-field" :class="{ 'is-inert': !multiWindowEnforced }">
           <div class="proto-field__label">{{ t('apiKeys.form.monthlyQuotaLabel') }}</div>
-          <div v-if="billingEnabled" class="proto-amount-row">
+          <div v-if="amountEnabled" class="proto-amount-row">
             <span class="proto-amount-row__symbol">¥</span>
             <el-input-number
               v-model="formAmount"
@@ -551,8 +551,8 @@
             />
             <span class="proto-amount-row__unit">/ {{ t('apiKeys.form.perMonth') }}</span>
           </div>
-          <div v-if="billingEnabled" class="proto-field__hint">{{ t('apiKeys.form.monthlyQuotaHint') }}</div>
-          <div v-if="billingEnabled && formPrice === null && multiWindowEnforced" class="proto-field__hint proto-field__hint--warn">
+          <div v-if="amountEnabled" class="proto-field__hint">{{ t('apiKeys.form.monthlyQuotaHint') }}</div>
+          <div v-if="amountEnabled && formPrice === null && multiWindowEnforced" class="proto-field__hint proto-field__hint--warn">
             {{ t('apiKeys.quotaForm.amountUnavailableHint') }}
           </div>
           <div class="proto-field__sub-label">{{ t('apiKeys.quotaForm.monthlyTokenLimit') }}</div>
@@ -767,7 +767,7 @@ const { hasPermission } = usePermission()
 const enterpriseStore = useEnterpriseStore()
 const tenantStore = useTenantStore()
 /** 计费功能位（open-core 门控）：关（社区版）→ mixedPriceForGroups 恒 null，金额维度整页隐藏 */
-const billingEnabled = computed(() => enterpriseStore.billing)
+const amountEnabled = computed(() => enterpriseStore.basicPricing)
 /**
  * 数据密级（#9 数据分级出境）属商业版能力：
  * 未解锁时密级列隐藏、编辑表单显示「商业版」灰态锁且提交不下发 classification，
@@ -1004,9 +1004,9 @@ const ledgerAvailable = ref(false)
  * 可用模型一个都没配价格时返回 null —— 此时只展示 token 维度，不展示金额。
  */
 const mixedPriceForGroups = (groups?: string[] | null): number | null => {
-  // open-core 门控：金额是企业版（billing 功能位）能力。社区版无计价口径，
-  // 这里恒返回 null —— 全页 ≈¥ 估算 / 金额输入 / 金额文案自动降级为 token 维度。
-  if (!enterpriseStore.billing) return null
+  // 金额口径：billing（企业）或 basicPricing（OSS 基础价，V21 下沉）任一为真即解锁；
+  // 两者皆无 → 恒返回 null，全页 ≈¥ 估算 / 金额输入 / 金额文案自动降级为 token 维度。
+  if (!enterpriseStore.basicPricing) return null
   let weighted = 0
   let weightSum = 0
   for (const g of groups || []) {

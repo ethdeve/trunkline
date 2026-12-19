@@ -45,6 +45,12 @@ export const useEnterpriseStore = defineStore('enterprise', () => {
   const multiTenant = computed(() => !!features.value.multiTenant)
   const moderation = computed(() => !!features.value.moderation)
   const billing = computed(() => !!features.value.billing)
+  /**
+   * 基础价表可用（V21）：OSS 的 basicPricing 或企业版 billing 任一为真即解锁。
+   * OR 判据保证企业仓零改动——企业版本就有 billing，行为逐字不变；
+   * OSS 不能复用 billing（多页共用的金额能力总开关，置 true 会误显企业金额 UI）。
+   */
+  const basicPricing = computed(() => !!features.value.basicPricing || !!features.value.billing)
   const pricingAdvanced = computed(() => !!features.value.pricingAdvanced)
   const tenantManagement = computed(() => !!features.value.tenantManagement)
   const securityDashboard = computed(() => !!features.value.securityDashboard)
@@ -121,6 +127,7 @@ export const useEnterpriseStore = defineStore('enterprise', () => {
     multiTenant,
     moderation,
     billing,
+    basicPricing,
     pricingAdvanced,
     tenantManagement,
     securityDashboard,

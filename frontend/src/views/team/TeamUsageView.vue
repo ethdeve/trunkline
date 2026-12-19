@@ -56,14 +56,14 @@
         <el-card shadow="never" class="dept-card" :class="{ 'dept-card--company': d.company }">
           <div class="dept-name">{{ companyCardLabel(d) }}</div>
           <div class="dept-amount">
-            <template v-if="billingEnabled">¥{{ formatAmount(d.amount) }}</template>
+            <template v-if="amountEnabled">¥{{ formatAmount(d.amount) }}</template>
             <template v-else>{{ formatCompact(d.totalTokens) }} <span class="dept-unit">{{ t('v.tu.t021') }}</span></template>
           </div>
           <div class="dept-foot">
             {{ d.userCount }} {{ t('v.tu.x001') }} {{ formatNumber(d.requestCount) }} {{ t('v.tu.x002') }}
           </div>
           <el-progress
-            :percentage="billingEnabled
+            :percentage="amountEnabled
               ? Math.round((d.amountRatio || 0) * 100)
               : Number(percentOf(d.totalTokens, usage.totalTokens))"
             :stroke-width="4"
@@ -75,7 +75,7 @@
     </el-row>
 
     <el-alert
-      v-if="!billingEnabled"
+      v-if="!amountEnabled"
       type="info"
       :closable="false"
       show-icon
@@ -130,7 +130,7 @@
           <template #header>
             <div class="card-head">
               <span>{{ t('v.tu.t009') }}</span>
-              <span class="card-head__hint">{{ billingEnabled ? t('v.tu.t010') : t('v.tu.t031') }}</span>
+              <span class="card-head__hint">{{ amountEnabled ? t('v.tu.t010') : t('v.tu.t031') }}</span>
             </div>
           </template>
           <div v-show="usage.byVirtualModel.length > 0" ref="vmChartRef" class="chart-box" />
@@ -176,7 +176,7 @@
             <el-table-column :label="t('v.tu.t021')" width="110" align="right">
               <template #default="{ row }">{{ formatCompact(row.totalTokens) }}</template>
             </el-table-column>
-            <el-table-column v-if="billingEnabled" :label="t('v.tu.t022')" width="90" align="right">
+            <el-table-column v-if="amountEnabled" :label="t('v.tu.t022')" width="90" align="right">
               <template #default="{ row }">¥{{ formatAmount(row.amount) }}</template>
             </el-table-column>
           </el-table>
@@ -218,7 +218,7 @@
             <el-table-column :label="t('v.tu.t021')" width="90" align="right">
               <template #default="{ row }">{{ formatCompact(row.totalTokens) }}</template>
             </el-table-column>
-            <el-table-column v-if="billingEnabled" :label="t('v.tu.t022')" width="80" align="right">
+            <el-table-column v-if="amountEnabled" :label="t('v.tu.t022')" width="80" align="right">
               <template #default="{ row }">¥{{ formatAmount(row.amount) }}</template>
             </el-table-column>
           </el-table>
@@ -271,7 +271,7 @@ import BillDetailDrawer from '@/components/common/BillDetailDrawer.vue'
 const { t } = useI18n()
 const enterpriseStore = useEnterpriseStore()
 /** 计费功能位：开=金额口径；关（社区版）=Token 用量口径（无单价来源，金额无意义） */
-const billingEnabled = computed(() => enterpriseStore.billing)
+const amountEnabled = computed(() => enterpriseStore.basicPricing)
 /**
  * 是否真正多租户（N≥2）。数据源是部署级活跃租户数，不看企业功能位、也不看可见集：
  * 社区版接口不可达→0、企业不建租户→0、企业 1 个租户→1，均走单租户口径（逐字不变）；
@@ -420,7 +420,7 @@ const renderVmChart = () => {
     const rows = usage.value.byVirtualModel
     // ECharts 类目轴自下而上，倒序取数据让最高条显示在顶部
     const names = rows.map(r => r.virtualModel).reverse()
-    const values = rows.map(r => billingEnabled.value
+    const values = rows.map(r => amountEnabled.value
       ? (Number(r.amount) || 0)
       : (Number(r.totalTokens) || 0)
     ).reverse()
@@ -433,7 +433,7 @@ const renderVmChart = () => {
         const p = params[0]
         const row = rows[rows.length - 1 - p.dataIndex]
         if (!row) return ''
-        return billingEnabled.value
+        return amountEnabled.value
           ? `${p.name}${t('v.tu.x006', { amount: formatAmount(row.amount), tokens: formatNumber(row.totalTokens), calls: formatNumber(row.requestCount) })}`
           : `${p.name}${t('v.tu.x008', { tokens: formatNumber(row.totalTokens), calls: formatNumber(row.requestCount) })}`
       }
@@ -442,7 +442,7 @@ const renderVmChart = () => {
       type: 'value',
       axisLabel: {
         color: chartTheme.value.textColor,
-        formatter: (v: number) => billingEnabled.value ? `¥${v}` : formatCompact(v)
+        formatter: (v: number) => amountEnabled.value ? `¥${v}` : formatCompact(v)
       },
       splitLine: { lineStyle: { color: 'rgba(0,0,0,.06)' } }
     },
@@ -465,7 +465,7 @@ const renderVmChart = () => {
         // 企业版条尾同时给出金额与 token 用量（2026-11-28，避免只看得到钱）
         formatter: (p: any) => {
           const row = rows[rows.length - 1 - p.dataIndex]
-          return billingEnabled.value
+          return amountEnabled.value
             ? `¥${formatAmount(p.value)} · ${formatCompact(row?.totalTokens ?? 0)}`
             : formatCompact(p.value)
         }
@@ -486,7 +486,7 @@ const renderStChart = () => {
       trigger: 'item',
       formatter: (p: any) => {
         const row = rows.find(r => r.label === p.name)
-        return billingEnabled.value
+        return amountEnabled.value
           ? `${p.name}${t('v.tu.x007', { amount: formatAmount(p.value), tokens: formatNumber(row?.totalTokens ?? 0), percent: p.percent })}`
           : `${p.name}${t('v.tu.x009', { tokens: formatNumber(row?.totalTokens ?? p.value), percent: p.percent })}`
       }
@@ -508,7 +508,7 @@ const renderStChart = () => {
       label: { show: false },
       data: rows.map(r => ({
         name: r.label,
-        value: billingEnabled.value ? (Number(r.amount) || 0) : (Number(r.totalTokens) || 0)
+        value: amountEnabled.value ? (Number(r.amount) || 0) : (Number(r.totalTokens) || 0)
       }))
     }]
     })
@@ -530,7 +530,7 @@ watch(chartTheme, () => {
 })
 
 // 功能位加载完成后口径可能切换（Token ↔ 金额），图表按新口径重绘
-watch(billingEnabled, () => {
+watch(amountEnabled, () => {
   renderCharts()
 })
 

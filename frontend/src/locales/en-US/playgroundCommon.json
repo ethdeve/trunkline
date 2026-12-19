@@ -30,6 +30,10 @@
       "copied": "Copied",
       "regenerate": "Regenerate"
     },
+    "notice": {
+      "title": "About playground usage",
+      "noKeyQuota": "The playground calls the API with your current login session, not an API Key, so no key quota is consumed. Usage here counts toward \"My Quota / Bills\" only, not toward \"My Keys\" monthly usage."
+    },
     "role": {
       "user": "You",
       "assistant": "AI",

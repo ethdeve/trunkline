@@ -86,7 +86,7 @@ const virtualModelColumns = computed<string[]>(() => {
   const metric = (vm: string): number => {
     let sum = 0
     for (const day of bills.value.byDay || []) {
-      const src = billingEnabled.value ? day.byVirtualModel : day.byVirtualModelTokens
+      const src = amountEnabled.value ? day.byVirtualModel : day.byVirtualModelTokens
       sum += Number(src?.[vm] || 0)
     }
     return sum
@@ -114,7 +114,7 @@ const cellTokens = (day: any, virtualModel: string): number | null => {
 
 /** 上月同期对比：返回百分比变化（正数=涨，负数=跌）；上月为 0 或社区版（无金额口径）时不显示 */
 const monthOverMonth = computed<number | null>(() => {
-  if (!billingEnabled.value) return null
+  if (!amountEnabled.value) return null
   const prev = Number(bills.value.previousMonthAmount || 0)
   const curr = Number(bills.value.totalAmount || 0)
   if (prev <= 0) return null
@@ -125,7 +125,7 @@ const monthOverMonth = computed<number | null>(() => {
 const columnTotals = computed<Record<string, number>>(() => {
   const totals: Record<string, number> = {}
   for (const day of bills.value.byDay || []) {
-    const src = billingEnabled.value ? day.byVirtualModel : day.byVirtualModelTokens
+    const src = amountEnabled.value ? day.byVirtualModel : day.byVirtualModelTokens
     for (const [name, value] of Object.entries(src || {})) {
       totals[name] = (totals[name] || 0) + Number(value || 0)
     }
@@ -135,7 +135,7 @@ const columnTotals = computed<Record<string, number>>(() => {
 
 /** 合计行的总额（企业版=后端 totalAmount，避免舍入不一致；社区版=本月总 Token） */
 const grandTotal = computed(() =>
-  billingEnabled.value ? Number(bills.value.totalAmount || 0) : Number(bills.value.totalTokens || 0)
+  amountEnabled.value ? Number(bills.value.totalAmount || 0) : Number(bills.value.totalTokens || 0)
 )
 
 /**
@@ -149,13 +149,13 @@ const summaryMethod = ({ columns, data: _data }: { columns: any[]; data: any[] }
   return columns.map((col, index) => {
     if (index === 0) return t('v.mb.t015')
     if (index === columns.length - 1) {
-      return billingEnabled.value ? money(grandTotal.value) : `${formatNumber(grandTotal.value)} ${amountUnit}`
+      return amountEnabled.value ? money(grandTotal.value) : `${formatNumber(grandTotal.value)} ${amountUnit}`
     }
     const vm = virtualModelColumns.value[index - 1]
     if (!vm) return ''
     const total = columnTotals.value[vm]
     if (total === undefined) return ''
-    return billingEnabled.value ? money(total) : formatNumber(total)
+    return amountEnabled.value ? money(total) : formatNumber(total)
   })
 }
 
@@ -186,9 +186,9 @@ const formatNumber = (value?: number): string => (Number(value) || 0).toLocaleSt
  * 显示 ¥ 金额；关闭时（社区版 / 企业版未购计费）全链路无单价来源，账单 100% 走
  * 「未计价」——此时绝不应显示 ¥0 冒充真实花费，改为显式「未计价」以免误导员工。</p>
  */
-const billingEnabled = computed(() => enterpriseStore.billing)
+const amountEnabled = computed(() => enterpriseStore.basicPricing)
 const money = (value?: number): string =>
-  billingEnabled.value ? `¥${formatAmount(value)}` : t('v.mb.x007')
+  amountEnabled.value ? `¥${formatAmount(value)}` : t('v.mb.x007')
 
 /** 日期展示：今天标「（今天）」，其余去掉年份 */
 const formatDate = (dateStr?: string): string => {
@@ -201,7 +201,7 @@ const formatDate = (dateStr?: string): string => {
 }
 
 onMounted(() => {
-  // 拉取企业功能位，使 billingEnabled 反映真实计费开关（社区版接口不可用 → 静默降级为 false）
+  // 拉取企业功能位，使 amountEnabled 反映真实计费开关（社区版接口不可用 → 静默降级为 false）
   void enterpriseStore.ensureLoaded()
   loadBills()
 })
@@ -227,7 +227,7 @@ watch(
       - 企业版开计费但未配价：金额会全为 ¥0，提示管理员去配价。
     -->
     <el-alert
-      v-if="!billingEnabled"
+      v-if="!amountEnabled"
       type="info"
       :closable="false"
       show-icon
@@ -267,14 +267,14 @@ watch(
     <el-row :gutter="12" style="margin-bottom:12px">
       <el-col :span="8">
         <el-card shadow="never">
-          <div class="stat-k">{{ billingEnabled ? t('v.mb.t002') : t('v.mb.t018') }}</div>
+          <div class="stat-k">{{ amountEnabled ? t('v.mb.t002') : t('v.mb.t018') }}</div>
           <div class="stat-v">
-            <template v-if="billingEnabled">{{ money(bills.totalAmount) }}</template>
+            <template v-if="amountEnabled">{{ money(bills.totalAmount) }}</template>
             <template v-else>{{ formatNumber(bills.totalTokens) }}<span class="stat-em">{{ amountUnit }}</span></template>
-            <span v-if="billingEnabled" class="stat-em">/ {{ bills.month || '-' }}</span>
+            <span v-if="amountEnabled" class="stat-em">/ {{ bills.month || '-' }}</span>
           </div>
           <div class="stat-foot">
-            <template v-if="billingEnabled">{{ formatNumber(bills.totalTokens) }} {{ amountUnit }}</template>
+            <template v-if="amountEnabled">{{ formatNumber(bills.totalTokens) }} {{ amountUnit }}</template>
             <template v-else>{{ t('v.mb.x009') }}</template>
           </div>
         </el-card>
@@ -294,7 +294,7 @@ watch(
           </div>
           <div v-else class="stat-v">—</div>
           <div class="stat-foot">
-            <template v-if="billingEnabled">{{ t('v.mb.x001') }}{{ formatAmount(bills.previousMonthAmount) }} · </template>{{ formatNumber(bills.previousMonthRequestCount) }} {{ t('v.mb.t004') }}
+            <template v-if="amountEnabled">{{ t('v.mb.x001') }}{{ formatAmount(bills.previousMonthAmount) }} · </template>{{ formatNumber(bills.previousMonthRequestCount) }} {{ t('v.mb.t004') }}
           </div>
         </el-card>
       </el-col>
@@ -305,7 +305,7 @@ watch(
       员工既看不到那个页面也没有权限，照着点只会撞 403。改为只说明现象 + 指向管理员。
     -->
     <el-alert
-      v-if="billingEnabled && !hasAnyPrice && bills.byModel.length > 0"
+      v-if="amountEnabled && !hasAnyPrice && bills.byModel.length > 0"
       type="info"
       :closable="false"
       show-icon
@@ -336,11 +336,11 @@ watch(
           align="right"
         >
           <template #default="{ row }">
-            <template v-if="billingEnabled && cellAmount(row, vm) !== null">
+            <template v-if="amountEnabled && cellAmount(row, vm) !== null">
               <span class="cell-amount">{{ money(cellAmount(row, vm) ?? 0) }}</span>
               <div class="cell-tokens">{{ formatNumber(cellTokens(row, vm) ?? 0) }}</div>
             </template>
-            <span v-else-if="!billingEnabled && cellTokens(row, vm) !== null" class="cell-amount">
+            <span v-else-if="!amountEnabled && cellTokens(row, vm) !== null" class="cell-amount">
               {{ formatNumber(cellTokens(row, vm) ?? 0) }}
             </span>
             <span v-else class="cell-none">—</span>
@@ -349,7 +349,7 @@ watch(
 
         <el-table-column :label="t('v.mb.t013')" width="130" align="right">
           <template #default="{ row }">
-            <template v-if="billingEnabled">
+            <template v-if="amountEnabled">
               <b>{{ money(row.amount) }}</b>
               <div class="cell-tokens">{{ formatNumber(row.totalTokens) }}</div>
             </template>
@@ -366,7 +366,7 @@ watch(
       </div>
 
       <div class="tip-bar">
-        {{ billingEnabled ? t('v.mb.x003') : t('v.mb.x008') }}
+        {{ amountEnabled ? t('v.mb.x003') : t('v.mb.x008') }}
       </div>
     </el-card>
 

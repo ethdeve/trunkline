@@ -30,6 +30,10 @@
       "copied": "已复制",
       "regenerate": "重新生成"
     },
+    "notice": {
+      "title": "关于测试场用量",
+      "noKeyQuota": "测试场通过当前登录态调用，不使用 API Key，也不会占用任何密钥的额度。这里的用量只计入「我的额度 / 账单」，不计入「我的密钥」的本月已用。"
+    },
     "role": {
       "user": "你",
       "assistant": "AI",

@@ -89,6 +89,15 @@ watch(visibleTabs, list => {
 <template>
   <div class="playground-page">
     <PageHeader :title="t('shell.playground.title')" :subtitle="t(menuSubtitle('/playground'))" />
+    <el-alert
+      class="playground-notice"
+      type="info"
+      :closable="false"
+      show-icon
+      :title="t('playgroundCommon.notice.title')"
+    >
+      {{ t('playgroundCommon.notice.noKeyQuota') }}
+    </el-alert>
     <el-card shadow="never" class="playground-card">
       <el-tabs v-model="active" class="playground-tabs">
         <el-tab-pane label="对话" name="chat">
@@ -120,6 +129,10 @@ watch(visibleTabs, list => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+}
+.playground-notice {
+  flex: none;
+  margin-bottom: 12px;
 }
 .playground-card {
   flex: 1;

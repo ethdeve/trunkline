@@ -53,7 +53,7 @@ const enterpriseStore = useEnterpriseStore()
  * 计费功能位（open-core 门控）：开（企业版）= 金额口径；
  * 关（社区版）= Token 用量口径——无单价来源，金额展示无意义。
  */
-const billingEnabled = computed(() => enterpriseStore.billing)
+const amountEnabled = computed(() => enterpriseStore.basicPricing)
 
 /**
  * 员工侧用量单位（替代「tokens」）。
@@ -173,7 +173,7 @@ const topVirtualModel = computed(() => recent.value.byVirtualModel?.[0] || null)
 const topModelRatio = computed<number | null>(() => {
   const row = topVirtualModel.value
   if (!row) return null
-  if (billingEnabled.value) return Math.round(Number(row.amountRatio || 0) * 100)
+  if (amountEnabled.value) return Math.round(Number(row.amountRatio || 0) * 100)
   const total = Number(recent.value.totalTokens || 0)
   if (total <= 0) return null
   return Math.round((Number(row.totalTokens || 0) / total) * 100)
@@ -230,7 +230,7 @@ const welcomeState = computed<WelcomeState>(() => {
  */
 const callCost = (row: ApiCallHistoryRecord): number | null => {
   // 金额是企业版口径；社区版无单价来源，恒走 token 展示分支
-  if (!billingEnabled.value) return null
+  if (!amountEnabled.value) return null
   if (averagePrice.value === null) return null
   const tokens = Number(row.totalTokens || 0)
   if (tokens <= 0) return null
@@ -253,12 +253,12 @@ const renderTrendChart = () => {
   if (!trendChart.isDisposed?.()) return
   // 口径切换：企业版=每日花费（¥）；社区版=每日 Token 用量
   const metric = (d: { amount: number; totalTokens: number }): number =>
-    billingEnabled.value ? Number(d.amount || 0) : Number(d.totalTokens || 0)
+    amountEnabled.value ? Number(d.amount || 0) : Number(d.totalTokens || 0)
   trendChart.setOption({
     grid: { left: 48, right: 16, top: 16, bottom: 28 },
     tooltip: {
       trigger: 'axis',
-      valueFormatter: (v: number) => billingEnabled.value
+      valueFormatter: (v: number) => amountEnabled.value
         ? `¥${Number(v || 0).toFixed(2)}`
         : `${formatNumber(v)} ${amountUnit}`
     },
@@ -270,7 +270,7 @@ const renderTrendChart = () => {
     },
     yAxis: {
       type: 'value',
-      name: billingEnabled.value ? t('v.mq.t057') : amountUnit,
+      name: amountEnabled.value ? t('v.mq.t057') : amountUnit,
       nameTextStyle: { color: 'var(--ja-text-secondary, #6b7d7c)', fontSize: 11 },
       splitLine: { lineStyle: { color: 'rgba(16,38,38,.06)' } },
       axisLabel: { color: 'var(--ja-text-secondary, #6b7d7c)', fontSize: 11 }
@@ -383,7 +383,7 @@ const callTime = (iso?: string): string => {
 }
 
 // 功能位加载完成后口径可能切换（Token ↔ 金额），曲线按新口径重绘
-watch(billingEnabled, () => {
+watch(amountEnabled, () => {
   void nextTick(() => renderTrendChart())
 })
 
@@ -418,7 +418,7 @@ watch(
         <h2 class="welcome__title">
           <template v-if="welcomeState === 'noKey'">{{ t('v.mq.t001') }}</template>
           <template v-else-if="welcomeState === 'unused'">{{ t('v.mq.t002') }}</template>
-          <template v-else-if="billingEnabled">
+          <template v-else-if="amountEnabled">
             {{ t('v.mq.t009') }} {{ formatAmount(bills.totalAmount) }}
             <template v-if="remainingAmount !== null">{{ t('v.mq.x001') }} {{ formatAmount(remainingAmount) }}</template>
           </template>
@@ -472,7 +472,7 @@ watch(
 
         <div class="q-amount">
           <!-- 企业版=金额口径（按本月均价折算）；社区版=Token 用量口径 -->
-          <template v-if="billingEnabled">
+          <template v-if="amountEnabled">
             <span class="cur">¥</span>{{ formatNumber(Math.round((bills.totalAmount || 0) * 100) / 100) }}
             <em v-if="limitAmount !== null">{{ t('v.mq.x008') }} {{ formatAmount(limitAmount) }}</em>
             <!-- 有额度上限但本月零消耗 → 均价无法反推 → 用数量口径说清，不能写成「未设上限」 -->
@@ -498,7 +498,7 @@ watch(
         <div class="q-meta">
           <span v-if="usedPercent !== null">
             {{ t('v.mq.t008') }} <b>{{ usedPercent }}%</b>
-            <template v-if="billingEnabled && remainingAmount !== null"> {{ t('v.mq.x011') }} <b>{{ formatAmount(remainingAmount) }}</b></template>
+            <template v-if="amountEnabled && remainingAmount !== null"> {{ t('v.mq.x011') }} <b>{{ formatAmount(remainingAmount) }}</b></template>
             <!-- 金额折算不出（零消耗无均价）或社区版：退回 token 口径的已用/上限 -->
             <template v-else-if="tokenLimit > 0"> · <b>{{ formatNumber(usedTokens) }}</b> / {{ formatNumber(tokenLimit) }} {{ amountUnit }}</template>
           </span>
@@ -578,7 +578,7 @@ watch(
           <div v-else class="stat-v stat-v--text">—</div>
           <div class="stat-foot">
             <template v-if="topVirtualModel && topModelRatio !== null">
-              {{ billingEnabled ? t('v.mq.x016') : t('v.mq.x023') }} {{ topModelRatio }}%
+              {{ amountEnabled ? t('v.mq.x016') : t('v.mq.x023') }} {{ topModelRatio }}%
             </template>
             <template v-else>{{ t('v.mq.t022') }}</template>
           </div>
@@ -632,8 +632,8 @@ watch(
       <el-card shadow="never">
         <template #header>
           <div class="panel-head">
-            <span>{{ billingEnabled ? t('v.mq.t029') : t('v.mq.x024') }}</span>
-            <span class="hint">{{ billingEnabled ? t('v.mq.t030') : amountUnit }}</span>
+            <span>{{ amountEnabled ? t('v.mq.t029') : t('v.mq.x024') }}</span>
+            <span class="hint">{{ amountEnabled ? t('v.mq.t030') : amountUnit }}</span>
           </div>
         </template>
         <div ref="chartEl" class="chart" />
@@ -663,7 +663,7 @@ watch(
             </template>
           </el-table-column>
           <!-- 花费列：企业版按本月均价折算；社区版直接显示 Token 用量 -->
-          <el-table-column :label="billingEnabled ? t('v.mq.t043') : t('v.mq.x018')" width="110" align="right">
+          <el-table-column :label="amountEnabled ? t('v.mq.t043') : t('v.mq.x018')" width="110" align="right">
             <template #default="{ row }">
               <span v-if="callCost(row) !== null" class="cost">{{ formatAmount(callCost(row)) }}</span>
               <!-- 折算不出金额时说明「这是用量不是钱」，避免 ¥0 与空值的歧义 -->
@@ -691,7 +691,7 @@ watch(
     <!-- 申请额度弹窗 -->
     <el-dialog v-model="applyVisible" :title="t('v.mq.t010')" width="min(480px, 92vw)">
       <p class="dialog-tip">{{ t('v.mq.t035') }}</p>
-      <el-input-number v-model="applyAmount" :min="0" :step="billingEnabled ? 100 : 100000" :placeholder="billingEnabled ? t('v.mq.t046') : t('v.mq.x025')" style="width:100%" />
+      <el-input-number v-model="applyAmount" :min="0" :step="amountEnabled ? 100 : 100000" :placeholder="amountEnabled ? t('v.mq.t046') : t('v.mq.x025')" style="width:100%" />
       <template #footer>
         <el-button @click="applyVisible = false">{{ t('v.mq.t036') }}</el-button>
         <el-button type="primary" @click="submitApply">{{ t('v.mq.t037') }}</el-button>

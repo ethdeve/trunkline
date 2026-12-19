@@ -36,6 +36,7 @@ import org.unreal.modelrouter.enterprise.spi.OutboundContentInspector;
 import org.unreal.modelrouter.enterprise.spi.ToolGovernanceProvider;
 import org.unreal.modelrouter.enterprise.spi.SsoConnector;
 import org.unreal.modelrouter.enterprise.spi.TenantContext;
+import org.unreal.modelrouter.persistence.store.OssModelPriceStore;
 import org.unreal.modelrouter.router.capability.ModelCapabilityProfileProvider;
 import org.unreal.modelrouter.router.capability.DefaultModelCapabilityProfileProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -100,7 +101,8 @@ public class TrunklineEnterpriseAutoConfiguration {
     /**
      * 价格解析 SPI 兜底（O2「价格可演进」）：社区版不含单价配置，恒返回空价。
      *
-     * <p>商业版 {@code EnterpriseAutoConfiguration.flatPriceResolver()} 通过
+     * <p>社区版读 OSS 基础价表（V21，{@link OssModelPriceStore}）；商业版
+     * {@code EnterpriseAutoConfiguration.flatPriceResolver()} 通过
      * {@code @AutoConfiguration(before = TrunklineEnterpriseAutoConfiguration.class)}
      * 先于本 Bean 注册企业版实现；本 Bean 随即因 {@code @ConditionalOnMissingBean(PriceResolver.class)}
      * 退位，使「classpath 有企业版 jar 且 billing 功能位开启 → 覆盖默认实现」确定生效，
@@ -108,8 +110,10 @@ public class TrunklineEnterpriseAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean(PriceResolver.class)
-    public CommunityPriceResolver communityPriceResolver() {
-        return new CommunityPriceResolver();
+    public CommunityPriceResolver communityPriceResolver(final ObjectProvider<OssModelPriceStore> storeProvider) {
+        // 精简测试上下文（ApplicationContextRunner 只加载本配置类）没有 Store，
+        // 此时退化为无参构造（store=null → 四入口恒 empty/false，R31），生产环境由 Spring 装配真实 Store。
+        return new CommunityPriceResolver(storeProvider.getIfAvailable());
     }
 
     @Bean

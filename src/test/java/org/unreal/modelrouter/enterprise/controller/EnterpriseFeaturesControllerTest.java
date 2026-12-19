@@ -21,6 +21,7 @@ import org.unreal.modelrouter.enterprise.spi.EnterpriseFeaturesProvider;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,12 +47,12 @@ class EnterpriseFeaturesControllerTest {
     }
 
     @Nested
-    @DisplayName("社区版：空能力集")
+    @DisplayName("社区版：基础能力集（V21 基础价下沉）")
     class CommunityEdition {
 
         @Test
-        @DisplayName("默认装配下端点返回 {}（CommunityFeaturesProvider 兜底）")
-        void returnsEmptyFeaturesByDefault() {
+        @DisplayName("默认装配返回 edition=community + basicPricing=true，且不含 billing 键")
+        void returnsBasicFeaturesByDefault() {
             runner.run(context -> {
                 assertTrue(context.containsBean("communityFeaturesProvider"),
                         "自动配置应注册 CommunityFeaturesProvider 兜底");
@@ -62,18 +63,21 @@ class EnterpriseFeaturesControllerTest {
 
                 assertEquals(HttpStatus.OK, response.getStatusCode());
                 assertNotNull(bodyOf(response));
-                assertTrue(bodyOf(response).isEmpty(),
-                        "社区版能力集必须为空（前端据此渲染「升级企业版」占位）");
+                assertEquals("community", bodyOf(response).get("edition"));
+                assertEquals(Boolean.TRUE, bodyOf(response).get("basicPricing"));
+                assertFalse(bodyOf(response).containsKey("billing"),
+                        "不得暴露企业 billing 总开关（R17：多页共用，误解锁会显企业金额 UI）");
             });
         }
 
         @Test
-        @DisplayName("CommunityFeaturesProvider 共享空 Map 且不可变")
-        void providerReturnsSharedImmutableEmpty() {
+        @DisplayName("CommunityFeaturesProvider 共享不可变 Map（避免每请求重建）")
+        void providerReturnsSharedImmutableMap() {
             final CommunityFeaturesProvider provider = new CommunityFeaturesProvider();
-            assertTrue(provider.getFeatures().isEmpty());
+            assertEquals(Boolean.TRUE, provider.getFeatures().get("basicPricing"));
+            assertEquals("community", provider.getFeatures().get("edition"));
             assertTrue(provider.getFeatures() == provider.getFeatures(),
-                    "空能力集应为共享实例，避免每请求重建");
+                    "能力集应为共享实例，避免每请求重建");
         }
     }
 
