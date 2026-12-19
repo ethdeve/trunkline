@@ -87,6 +87,7 @@
       "default": "默认值",
       "current": "当前值",
       "explain": "改它会怎样",
+      "explainQuestion": "把「{name}」调整后会有什么影响？调大或调小分别是什么效果，有没有风险或推荐取值？",
       "keys": {
         "enabled": {
           "name": "AI 助手总闸",

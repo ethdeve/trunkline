@@ -8,6 +8,7 @@
       "tokens": "Tokens This Month",
       "activeUsers": "Active Members",
       "tokenMix": "Input {p} · Output {c}",
+      "amount": "≈ ¥{n}",
       "vsPrevMonth": "Last month {n}",
       "noPrev": "Last month —",
       "noData": "Data unavailable"
@@ -61,6 +62,12 @@
       "globalFailed": "{n} failed calls in last 24h → see failed calls in observability",
       "allClear": "All systems normal"
     },
+    "metric": {
+      "label": "Metric",
+      "token": "Token Usage",
+      "cost": "Cost",
+      "costUnavailable": "Cost view unavailable: no model prices configured"
+    },
     "usage": {
       "trend": "Usage Trend (Last 30 Days)",
       "callsSeries": "Calls",
@@ -68,7 +75,10 @@
       "topModels": "Top 5 Models",
       "byType": "By Service Type",
       "requestsCount": "{n} requests",
-      "noUsage": "No usage data"
+      "noUsage": "No usage data",
+      "costSeries": "Cost",
+      "costTooltip": "¥{n}",
+      "noCost": "No priced usage in this period"
     },
     "rank": {
       "users": "Top 5 Users by Usage (this month, platform-wide)",
@@ -94,6 +104,7 @@
       },
       "colMetric": "Metric",
       "colUsage": "Used / Limit",
+      "colUsageCost": "Cost Used",
       "colBurnRate": "Burn rate",
       "colExhaustedAt": "Estimated exhaustion",
       "colConfidence": "Confidence",

@@ -15,9 +15,12 @@ import org.unreal.modelrouter.auth.security.quota.QuotaUsage;
 import org.unreal.modelrouter.auth.security.quota.QuotaWindow;
 import org.unreal.modelrouter.monitor.dto.QuotaForecastItem;
 import org.unreal.modelrouter.monitor.dto.QuotaForecastResponse;
+import org.unreal.modelrouter.persistence.jpa.repository.TokenUsageRepository;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -87,6 +90,11 @@ public class QuotaForecastService {
 
     private final QuotaEnforcementService enforcementService;
     private final QuotaLedgerService ledgerService;
+    /**
+     * 平台总览费用视图「已用金额」数据源：按 Key+窗口从 token_usage 快照列求和。
+     * 可为 null（纯账本测试装配）——此时 cost 恒 null，不影响预测主逻辑。
+     */
+    private final TokenUsageRepository tokenUsageRepository;
     private final Clock clock;
 
     /**
@@ -95,18 +103,29 @@ public class QuotaForecastService {
      */
     @Autowired
     public QuotaForecastService(final QuotaEnforcementService enforcementService,
-                                final QuotaLedgerService ledgerService) {
-        this(enforcementService, ledgerService, Clock.systemDefaultZone());
+                                final QuotaLedgerService ledgerService,
+                                final TokenUsageRepository tokenUsageRepository) {
+        this(enforcementService, ledgerService, tokenUsageRepository, Clock.systemDefaultZone());
     }
 
     /**
      * 可注入时钟的构造器，便于测试固定窗口边界。
+     * <p>旧 3 参签名（enforcement, ledger, clock）保持兼容：repository 传 null，cost 恒 null。</p>
      */
     public QuotaForecastService(final QuotaEnforcementService enforcementService,
                                 final QuotaLedgerService ledgerService,
                                 final Clock clock) {
+        this(enforcementService, ledgerService, null, clock);
+    }
+
+    /** 全参构造器：测试可注入 repository 验证「已用金额」。 */
+    public QuotaForecastService(final QuotaEnforcementService enforcementService,
+                                final QuotaLedgerService ledgerService,
+                                final TokenUsageRepository tokenUsageRepository,
+                                final Clock clock) {
         this.enforcementService = enforcementService;
         this.ledgerService = ledgerService;
+        this.tokenUsageRepository = tokenUsageRepository;
         this.clock = clock;
     }
 
@@ -137,14 +156,49 @@ public class QuotaForecastService {
         if (usage.isEmpty()) {
             return new QuotaForecastResponse(List.of(), REASON_NO_USAGE);
         }
+        // 费用视图「已用金额」：按 Key+窗口从 token_usage 快照列求和（与预测同窗口）。
+        // repository 为 null（纯账本装配）或窗口起点缺失时 cost=null，前端隐藏金额。
+        final String cost = computeWindowCost(apiKeyId, usage.get().windowStart());
         return new QuotaForecastResponse(
-                buildItems(apiKeyId, window, view.get().limits(), usage.get()), null);
+                buildItems(apiKeyId, window, view.get().limits(), usage.get(), cost), null);
+    }
+
+    /**
+     * 计算某 Key 自窗口起点至当前的已定价快照金额（¥，2 位 HALF_UP）。
+     * <p>仅计 priceMissing=false 且双快照齐全的行；无已定价用量返回 null（未定价≠¥0）。</p>
+     */
+    private String computeWindowCost(final String apiKeyId, final LocalDateTime windowStart) {
+        if (tokenUsageRepository == null || windowStart == null) {
+            return null;
+        }
+        final LocalDateTime now = LocalDateTime.now(clock);
+        if (windowStart.isAfter(now)) {
+            return null;
+        }
+        try {
+            final List<Object[]> rows = tokenUsageRepository.sumPricedAmountByApiKeyAndTimeRange(
+                    apiKeyId, windowStart, now);
+            if (rows == null || rows.isEmpty() || rows.get(0) == null) {
+                return null;
+            }
+            final Object[] row = rows.get(0);
+            final long pricedCount = row[1] instanceof Number ? ((Number) row[1]).longValue() : 0L;
+            if (pricedCount <= 0 || !(row[0] instanceof BigDecimal)) {
+                return null;
+            }
+            return ((BigDecimal) row[0]).setScale(2, RoundingMode.HALF_UP).toPlainString();
+        } catch (final RuntimeException e) {
+            // 费用是附加展示维度，查询失败不拖累预测主链路（fail-soft）
+            log.warn("配额预测已用金额查询失败，金额维度降级隐藏: {}", e.toString());
+            return null;
+        }
     }
 
     private List<QuotaForecastItem> buildItems(final String apiKeyId,
                                                final QuotaWindow window,
                                                final QuotaLimitSet limits,
-                                               final QuotaUsage usage) {
+                                               final QuotaUsage usage,
+                                               final String cost) {
         final LocalDateTime windowStart = usage.windowStart();
         final LocalDateTime now = LocalDateTime.now(clock);
         final LocalDateTime windowEnd = windowEnd(windowStart, window);
@@ -155,12 +209,12 @@ public class QuotaForecastService {
         final List<QuotaForecastItem> items = new ArrayList<>(2);
         items.add(buildItem(apiKeyId, window, limits, usage, "REQUESTS",
                 limits.maxRequests(window), usage.requestCount(), windowStart, now,
-                windowEnd, elapsedMinutes, windowMinutes));
+                windowEnd, elapsedMinutes, windowMinutes, cost));
         // MINUTE 窗口只产 REQUESTS（maxTokens(MINUTE) 恒 0，无 token 限额可预测）
         if (window != QuotaWindow.MINUTE) {
             items.add(buildItem(apiKeyId, window, limits, usage, "TOKENS",
                     limits.maxTokens(window), usage.tokenCount(), windowStart, now,
-                    windowEnd, elapsedMinutes, windowMinutes));
+                    windowEnd, elapsedMinutes, windowMinutes, cost));
         }
         return items;
     }
@@ -177,7 +231,8 @@ public class QuotaForecastService {
                                         final LocalDateTime now,
                                         final LocalDateTime windowEnd,
                                         final long elapsedMinutes,
-                                        final long windowMinutes) {
+                                        final long windowMinutes,
+                                        final String cost) {
         final double burnRate = (double) used / elapsedMinutes;
         final long remaining;
         final LocalDateTime exhaustedAt;
@@ -223,7 +278,7 @@ public class QuotaForecastService {
         }
         return new QuotaForecastItem("API_KEY", apiKeyId, window.name(), metric,
                 limits.maxRequests(window), limits.maxTokens(window),
-                used, remaining, burnRate, exhaustedAt, confidence, reason);
+                used, remaining, burnRate, exhaustedAt, confidence, reason, cost);
     }
 
     /**

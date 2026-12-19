@@ -527,7 +527,14 @@ scenarios:
     title: 登录后第一步做什么（按角色分叉）
     relatedUnits: [FU-login, FU-setup, FU-overview, FU-team, FU-my-quota, FU-quickstart]
     anchors:
-      asks: [登录后先做什么, 进系统第一件事, 刚拿到账号怎么开始, 部署完怎么开始, 登录进来第一步该干啥, 登录后第一步做什么, 我登录进来第一步该干啥]
+      asks: [登录后先做什么, 进系统第一件事, 刚拿到账号怎么开始, 部署完怎么开始, 登录进来第一步该干啥, 登录后第一步做什么, 我登录进来第一步该干啥, 系统怎么用, 这系统怎么用, 系统如何使用, 怎么用这个系统, 系统使用指南, 上手指南]
+
+  - id: SC-cost-saving
+    file: scenarios/SC-cost-saving.md
+    title: 如何配置省成本（按收益排序的四步）
+    relatedUnits: [FU-observability, FU-strategy, FU-settings-global, FU-model-pools, FU-all-keys, FU-my-quota]
+    anchors:
+      asks: [如何配置省成本, 省成本怎么配, 怎么省钱, 怎么降低成本, 如何节省成本, 怎么省成本, 降低成本怎么配, 成本优化怎么配, 怎么控制成本, 节省token, 省钱配置, 如何降低费用, 怎么少花钱]
 
   - id: SC-onboard-provider
     file: scenarios/SC-onboard-provider.md

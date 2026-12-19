@@ -216,6 +216,12 @@
           <el-radio-button value="international">{{ t('v.pc.t012') }}</el-radio-button>
           <el-radio-button value="local">{{ t('v.pc.t013') }}</el-radio-button>
         </el-radio-group>
+        <div v-if="canWriteTemplate" class="add-preset-actions">
+          <el-button size="small" @click="openCreateTemplate">
+            <el-icon><Plus /></el-icon>
+            {{ t('v.pc.x018') }}
+          </el-button>
+        </div>
 
         <div class="preset-grid">
           <div
@@ -322,6 +328,48 @@
         </el-button>
         <el-button v-if="addStep === 2" type="primary" :loading="importing" @click="importModels">
           {{ t('v.pc.x005') }} {{ pickedModels.length }} {{ t('v.pc.x006') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ==================== 快捷新建供应商模板（子弹窗，仅模板写权限可见） ==================== -->
+    <el-dialog
+      v-model="templateDialogVisible"
+      :title="t('v.pc.x018')"
+      width="min(520px, 92vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      class="quick-template-dialog"
+    >
+      <el-form ref="templateFormRef" :model="templateForm" :rules="templateRules" label-width="104px">
+        <el-form-item :label="t('v.pc.x019')" prop="name">
+          <el-input v-model="templateForm.name" :placeholder="t('v.pc.x020')" />
+        </el-form-item>
+        <el-form-item :label="t('v.pc.x021')" prop="id">
+          <el-input v-model="templateForm.id" placeholder="my-provider" />
+          <div class="form-note">{{ t('v.pc.x022') }}</div>
+        </el-form-item>
+        <el-form-item :label="t('v.pc.x023')" prop="defaultBaseUrl">
+          <el-input v-model="templateForm.defaultBaseUrl" placeholder="https://api.example.com/v1" />
+        </el-form-item>
+        <el-form-item :label="t('v.pc.x024')">
+          <el-radio-group v-model="templateForm.category">
+            <el-radio-button value="domestic">{{ t('v.pc.t011') }}</el-radio-button>
+            <el-radio-button value="international">{{ t('v.pc.t012') }}</el-radio-button>
+            <el-radio-button value="local">{{ t('v.pc.t013') }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="t('v.pc.x025')">
+          <el-input v-model="templateForm.headerName" placeholder="Authorization" />
+        </el-form-item>
+        <el-form-item :label="t('v.pc.x026')">
+          <el-input v-model="templateForm.headerPrefix" placeholder="Bearer " />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="templateDialogVisible = false">{{ t('v.pc.t015') }}</el-button>
+        <el-button type="primary" :loading="templateSubmitting" @click="submitTemplate">
+          {{ t('v.pc.x027') }}
         </el-button>
       </template>
     </el-dialog>
@@ -447,7 +495,7 @@
  * 业务规则（原型）：员工不能直接调用厂商模型，必须先建成虚拟模型，
  * 因此引导卡把「建虚拟模型 / 发密钥给员工」作为必经的后两步。
  */
-import { computed, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -479,6 +527,7 @@ import {
   updateProviderStatus,
   type ProviderCatalogItem
 } from '@/api/provider'
+import { createAdapterTemplate, type AdapterTemplate } from '@/api/adapter'
 import { useI18n } from 'vue-i18n'
 
 const router = useRouter()
@@ -487,6 +536,8 @@ const { hasPermission } = usePermission()
 const { t } = useI18n()
 const enterpriseStore = useEnterpriseStore()
 const canWrite = computed(() => hasPermission('config:instances:write'))
+/** 供应商模板的写权限（与「模型配置 → 供应商模板」页同源）；仅此角色可在接入向导里快捷新建模板。 */
+const canWriteTemplate = computed(() => hasPermission('config:adapters:write'))
 /** 价格同步入口依赖计费功能位（与价格列同源），未解锁时宿主不挂载该 slot。 */
 const priceSyncEnabled = computed(() => enterpriseStore.billing && canWrite.value)
 
@@ -805,6 +856,73 @@ const selectPreset = (preset: ProviderPreset) => {
   selectedPreset.value = preset
   providerName.value = preset.label
   baseUrl.value = preset.baseUrl
+}
+
+// ---------- 快捷新建供应商模板（接入向导内，无需跳到模型配置页） ----------
+const templateDialogVisible = ref(false)
+const templateSubmitting = ref(false)
+const templateFormRef = ref<{ validate: () => Promise<boolean>; resetFields: () => void } | null>(null)
+const defaultTemplateForm = () => ({
+  id: '',
+  name: '',
+  defaultBaseUrl: '',
+  category: 'domestic' as AdapterTemplate['category'],
+  type: 'openai-compatible',
+  headerName: 'Authorization',
+  headerPrefix: 'Bearer '
+})
+const templateForm = reactive(defaultTemplateForm())
+const templateRules = {
+  name: [{ required: true, message: '请输入模板名称', trigger: 'blur' }],
+  id: [{ required: true, message: '请输入模板 ID', trigger: 'blur' }],
+  defaultBaseUrl: [{ required: true, message: '请输入接口地址', trigger: 'blur' }]
+}
+
+function openCreateTemplate() {
+  Object.assign(templateForm, defaultTemplateForm())
+  templateFormRef.value?.resetFields?.()
+  templateDialogVisible.value = true
+}
+
+/** 保存后刷新预设候选并自动选中新模板（custom 模板 uid = tpl-<id>，见 templateToPreset）。 */
+async function submitTemplate() {
+  if (!templateFormRef.value) return
+  const ok = await templateFormRef.value.validate().catch(() => false)
+  if (!ok) return
+  templateSubmitting.value = true
+  try {
+    const payload: AdapterTemplate = {
+      id: templateForm.id.trim(),
+      name: templateForm.name.trim(),
+      description: '',
+      icon: '',
+      category: templateForm.category,
+      type: templateForm.type,
+      defaultBaseUrl: templateForm.defaultBaseUrl.trim(),
+      capabilities: {
+        chat: true, embedding: false, rerank: false, tts: false,
+        stt: false, imgGen: false, imgEdit: false, streaming: true
+      },
+      auth: { headerName: templateForm.headerName.trim() || 'Authorization', headerPrefix: templateForm.headerPrefix },
+      sortOrder: 200,
+      source: 'custom'
+    }
+    const res = await createAdapterTemplate(payload)
+    if (res.data?.success) {
+      ElMessage.success(t('v.pc.x016'))
+      templateDialogVisible.value = false
+      await reloadPresets()
+      const uid = `tpl-${payload.id}`
+      const created = providerPresets.value.find(p => p.uid === uid)
+      if (created) selectPreset(created)
+    } else {
+      ElMessage.error(res.data?.message || t('v.pc.x017'))
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('v.pc.x017'))
+  } finally {
+    templateSubmitting.value = false
+  }
 }
 
 function openAddDialog() {
@@ -1345,6 +1463,13 @@ onMounted(() => {
 
 .add-categories {
   margin-bottom: 14px;
+}
+
+/* 快捷新建模板条：与分类筛选同行下方，右对齐 */
+.add-preset-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px 0 12px;
 }
 
 .preset-grid {

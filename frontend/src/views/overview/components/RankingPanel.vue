@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UserStats } from '@/types/tokenUsage'
 import type { TenantUsageRow } from '@/api/overview'
+import { formatMoney } from '@/utils/format'
 
 /**
  * 月度排行三卡（区块 D 的一部分，2026-11-29 用户拍板）：
@@ -21,6 +22,8 @@ export interface DeptUsageRow {
   /** 部门名；null = 未分配（组件内翻译） */
   name: string | null
   tokens: number
+  /** 部门已定价金额（¥，两位小数字符串）；null=无已定价用量 */
+  cost?: string | null
   calls: number
   /** 该部门有用量的成员数 */
   users: number
@@ -31,6 +34,8 @@ const props = defineProps<{
   depts: DeptUsageRow[]
   /** null=不显示租户卡（非企业版/未开 billing/端点失败）；[]=显示空态 */
   tenants: TenantUsageRow[] | null
+  /** 全局统计口径；cost 时用户/部门卡主值显示金额 */
+  metric?: 'token' | 'cost'
 }>()
 
 const { t } = useI18n()
@@ -52,13 +57,8 @@ function formatCompact(value: number): string {
 
 const rankClass = (i: number) => (i === 0 ? 'rk-gold' : i === 1 ? 'rk-silver' : i === 2 ? 'rk-bronze' : '')
 
-function money(cost: string): string {
-  const n = Number(cost)
-  if (!Number.isFinite(n)) return '—'
-  // 小额保真：金额 < 0.01 且非零时保留 4 位小数，避免 ¥0.00 掩盖真实计量
-  if (n > 0 && n < 0.01) return `¥${n.toFixed(4)}`
-  return `¥${n.toFixed(2)}`
-}
+const isCost = computed<boolean>(() => props.metric === 'cost')
+const money = formatMoney
 </script>
 
 <template>
@@ -74,7 +74,7 @@ function money(cost: string): string {
             <span class="rk-idx" :class="rankClass(i)">{{ i + 1 }}</span>
             <span class="rk-name" :title="u.userId">{{ u.userId }}</span>
             <span class="rk-vals">
-              <span class="rk-main">{{ formatCompact(u.totalTokens) }}</span>
+              <span class="rk-main" :class="{ 'rk-money': isCost }">{{ isCost ? money(u.cost) : formatCompact(u.totalTokens) }}</span>
               <span class="rk-sub">{{ t('overview.rank.callsN', { n: u.requestCount }) }}</span>
             </span>
           </div>
@@ -96,7 +96,7 @@ function money(cost: string): string {
               {{ d.name ?? t('overview.rank.deptUnassigned') }}
             </span>
             <span class="rk-vals">
-              <span class="rk-main">{{ formatCompact(d.tokens) }}</span>
+              <span class="rk-main" :class="{ 'rk-money': isCost }">{{ isCost ? money(d.cost) : formatCompact(d.tokens) }}</span>
               <span class="rk-sub">{{ t('overview.rank.usersN', { n: d.users }) }}</span>
             </span>
           </div>

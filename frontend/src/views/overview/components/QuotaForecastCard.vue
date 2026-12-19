@@ -3,11 +3,12 @@
   @author Trunkline Team
 -->
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { getQuotaForecast, type QuotaForecastItem, type QuotaForecastResponse } from '@/api/quota'
 import { getApiKeys } from '@/api/apiKey'
+import { formatMoney } from '@/utils/format'
 
 /**
  * 区块 D3 配额触顶预测（v0.3.0「看得更清」V0-3）：
@@ -16,6 +17,10 @@ import { getApiKeys } from '@/api/apiKey'
  * LOW 置信度（样本不足）与边界（账本关闭 / Key 不存在 / 无账本行）只显示原因不编时间。
  */
 const { t } = useI18n()
+
+/** 全局统计口径；cost 时「已用」列显示该 Key 本窗口已定价金额 */
+const props = defineProps<{ metric?: 'token' | 'cost' }>()
+const isCost = computed(() => props.metric === 'cost')
 
 const keyOptions = ref<{ keyId: string; label: string }[]>([])
 const apiKeyId = ref('')
@@ -150,12 +155,17 @@ function confidenceType(confidence: string): 'success' | 'warning' | 'info' {
       <el-table-column :label="t('overview.forecast.colMetric')" width="110">
         <template #default="{ row }">{{ metricLabel(row.metric) }}</template>
       </el-table-column>
-      <el-table-column :label="t('overview.forecast.colUsage')" min-width="140">
+      <el-table-column :label="isCost ? t('overview.forecast.colUsageCost') : t('overview.forecast.colUsage')" min-width="140">
         <template #default="{ row }">
-          {{ row.used.toLocaleString('zh-CN') }}
-          /
-          <template v-if="row.remaining === -1">{{ t('overview.forecast.unlimited') }}</template>
-          <template v-else>{{ (row.requestLimit > 0 && row.metric === 'REQUESTS' ? row.requestLimit : row.tokenLimit).toLocaleString('zh-CN') }}</template>
+          <template v-if="isCost">
+            <span class="fc-money">{{ formatMoney(row.cost) }}</span>
+          </template>
+          <template v-else>
+            {{ row.used.toLocaleString('zh-CN') }}
+            /
+            <template v-if="row.remaining === -1">{{ t('overview.forecast.unlimited') }}</template>
+            <template v-else>{{ (row.requestLimit > 0 && row.metric === 'REQUESTS' ? row.requestLimit : row.tokenLimit).toLocaleString('zh-CN') }}</template>
+          </template>
         </template>
       </el-table-column>
       <el-table-column :label="t('overview.forecast.colBurnRate')" min-width="120">
@@ -226,5 +236,11 @@ function confidenceType(confidence: string): 'success' | 'warning' | 'info' {
   margin-top: 8px;
   color: var(--ja-text-secondary);
   font-size: 12px;
+}
+
+.fc-money {
+  font-weight: 600;
+  color: var(--el-color-success, #67c23a);
+  font-variant-numeric: tabular-nums;
 }
 </style>

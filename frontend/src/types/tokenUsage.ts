@@ -41,6 +41,10 @@ export interface TokenUsageStatistics {
   totalTokens: number
   totalPromptTokens: number
   totalCompletionTokens: number
+  /** 已定价用量成交金额合计（¥，字符串）。null/undefined=窗口内无已定价用量（未配置价格），前端隐藏金额 */
+  totalCost?: string
+  /** 已定价用量笔数；0/undefined=无已定价用量 */
+  pricedCount?: number
   avgResponseTimeMs: number
   successRate: number
   byModel: ModelTokenStats[]
@@ -62,6 +66,8 @@ export interface ModelTokenStats {
   completionTokens: number
   requestCount: number
   avgTokensPerRequest: number
+  /** 该模型已定价用量金额（¥，字符串）；null/undefined=无可计价用量 */
+  cost?: string | null
 }
 
 // 服务类型统计
@@ -71,6 +77,8 @@ export interface ServiceTypeStats {
   promptTokens: number
   completionTokens: number
   requestCount: number
+  /** 该用途类型已定价用量金额（¥，字符串） */
+  cost?: string | null
 }
 
 // 提供商统计
@@ -87,6 +95,8 @@ export interface DailyStats {
   promptTokens: number
   completionTokens: number
   requestCount: number
+  /** 该日已定价用量金额（¥，字符串） */
+  cost?: string | null
 }
 
 // 周统计
@@ -131,4 +141,6 @@ export interface UserStats {
   userId: string
   totalTokens: number
   requestCount: number
+  /** 该用户已定价用量金额（¥，字符串）；null/undefined=无可计价用量 */
+  cost?: string | null
 }

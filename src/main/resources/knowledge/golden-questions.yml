@@ -52,6 +52,16 @@ questions:
   - { q: 平台超管第一屏在哪,                 expect: FU-overview }
   - { q: 租户隔离怎么验证,                   expect: FU-settings-tenants }
   - { q: 按租户看用量的总览在哪,             expect: FU-settings-enterprise-usage }
+  # 第七轮补：入门/成本类泛化问法（现场反馈"系统怎么用""如何配置省成本"答不上来）
+  - { q: 系统怎么用,                         expect: SC-first-steps }
+  - { q: 这系统怎么用,                       expect: SC-first-steps }
+  - { q: 如何配置省成本,                     expect: SC-cost-saving }
+  - { q: 怎么省钱,                           expect: SC-cost-saving }
+  - { q: 怎么降低成本,                       expect: SC-cost-saving }
+  # 第八轮补：正文写了但 index.yml 未登记 alias 的功能（根治：检索器扫正文自动锚点）
+  - { q: 供应商模板怎么配置,                 expect: FU-settings-model-config }
+  - { q: 模板没有怎么办,                     expect: FU-settings-model-config }
+  - { q: 在哪添加供应商模板,                 expect: FU-settings-model-config }
 
 # -----------------------------------------------------------------------------
 # 越界提问负例（角色边界回归基线）

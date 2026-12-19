@@ -33,6 +33,8 @@ import java.time.LocalDateTime;
  * @param exhaustedAt      预计耗尽时间；{@code null} = 本窗口不会耗尽 / 样本不足 / 不限
  * @param confidence       置信度（HIGH / MEDIUM / LOW，阈值见 QuotaForecastService）
  * @param reason           边界说明；正常预测为 {@code null}，取值见 QuotaForecastService 常量
+ * @param cost             本 Key 本窗口已定价用量的快照金额（¥，字符串）；null=无可计价用量
+ *                         （平台总览费用视图「已用金额」，与 Token 视图同窗口；未定价≠¥0）
  * @author Trunkline Team
  * @modified Trunkline Team
  */
@@ -48,5 +50,15 @@ public record QuotaForecastItem(
         double burnRatePerMinute,
         @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDateTime exhaustedAt,
         String confidence,
-        String reason) {
+        String reason,
+        String cost) {
+
+    /** 兼容构造器（旧 12 参数签名，cost=null）：既有告警调度测试/调用方零改动。 */
+    public QuotaForecastItem(String dimension, String apiKeyId, String window, String metric,
+                             long requestLimit, long tokenLimit, long used, long remaining,
+                             double burnRatePerMinute, LocalDateTime exhaustedAt,
+                             String confidence, String reason) {
+        this(dimension, apiKeyId, window, metric, requestLimit, tokenLimit, used, remaining,
+                burnRatePerMinute, exhaustedAt, confidence, reason, null);
+    }
 }

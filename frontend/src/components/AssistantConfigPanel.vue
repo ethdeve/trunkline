@@ -158,7 +158,13 @@ const save = async (fullKey: string) => {
   }
 }
 
-const askAbout = (key: string) => copilot.open({ key, taskType: 'A6' })
+/** 「改它会怎样」：带预置问句打开侧栏并自动提问，用户不必自己组织问题。 */
+const askAbout = (key: string) =>
+  copilot.open({
+    key,
+    taskType: 'A6',
+    question: t('assistant.config.explainQuestion', { name: nameOf(key) })
+  })
 const gotoProviders = () => router.push('/providers')
 
 onMounted(refresh)

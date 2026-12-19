@@ -16,11 +16,10 @@ import type { StreamHandlers } from '@/api/assistant'
 
 const captured: { handlers: StreamHandlers | null } = { handlers: null }
 
+const { streamAssistantMock } = vi.hoisted(() => ({ streamAssistantMock: vi.fn() }))
+
 vi.mock('@/api/assistant', () => ({
-  streamAssistant: (_question: string, _taskType: string | undefined, handlers: StreamHandlers) => {
-    captured.handlers = handlers
-    return { abort: vi.fn(), promise: Promise.resolve() }
-  }
+  streamAssistant: streamAssistantMock
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -39,7 +38,11 @@ vi.mock('@element-plus/icons-vue', () => ({
 const DivStub = defineComponent({ template: '<div><slot name="header" /><slot /></div>' })
 const ButtonStub = defineComponent({ template: '<button><slot /></button>' })
 const SpanStub = defineComponent({ template: '<span><slot /></span>' })
-const InputStub = defineComponent({ template: '<textarea />' })
+const InputStub = defineComponent({
+  props: ['modelValue'],
+  emits: ['update:modelValue'],
+  template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+})
 
 function mountCopilot() {
   return mount(AssistantCopilot, {
@@ -62,6 +65,13 @@ function mountCopilot() {
 describe('AssistantCopilot 逐字渲染', () => {
   beforeEach(() => {
     captured.handlers = null
+    streamAssistantMock.mockReset()
+    streamAssistantMock.mockImplementation(
+      (_question: string, _taskType: string | undefined, handlers: StreamHandlers) => {
+        captured.handlers = handlers
+        return { abort: vi.fn(), promise: Promise.resolve() }
+      }
+    )
     document.body.innerHTML = ''
   })
 
@@ -94,6 +104,70 @@ describe('AssistantCopilot 逐字渲染', () => {
     h.onDone()
     await nextTick()
     expect(wrapper.text()).toContain('你好世界')
+
+    wrapper.unmount()
+  })
+
+  it('连续多轮问答后全部消息保留，可上翻看到最早的问题', async () => {
+    const wrapper = mountCopilot()
+    await nextTick()
+
+    // 连续发 3 轮（6 条消息），每轮点输入框 + 发送按钮触发 send()
+    for (let i = 1; i <= 3; i++) {
+      const textarea = wrapper.find('textarea')
+      await textarea.setValue(`第 ${i} 个问题`)
+      const buttons = wrapper.findAll('button')
+      const sendBtn = buttons[buttons.length - 1]
+      await sendBtn.trigger('click')
+      await nextTick()
+      const h = captured.handlers!
+      h.onChunk(`第 ${i} 个回答`)
+      h.onMeta?.({ citedKeys: [], citedEntryIds: [], guardrailHit: false })
+      h.onDone()
+      await nextTick()
+    }
+
+    // 旧实现 trimHistory 只留最近 4 条 → 第 1 轮的问题被丢弃；现在须全部可见
+    expect(wrapper.text()).toContain('第 1 个问题')
+    expect(wrapper.text()).toContain('第 1 个回答')
+    expect(wrapper.text()).toContain('第 2 个问题')
+    expect(wrapper.text()).toContain('第 3 个问题')
+    expect(wrapper.text()).toContain('第 3 个回答')
+
+    wrapper.unmount()
+  })
+
+  it('context 带预置问句时抽屉打开自动提问；重开抽屉不重发同一句', async () => {
+    const ctx = { key: 'savings.threshold-percent', taskType: 'A6', question: '改了会怎样？' }
+    const wrapper = mount(AssistantCopilot, {
+      props: { modelValue: true, context: ctx },
+      attachTo: document.body,
+      global: { stubs: { ElDrawer: DivStub, ElButton: ButtonStub, ElIcon: SpanStub, ElTag: SpanStub, ElTooltip: DivStub, ElPopover: DivStub, ElInput: InputStub } }
+    })
+    await nextTick()
+
+    // 打开即自动提问：问句走 send()，且带上配置键前缀
+    expect(captured.handlers).not.toBeNull()
+    expect(streamAssistantMock).toHaveBeenCalledWith(
+      '关于配置键 savings.threshold-percent：改了会怎样？',
+      'A6',
+      expect.anything()
+    )
+    captured.handlers!.onDone()
+    await nextTick()
+
+    // 模拟顶栏图标重开（modelValue false→true，context 引用不变）：不重发
+    await wrapper.setProps({ modelValue: false })
+    await nextTick()
+    const callsAfterClose = streamAssistantMock.mock.calls.length
+    await wrapper.setProps({ modelValue: true })
+    await nextTick()
+    expect(streamAssistantMock.mock.calls.length).toBe(callsAfterClose)
+
+    // 再次点击入口（新 context 对象）：再问一次
+    await wrapper.setProps({ context: { ...ctx } })
+    await nextTick()
+    expect(streamAssistantMock.mock.calls.length).toBe(callsAfterClose + 1)
 
     wrapper.unmount()
   })

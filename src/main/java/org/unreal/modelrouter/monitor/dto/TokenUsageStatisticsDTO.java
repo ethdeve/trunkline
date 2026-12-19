@@ -73,6 +73,25 @@ public final class TokenUsageStatisticsDTO {
     private Long totalCompletionTokens;
 
     /**
+     * 统计窗口内已定价用量的成交金额合计（¥，BigDecimal 序列化为字符串）。
+     *
+     * <p>金额公式与「我的账单」一致：按落库时点固化的 O1 成交价快照求和
+     * {@code Σ(prompt×输入价 + completion×输出价)/1000}，未定价行（priceMissing
+     * 或快照不全）不计入；行集口径与本统计窗口的 token 数一致（与本卡 token 数同源）。
+     * {@code null} 表示该窗口无任何已定价用量（未配置价格），前端据此隐藏金额，
+     * 绝不显示 ¥0 冒充真实花费。</p>
+     */
+    @JsonProperty("totalCost")
+    private String totalCost;
+
+    /**
+     * 统计窗口内已定价用量笔数（priceMissing=false 且快照齐全）。
+     * 0 表示尚未配置价格 / 无可计价用量，前端据此决定是否展示金额。
+     */
+    @JsonProperty("pricedCount")
+    private Long pricedCount;
+
+    /**
      * 平均响应时间 (毫秒)
      */
     @JsonProperty("avgResponseTimeMs")
@@ -151,6 +170,8 @@ public final class TokenUsageStatisticsDTO {
         private Long completionTokens;
         private Long requestCount;
         private Double avgTokensPerRequest;
+        /** 该模型已定价用量的成交金额（¥，字符串）；null=该分组无可计价用量（未定价≠¥0） */
+        private String cost;
     }
 
     /**
@@ -165,6 +186,8 @@ public final class TokenUsageStatisticsDTO {
         private Long promptTokens;
         private Long completionTokens;
         private Long requestCount;
+        /** 该用途类型已定价用量的成交金额（¥，字符串）；null=该分组无可计价用量 */
+        private String cost;
     }
 
     /**
@@ -191,6 +214,8 @@ public final class TokenUsageStatisticsDTO {
         private Long promptTokens;
         private Long completionTokens;
         private Long requestCount;
+        /** 该日已定价用量的成交金额（¥，字符串）；null=该分组无可计价用量 */
+        private String cost;
     }
 
     /**
@@ -260,5 +285,7 @@ public final class TokenUsageStatisticsDTO {
         private String userId;
         private Long totalTokens;
         private Long requestCount;
+        /** 该用户已定价用量的成交金额（¥，字符串）；null=该分组无可计价用量 */
+        private String cost;
     }
 }

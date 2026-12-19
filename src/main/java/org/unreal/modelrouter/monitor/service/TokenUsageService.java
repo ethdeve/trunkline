@@ -452,6 +452,29 @@ public class TokenUsageService {
      * @param endTime   结束时间
      * @return 统计信息 DTO
      */
+    /**
+     * 把分组金额查询的 {@code [groupKey, cost]} 行转成 分组键→金额字符串 的查找表。
+     *
+     * <p>金额列可能为 {@code null}（该分组无任何可计价行，未定价≠¥0）——此时不写进 map，
+     * 调用方对缺失键保持 {@code null}，前端据此隐藏金额。金额统一 2 位 HALF_UP，
+     * 与头部卡 totalCost / 「我的账单」同口径。</p>
+     */
+    private Map<String, String> buildGroupCostMap(List<Object[]> rows) {
+        Map<String, String> map = new HashMap<>();
+        if (rows == null) {
+            return map;
+        }
+        for (Object[] row : rows) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) {
+                continue;
+            }
+            if (row[1] instanceof BigDecimal cost) {
+                map.put(String.valueOf(row[0]), cost.setScale(2, RoundingMode.HALF_UP).toPlainString());
+            }
+        }
+        return map;
+    }
+
     @Transactional(readOnly = true)
     public TokenUsageStatisticsDTO getTokenUsageStatistics(LocalDateTime startTime, LocalDateTime endTime) {
         // 设置默认时间范围
@@ -485,6 +508,20 @@ public class TokenUsageService {
         dto.setTotalPromptTokens(totalPrompt);
         dto.setTotalCompletionTokens(totalCompletion);
 
+        // 平台总览 Token 卡金额（v0.4.0）：与「我的账单」同口径，按 O1 快照价求和。
+        // 未定价用量不计入；窗口内无任何已定价用量时置 null，前端据此隐藏金额（绝不显示 ¥0）。
+        List<Object[]> pricedAmount = tokenUsageRepository.sumPricedAmountByTimeRange(
+                effectiveStartTime, effectiveEndTime);
+        if (pricedAmount != null && !pricedAmount.isEmpty() && pricedAmount.get(0) != null) {
+            Object[] row = pricedAmount.get(0);
+            BigDecimal cost = row[0] instanceof BigDecimal ? (BigDecimal) row[0] : BigDecimal.ZERO;
+            long pricedCount = row[1] instanceof Number ? ((Number) row[1]).longValue() : 0L;
+            if (pricedCount > 0) {
+                dto.setTotalCost(cost.setScale(2, RoundingMode.HALF_UP).toPlainString());
+                dto.setPricedCount(pricedCount);
+            }
+        }
+
         // 计算成功率
         if (dto.getTotalRequests() > 0) {
             dto.setSuccessRate((double) dto.getSuccessfulRequests() / dto.getTotalRequests() * 100);
@@ -492,8 +529,10 @@ public class TokenUsageService {
             dto.setSuccessRate(0.0);
         }
 
-        // 按模型统计
+        // 按模型统计（附该模型快照金额，费用视图按 cost 列渲染/排序）
         List<Object[]> byModel = tokenUsageRepository.countTokensByModel(effectiveStartTime, effectiveEndTime);
+        Map<String, String> modelCost = buildGroupCostMap(
+                tokenUsageRepository.sumPricedAmountByModel(effectiveStartTime, effectiveEndTime));
         List<TokenUsageStatisticsDTO.ModelTokenStats> modelStats = new ArrayList<>();
         for (Object[] row : byModel) {
             String modelName = (String) row[0];
@@ -504,13 +543,16 @@ public class TokenUsageService {
             Double avgTokensPerRequest = requestCount > 0 ? (double) totalTokens / requestCount : 0.0;
 
             modelStats.add(new TokenUsageStatisticsDTO.ModelTokenStats(
-                    modelName, totalTokens, promptTokens, completionTokens, requestCount, avgTokensPerRequest));
+                    modelName, totalTokens, promptTokens, completionTokens, requestCount,
+                    avgTokensPerRequest, modelCost.get(modelName)));
         }
         dto.setByModel(modelStats);
 
-        // 按服务类型统计
+        // 按服务类型统计（附快照金额）
         List<Object[]> byServiceType =
                 tokenUsageRepository.countTokensByServiceType(effectiveStartTime, effectiveEndTime);
+        Map<String, String> serviceTypeCost = buildGroupCostMap(
+                tokenUsageRepository.sumPricedAmountByServiceType(effectiveStartTime, effectiveEndTime));
         List<TokenUsageStatisticsDTO.ServiceTypeStats> serviceTypeStats = new ArrayList<>();
         for (Object[] row : byServiceType) {
             String serviceType = (String) row[0];
@@ -520,7 +562,8 @@ public class TokenUsageService {
             Long requestCount = (Long) row[4];
 
             serviceTypeStats.add(new TokenUsageStatisticsDTO.ServiceTypeStats(
-                    serviceType, totalTokens, promptTokens, completionTokens, requestCount));
+                    serviceType, totalTokens, promptTokens, completionTokens, requestCount,
+                    serviceTypeCost.get(serviceType)));
         }
         dto.setByServiceType(serviceTypeStats);
 
@@ -536,8 +579,10 @@ public class TokenUsageService {
         }
         dto.setByProvider(providerStats);
 
-        // 按日期统计
+        // 按日期统计（附快照金额，近 30 天趋势费用序列）
         List<Object[]> byDay = tokenUsageRepository.countTokensByDay(effectiveStartTime, effectiveEndTime);
+        Map<String, String> dayCost = buildGroupCostMap(
+                tokenUsageRepository.sumPricedAmountByDay(effectiveStartTime, effectiveEndTime));
         List<TokenUsageStatisticsDTO.DailyStats> dailyStats = new ArrayList<>();
         for (Object[] row : byDay) {
             String date = (String) row[0];
@@ -547,7 +592,7 @@ public class TokenUsageService {
             Long requestCount = (Long) row[4];
 
             dailyStats.add(new TokenUsageStatisticsDTO.DailyStats(
-                    date, totalTokens, promptTokens, completionTokens, requestCount));
+                    date, totalTokens, promptTokens, completionTokens, requestCount, dayCost.get(date)));
         }
         dto.setByDay(dailyStats);
 
@@ -610,15 +655,18 @@ public class TokenUsageService {
         }
         dto.setByApiKey(apiKeyStats);
 
-        // 按用户统计（可选）
+        // 按用户统计（附快照金额，用户 Top5 / 部门汇总费用视图）
         List<Object[]> byUser = tokenUsageRepository.countTokensByUser(effectiveStartTime, effectiveEndTime);
+        Map<String, String> userCost = buildGroupCostMap(
+                tokenUsageRepository.sumPricedAmountByUser(effectiveStartTime, effectiveEndTime));
         List<TokenUsageStatisticsDTO.UserStats> userStats = new ArrayList<>();
         for (Object[] row : byUser) {
             String userId = (String) row[0];
             Long totalTokens = (Long) row[1];
             Long requestCount = (Long) row[2];
 
-            userStats.add(new TokenUsageStatisticsDTO.UserStats(userId, totalTokens, requestCount));
+            userStats.add(new TokenUsageStatisticsDTO.UserStats(
+                    userId, totalTokens, requestCount, userCost.get(userId)));
         }
         dto.setByUser(userStats);
 

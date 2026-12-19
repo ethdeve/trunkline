@@ -227,6 +227,8 @@ export interface QuotaForecastItem {
   confidence: 'HIGH' | 'MEDIUM' | 'LOW' | string
   /** null | UNLIMITED | EXHAUSTED | NO_CONSUMPTION | LOW_CONFIDENCE | NEXT_WINDOW_NO_EXHAUST */
   reason: string | null
+  /** 本 Key 本窗口已定价用量金额（¥，字符串）；null/undefined=无可计价用量（未定价≠¥0） */
+  cost?: string | null
 }
 
 export interface QuotaForecastResponse {

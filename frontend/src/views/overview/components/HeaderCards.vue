@@ -7,6 +7,8 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { TokenUsageStatistics } from '@/types/tokenUsage'
+import { useEnterpriseStore } from '@/stores/enterprise'
+import { formatMoney } from '@/utils/format'
 
 /**
  * 区块 A 头部四卡（阶段 R 全局口径）。
@@ -20,10 +22,13 @@ import type { TokenUsageStatistics } from '@/types/tokenUsage'
 const props = defineProps<{
   cur: TokenUsageStatistics | null
   prev: TokenUsageStatistics | null
+  /** 全局统计口径；cost 时 Token 卡主值显示金额、按金额环比 */
+  metric?: 'token' | 'cost'
 }>()
 
 const router = useRouter()
 const { t } = useI18n()
+const enterpriseStore = useEnterpriseStore()
 
 /** 大数缩写（与 TeamUsageView 的 formatCompact 同口径） */
 function formatCompact(value?: number): string {
@@ -97,6 +102,41 @@ const tokenMix = computed<string>(() => {
   })
 })
 
+/**
+ * Token 卡金额（v0.4.0）：配置了模型价格（basicPricing 功能位）且窗口内有已定价用量
+ * （后端 pricedCount>0 / totalCost 非空）时显示「约 ¥x.xx」；否则不显示——
+ * 未配置价格绝不显示 ¥0 冒充真实花费（O2 未定价 ≠ ¥0，与「我的账单」同口径）。
+ */
+const amountText = computed<string>(() => {
+  if (!enterpriseStore.basicPricing || !props.cur) return ''
+  const cost = props.cur.totalCost
+  const priced = Number(props.cur.pricedCount ?? 0)
+  if (cost == null || priced <= 0) return ''
+  const value = Number(cost)
+  if (!Number.isFinite(value)) return ''
+  return t('overview.head.amount', { n: value.toFixed(2) })
+})
+
+/** 费用模式下 Token 卡主值 = 金额（无已定价用量显示「—」，绝不 ¥0） */
+const isCostMetric = computed<boolean>(() => props.metric === 'cost')
+const tokenCardValue = computed<string>(() => {
+  if (isCostMetric.value) {
+    const cost = props.cur?.totalCost
+    return cost == null || Number(props.cur?.pricedCount ?? 0) <= 0 ? '—' : formatMoney(cost)
+  }
+  return props.cur ? formatCompact(props.cur.totalTokens) : '—'
+})
+
+/** 环比：费用模式用金额窗口对比（均无已定价用量时不判级） */
+const tokenDelta = computed<number | null>(() => {
+  if (isCostMetric.value) {
+    if (Number(props.cur?.pricedCount ?? 0) <= 0 || Number(props.prev?.pricedCount ?? 0) <= 0) return null
+    return delta(props.cur?.totalCost != null ? Number(props.cur.totalCost) : undefined,
+                 props.prev?.totalCost != null ? Number(props.prev.totalCost) : undefined)
+  }
+  return delta(props.cur?.totalTokens, props.prev?.totalTokens)
+})
+
 function goUsage() {
   router.push('/team')
 }
@@ -125,11 +165,12 @@ function goObservability() {
     </el-card>
 
     <el-card class="head-card" shadow="never" @click="goUsage">
-      <div class="hc-label">{{ t('overview.head.tokens') }}</div>
-      <div class="hc-value">{{ props.cur ? formatCompact(props.cur.totalTokens) : '—' }}</div>
-      <div class="hc-delta" :class="deltaClass(delta(props.cur?.totalTokens, props.prev?.totalTokens))">
-        {{ fmtDelta(delta(props.cur?.totalTokens, props.prev?.totalTokens)) }}
-        <span v-if="tokenMix" class="hc-mix">{{ tokenMix }}</span>
+      <div class="hc-label">{{ isCostMetric ? t('overview.metric.cost') : t('overview.head.tokens') }}</div>
+      <div class="hc-value">{{ tokenCardValue }}</div>
+      <div v-if="!isCostMetric && amountText" class="hc-amount">{{ amountText }}</div>
+      <div class="hc-delta" :class="deltaClass(tokenDelta)">
+        {{ fmtDelta(tokenDelta) }}
+        <span v-if="!isCostMetric && tokenMix" class="hc-mix">{{ tokenMix }}</span>
       </div>
     </el-card>
 
@@ -169,6 +210,13 @@ function goObservability() {
   font-weight: 600;
   color: var(--ja-text-primary);
   margin: 6px 0;
+}
+
+.hc-amount {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ja-primary);
+  margin: -2px 0 6px;
 }
 
 .hc-delta {

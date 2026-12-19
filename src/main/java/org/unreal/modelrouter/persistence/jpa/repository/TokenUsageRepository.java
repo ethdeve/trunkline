@@ -70,6 +70,122 @@ public interface TokenUsageRepository extends JpaRepository<TokenUsageEntity, Lo
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime") LocalDateTime endTime);
 
+    /**
+     * 统计时间范围内「已定价用量」的成交金额合计与笔数（平台总览 Token 卡金额显示）。
+     *
+     * <p>金额公式与「我的账单」一致（O1 成交价快照 / O2 未定价 ≠ ¥0）：按落库时点固化的
+     * 快照单价在 SQL 内求和 {@code Σ(prompt×输入价 + completion×输出价)/1000}；
+     * 未定价行（{@code priceMissing=true} 或快照不全）不计入金额、不计入笔数。
+     * 行集口径与本统计窗口的 token 数一致（同为 occurredAt 区间、不过滤 isSuccess），
+     * 保证总览 Token 卡上的金额与该卡 token 数同源。</p>
+     *
+     * <p>返回单行两列：{@code [totalCost(BigDecimal), pricedCount(Long)]}。
+     * 无已定价用量时金额与笔数均为 0，服务层据此把 DTO 的 totalCost/pricedCount
+     * 置空，前端隐藏金额（绝不显示 ¥0）。</p>
+     *
+     * @param startTime 开始时间
+     * @param endTime   结束时间
+     * @return 单行：{@code [totalCost, pricedCount]}
+     */
+    @Query("SELECT COALESCE(SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END), 0), "
+           + "COALESCE(SUM(CASE WHEN t.priceMissing = false AND t.priceInputSnapshot IS NOT NULL "
+           + "AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END), 0) "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.occurredAt BETWEEN :startTime AND :endTime")
+    List<Object[]> sumPricedAmountByTimeRange(
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    // ========== 平台总览：按维度分组的快照金额（费用视图，与 Token 视图同窗口同口径） ==========
+    // 统一口径：仅计 priceMissing=false 且双快照齐全的行；金额 = Σ(输入×输入价 + 输出×输出价)/1000。
+    // 无任意可计价行时该分组返回 NULL 金额（未定价≠¥0），Service 直接透传到 DTO.cost。
+
+    /** 按模型分组的快照金额：SELECT [modelName, cost]。 */
+    @Query("SELECT t.modelName, "
+           + "CASE WHEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END) > 0 "
+           + "THEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END) ELSE NULL END "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.occurredAt BETWEEN :startTime AND :endTime "
+           + "GROUP BY t.modelName")
+    List<Object[]> sumPricedAmountByModel(
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    /** 按用途类型分组的快照金额：SELECT [serviceType, cost]。 */
+    @Query("SELECT t.serviceType, "
+           + "CASE WHEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END) > 0 "
+           + "THEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END) ELSE NULL END "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.occurredAt BETWEEN :startTime AND :endTime "
+           + "GROUP BY t.serviceType")
+    List<Object[]> sumPricedAmountByServiceType(
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    /** 按日期分组的快照金额：SELECT [usageDate, cost]。 */
+    @Query("SELECT t.usageDate, "
+           + "CASE WHEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END) > 0 "
+           + "THEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END) ELSE NULL END "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.occurredAt BETWEEN :startTime AND :endTime "
+           + "GROUP BY t.usageDate")
+    List<Object[]> sumPricedAmountByDay(
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    /** 按用户分组的快照金额：SELECT [userId, cost]。 */
+    @Query("SELECT t.userId, "
+           + "CASE WHEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END) > 0 "
+           + "THEN SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END) ELSE NULL END "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.occurredAt BETWEEN :startTime AND :endTime "
+           + "AND t.userId IS NOT NULL "
+           + "GROUP BY t.userId")
+    List<Object[]> sumPricedAmountByUser(
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    /**
+     * 按 API Key + 时间窗口汇总快照金额（配额触顶预测「已用金额」）。
+     *
+     * <p>口径与全局 totalCost 完全一致：仅计 priceMissing=false 且双快照齐全的行，
+     * 金额 = Σ(输入×输入价 + 输出×输出价)/1000；无可计价行时金额列返回 NULL、
+     * pricedCount=0，前端据此隐藏金额（未定价≠¥0）。</p>
+     *
+     * @return 单行 {@code [cost, pricedCount]}
+     */
+    @Query("SELECT COALESCE(SUM(CASE WHEN t.priceMissing = false "
+           + "AND t.priceInputSnapshot IS NOT NULL AND t.priceOutputSnapshot IS NOT NULL "
+           + "THEN (t.promptTokens * t.priceInputSnapshot "
+           + "+ t.completionTokens * t.priceOutputSnapshot) / 1000 ELSE 0 END), NULL), "
+           + "COALESCE(SUM(CASE WHEN t.priceMissing = false AND t.priceInputSnapshot IS NOT NULL "
+           + "AND t.priceOutputSnapshot IS NOT NULL THEN 1 ELSE 0 END), 0) "
+           + "FROM TokenUsageEntity t "
+           + "WHERE t.apiKeyId = :apiKeyId AND t.occurredAt BETWEEN :startTime AND :endTime")
+    List<Object[]> sumPricedAmountByApiKeyAndTimeRange(
+            @Param("apiKeyId") String apiKeyId,
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
     // ========== 统计查询 ==========
 
     /**

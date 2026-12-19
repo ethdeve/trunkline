@@ -87,6 +87,7 @@
       "default": "Default",
       "current": "Current",
       "explain": "What will change",
+      "explainQuestion": "What happens if I adjust \"{name}\"? What are the effects of increasing or decreasing it, and are there any risks or recommended values?",
       "keys": {
         "enabled": {
           "name": "AI Assistant switch",

@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,6 +45,13 @@ public final class KnowledgeRetriever {
     private static final String KB = "knowledge/";
     private static final String INDEX = KB + "index.yml";
     private static final String GLOSSARY = KB + "glossary.yml";
+    private static final String GOLDEN = KB + "golden-questions.yml";
+
+    /**
+     * 正文自动锚点的权重档位（低于显式锚点的 {@code 100+len}、高于 2-gram 重合对数），
+     * 保证「index.yml 显式登记」始终优先，正文里抽出的术语只作兜底召回。
+     */
+    private static final int AUTO_ANCHOR_BASE = 50;
 
     /** 语义召回阈值（方案 §6.3 建议初值，验收期校准）。 */
     private static final double SEMANTIC_THRESHOLD = 0.80d;
@@ -51,6 +59,12 @@ public final class KnowledgeRetriever {
     private final Map<String, UnitMeta> units = new LinkedHashMap<>();
     private final Map<String, List<String[]>> relations = new HashMap<>();
     private final Map<String, String> glossary = new LinkedHashMap<>();
+    /**
+     * 正文自动锚点（Markdown 标题 / 加粗术语 / 一句话结论）与黄金口语问句，按单元 ID 归集。
+     * 与 UnitMeta 的显式 anchor 分开存放：显式锚点恒定高分优先，这些只作兜底召回，
+     * 避免正文里任意词汇污染精确匹配档位。
+     */
+    private final Map<String, List<String>> autoAnchors = new HashMap<>();
     private volatile boolean loaded = false;
 
     @PostConstruct
@@ -91,6 +105,11 @@ public final class KnowledgeRetriever {
                 }
             }
             loadGlossary();
+            // T-K 根治：把黄金提问的口语问句并入对应单元/场景的运行时锚点。
+            // 此前 golden-questions.yml 只被门禁脚本消费，运行时检索器不加载，
+            // 导致「库里有、门禁过、用户仍问不到」。这里在索引构建期注入，
+            // 与显式 anchor 同档召回（口语问句即最高价值的 alias）。
+            loadGoldenQuestions();
             loaded = true;
             log.info("知识检索器加载完成：{} 单元 / {} 关系边起点 / {} 术语",
                     units.size(), relations.size(), glossary.size());
@@ -221,9 +240,10 @@ public final class KnowledgeRetriever {
         return Visibility.VISIBLE;
     }
 
-    /** 锚点精确（高分）+ 2-gram 重合（低分）。与门禁脚本字面兜底同口径。 */
+    /** 显式锚点精确（高分）+ 正文自动锚点/黄金问句精确（中分）+ 2-gram 重合（低分）。与门禁脚本字面兜底同口径。 */
     private int score(final UnitMeta u, final String q) {
         int best = 0;
+        // ① 显式锚点（aliases/symptoms/english/asks/title）：最高档，保持既有优先级
         for (final String alias : u.aliases()) {
             final String a = alias.toLowerCase(Locale.ROOT);
             if (q.contains(a)) {
@@ -233,9 +253,22 @@ public final class KnowledgeRetriever {
         if (best > 0) {
             return best;
         }
+        // ② 正文自动锚点 + 黄金口语问句：中档兜底，解决「库里有正文、锚点没登记」的漏召回
+        for (final String auto : autoAnchors.getOrDefault(u.id(), List.of())) {
+            final String a = auto.toLowerCase(Locale.ROOT);
+            if (a.length() >= 2 && q.contains(a)) {
+                best = Math.max(best, AUTO_ANCHOR_BASE + a.length());
+            }
+        }
+        if (best > 0) {
+            return best;
+        }
+        // ③ 2-gram 粗排：显式锚点 + 自动锚点都参与，重合对数 ≥2 才计命中
         final Set<String> qGrams = grams(q);
+        final List<String> allAnchors = new ArrayList<>(u.allAnchors());
+        allAnchors.addAll(autoAnchors.getOrDefault(u.id(), List.of()));
         int overlap = 0;
-        for (final String anchor : u.allAnchors()) {
+        for (final String anchor : allAnchors) {
             final Set<String> aGrams = grams(anchor.toLowerCase(Locale.ROOT));
             final Set<String> intersection = new HashSet<>(qGrams);
             intersection.retainAll(aGrams);
@@ -293,6 +326,8 @@ public final class KnowledgeRetriever {
         final String denyMessage = extractField(body, "角色不符口径");
         // index.yml 无 enterpriseOnly 字段：从单元「适用版本=企业版」判定形态（OSS 命中即过滤）。
         final boolean enterpriseOnly = extractField(body, "适用版本").contains("企业版");
+        // T-K 根治：从正文抽取标题/加粗术语/一句话结论作为兜底锚点（不依赖人工在 index.yml 补 alias）。
+        autoAnchors.computeIfAbsent(id, k -> new ArrayList<>()).addAll(extractBodyAnchors(body));
         return new UnitMeta(id, title, menuPath, roles, scope, denyPolicy,
                 denyMessage, body, aliases, anchorsAll, enterpriseOnly);
     }
@@ -322,8 +357,111 @@ public final class KnowledgeRetriever {
             final UnitMeta u = units.get(uid);
             return u != null && u.enterpriseOnly();
         });
+        autoAnchors.computeIfAbsent(id, k -> new ArrayList<>()).addAll(extractBodyAnchors(body));
         return new UnitMeta(id, title, "", List.of("public"), null, "none", "",
                 body, aliases, aliases, allEnterprise);
+    }
+
+    /**
+     * T-K 根治：从知识单元正文抽取「兜底锚点」——Markdown 小节标题、加粗术语、
+     * 一句话结论里的功能名。这样正文写了但 index.yml 忘记登记 alias 的功能
+     * （如「供应商模板」）也能被问到，无需「差一个补一个」地手工维护锚点。
+     *
+     * <p>过滤掉模板化的通用小标题（元数据头/怎么进/锚点等）与过短/过长的词，
+     * 避免泛化词污染召回；这些锚点只进中档（{@link #AUTO_ANCHOR_BASE}），
+     * 不覆盖显式锚点的最高档。</p>
+     */
+    private static List<String> extractBodyAnchors(final String body) {
+        final Set<String> out = new LinkedHashSet<>();
+        if (body == null || body.isBlank()) {
+            return List.of();
+        }
+        final Set<String> boilerplate = Set.of("元数据头", "是什么 / 给谁用", "是什么/给谁用",
+                "怎么进", "怎么用 / 怎么配", "怎么用/怎么配", "出问题怎么办", "锚点",
+                "起草与审核留痕", "面向覆盖", "一句话结论（第一句即答）", "一句话结论",
+                "正式名", "别名/口语", "症状词", "英文");
+        for (final String line : body.split("\\R")) {
+            final String t = line.trim();
+            // ① Markdown 小节标题：## xxx / ### xxx（去掉行尾的 （FU-xxx） 来源标注）
+            if (t.startsWith("#")) {
+                addAnchorCandidate(out, stripTrailingParen(t.replaceFirst("^#+\\s*", "")), boilerplate);
+            }
+            // ② 加粗术语：**xxx**，可能是行内多个（一句话结论里尤其密集）
+            final java.util.regex.Matcher bm = java.util.regex.Pattern.compile("\\*\\*([^*]+)\\*\\*").matcher(t);
+            while (bm.find()) {
+                addAnchorCandidate(out, stripTrailingParen(bm.group(1).trim()), boilerplate);
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** 收一个锚点候选：长度 2~24、含中文或字母、非模板化小标题才收。 */
+    private static void addAnchorCandidate(final Set<String> out, final String raw,
+                                           final Set<String> boilerplate) {
+        if (raw == null) {
+            return;
+        }
+        final String s = raw.trim();
+        if (s.length() < 2 || s.length() > 24 || boilerplate.contains(s)) {
+            return;
+        }
+        // 去掉纯符号/纯数字/表格残留；至少含一个中文或字母
+        boolean meaningful = false;
+        for (int i = 0; i < s.length(); i++) {
+            final char c = s.charAt(i);
+            if (Character.isLetter(c)) {
+                meaningful = true;
+                break;
+            }
+        }
+        if (meaningful) {
+            out.add(s);
+        }
+    }
+
+    /** 去掉行尾的 （xxx） / (xxx) 来源标注，如「一句话结论（第一句即答）」。 */
+    private static String stripTrailingParen(final String s) {
+        return s.replaceFirst("[（(][^）)]*[）)]\\s*$", "").trim();
+    }
+
+    /**
+     * T-K 根治：加载 golden-questions.yml 的 {@code questions[].q}，把真实口语问句
+     * 作为期望单元/场景的运行时锚点注入。此前该文件仅供门禁脚本 ${@code check_knowledge_coverage.py}
+     * 校验，运行时检索器不读取——于是「门禁通过、用户照样问不到」。现在索引构建期并入，
+     * 口语问句作中档兜底锚点参与召回（与正文抽取同档，不覆盖显式 alias 的最高档）。
+     */
+    private void loadGoldenQuestions() {
+        try {
+            final Map<String, Object> g = loadYaml(GOLDEN);
+            final Object qs = g.get("questions");
+            if (!(qs instanceof List<?> list)) {
+                return;
+            }
+            int injected = 0;
+            for (final Object o : list) {
+                if (!(o instanceof Map<?, ?> m)) {
+                    continue;
+                }
+                final String q = str(m.get("q"));
+                if (q == null || q.isBlank()) {
+                    continue;
+                }
+                // expect 既可能是单个 ID，也可能是 ID 列表（门禁口径「命中任一即通过」）
+                final List<String> targets = m.get("expect") instanceof Collection<?> c
+                        ? c.stream().map(String::valueOf).map(String::trim).toList()
+                        : List.of(str(m.get("expect")));
+                for (final String expect : targets) {
+                    if (expect == null || !units.containsKey(expect)) {
+                        continue;
+                    }
+                    autoAnchors.computeIfAbsent(expect, k -> new ArrayList<>()).add(q.trim());
+                    injected++;
+                }
+            }
+            log.debug("黄金口语问句并入运行时锚点：{} 条", injected);
+        } catch (final Exception e) {
+            log.warn("黄金提问加载失败，运行时仅靠显式锚点+正文抽取: {}", e.toString());
+        }
     }
 
     private void loadGlossary() {

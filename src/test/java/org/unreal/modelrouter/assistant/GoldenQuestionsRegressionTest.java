@@ -67,6 +67,16 @@ class GoldenQuestionsRegressionTest {
             {"平台超管第一屏在哪", "FU-overview"},
             {"租户隔离怎么验证", "FU-settings-tenants"},
             {"按租户看用量的总览在哪", "FU-settings-enterprise-usage"},
+            // 第七轮补：入门/成本类泛化问法（现场反馈"系统怎么用""如何配置省成本"答不上来）
+            {"系统怎么用", "SC-first-steps"},
+            {"这系统怎么用", "SC-first-steps"},
+            {"如何配置省成本", "SC-cost-saving"},
+            {"怎么省钱", "SC-cost-saving"},
+            {"怎么降低成本", "SC-cost-saving"},
+            // 第八轮补：正文写了但 index.yml 未登记 alias 的功能（根治：检索器扫正文自动锚点）
+            {"供应商模板怎么配置", "FU-settings-model-config"},
+            {"模板没有怎么办", "FU-settings-model-config"},
+            {"在哪添加供应商模板", "FU-settings-model-config"},
     };
 
     @BeforeAll

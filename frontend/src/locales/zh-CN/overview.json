@@ -8,6 +8,7 @@
       "tokens": "本月 Token",
       "activeUsers": "本月活跃成员",
       "tokenMix": "输入 {p} · 输出 {c}",
+      "amount": "约 ¥{n}",
       "vsPrevMonth": "上月 {n}",
       "noPrev": "上月 —",
       "noData": "数据暂不可用"
@@ -61,6 +62,12 @@
       "globalFailed": "近 24h 有 {n} 次失败调用 → 去调用观测看失败明细",
       "allClear": "平台一切正常"
     },
+    "metric": {
+      "label": "统计口径",
+      "token": "Token 用量",
+      "cost": "费用金额",
+      "costUnavailable": "未配置模型价格，暂无法按费用统计"
+    },
     "usage": {
       "trend": "近 30 天用量趋势",
       "callsSeries": "调用数",
@@ -68,7 +75,10 @@
       "topModels": "模型用量 Top5",
       "byType": "按用途类型分布",
       "requestsCount": "调用 {n} 次",
-      "noUsage": "暂无用量数据"
+      "noUsage": "暂无用量数据",
+      "costSeries": "费用",
+      "costTooltip": "¥{n}",
+      "noCost": "该时段暂无已计价用量"
     },
     "rank": {
       "users": "用户用量 Top5（本月·全平台）",
@@ -94,6 +104,7 @@
       },
       "colMetric": "指标",
       "colUsage": "已用 / 限额",
+      "colUsageCost": "已用金额",
       "colBurnRate": "消耗速率",
       "colExhaustedAt": "预计耗尽时间",
       "colConfidence": "置信度",

@@ -7,8 +7,12 @@
 /**
  * 全局 Copilot 侧栏（方案 §3.3 ① / §3.3.2）。
  *
- * <p>自由文本问答，流式逐字渲染 + 流末出处 chip；仅保留最近 1-2 轮上下文做指代消解，
- * 不做多轮任务编排。所有失败态都在气泡内显示文案，不弹 error toast（体验优先）。</p>
+ * <p>自由文本问答，流式 Markdown 逐字渲染 + 流末出处 chip。会话内所有问答均保留可上翻，
+ * 仅「清空」按钮手动清除（历史不传给后端，截断无收益反而让用户看不到刚问的问题）。
+ * 不做多轮任务编排。</p>
+ *
+ * <p>渲染复用测试场 MarkdownRenderer（marked + highlight.js + DOMPurify 净化）：助手消息从
+ * 第一个 chunk 起就走 Markdown，代码块/列表/表格实时获得排版；用户消息保持纯文本。</p>
  *
  * <p>出处 chip：配置键点击跳配置页并定位高亮；知识单元 ID 一期只出悬浮摘要
  * （静态 md 资源无详情端点，方案 §3.3.2 明确）。</p>
@@ -19,6 +23,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElDrawer, ElIcon, ElTag, ElTooltip, ElPopover, ElInput } from 'element-plus'
 import { Promotion, ChatDotRound } from '@element-plus/icons-vue'
+import MarkdownRenderer from '@/views/playground/components/common/MarkdownRenderer.vue'
 import {
   streamAssistant,
   type StreamHandle,
@@ -27,8 +32,8 @@ import {
 
 interface Props {
   modelValue: boolean
-  /** 页内入口带入的上下文（配置键/任务类型），用于问句前缀与 taskType。 */
-  context?: { key?: string; taskType?: string }
+  /** 页内入口带入的上下文（配置键/任务类型/预置问句），用于问句前缀、taskType 与自动提问。 */
+  context?: { key?: string; taskType?: string; question?: string }
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -68,13 +73,6 @@ const suggestions = computed(() => [
   t('assistant.sidebar.suggestions.providerFlow')
 ])
 
-/** 只保留最近 4 条（2 轮问答）用于指代消解，避免上下文膨胀。 */
-const trimHistory = () => {
-  if (messages.value.length > 4) {
-    messages.value = messages.value.slice(-4)
-  }
-}
-
 const scrollToBottom = () => {
   void nextTick(() => {
     const el = scrollRef.value
@@ -107,7 +105,6 @@ const send = (override?: string) => {
   // reactive() 让 answer 本身就是 proxy，逐 chunk 追加即时反映到 DOM（打字效果）。
   const answer: ChatMessage = reactive({ id: ++seq, role: 'assistant', text: '' })
   messages.value.push(answer)
-  trimHistory()
   scrollToBottom()
   streaming.value = true
 
@@ -120,6 +117,7 @@ const send = (override?: string) => {
       answer.meta = meta
     },
     onDone: () => {
+      answer.text = answer.text.trimEnd()
       streaming.value = false
       handle = null
       scrollToBottom()
@@ -154,6 +152,23 @@ watch(
   (open) => {
     if (!open) stop()
   }
+)
+
+/**
+ * 「改它会怎样」等入口带预置问句时自动提问——用户不必面对空白侧栏自己组织问题。
+ * 每次 open() 都创建新的 context 对象，以对象引用判重：同一入口点击多次各自问一次，
+ * 而从顶栏图标重新打开抽屉（context 未变）不会重发。合并观察 open 与 context，
+ * 两个 prop 同一 patch 更新时无论先后到达都能触发。
+ */
+let askedContext: Props['context'] | null = null
+watch(
+  () => [props.modelValue, props.context] as const,
+  ([open, ctx]) => {
+    if (!open || !ctx?.question || askedContext === ctx) return
+    askedContext = ctx
+    send(ctx.question)
+  },
+  { immediate: true }
 )
 </script>
 
@@ -203,7 +218,17 @@ watch(
           :class="`copilot-msg--${msg.role}`"
         >
           <div class="copilot-msg__bubble">
-            <span class="copilot-msg__text">{{ displayText(msg) }}</span>
+            <!-- 用户消息：纯文本，保留换行 -->
+            <span v-if="msg.role === 'user'" class="copilot-msg__text">{{ displayText(msg) }}</span>
+            <!-- 助手消息：流式全程 Markdown 渲染（复用测试场 MarkdownRenderer），空文本显示 thinking -->
+            <template v-else>
+              <MarkdownRenderer
+                v-if="msg.text"
+                :content="msg.text"
+                class="copilot-msg__markdown"
+              />
+              <span v-else class="copilot-msg__text">{{ t('assistant.sidebar.thinking') }}</span>
+            </template>
             <span v-if="streaming && msg.role === 'assistant' && !msg.text" class="copilot-cursor" />
             <div
               v-if="msg.role === 'assistant' && msg.meta"
@@ -326,6 +351,13 @@ watch(
   padding: 6px 12px;
 }
 
+/* 抵消 Element Plus 的 .el-button+.el-button{margin-left:12px}：
+   纵向 flex 里该规则会把第 2 个起的 chip 逐个右移，形成阶梯错位。
+   双 class 选择器特异性 (0,3,0) 高于库规则的 (0,2,0)，无需 !important。 */
+.copilot-suggestions .copilot-chip {
+  margin-left: 0;
+}
+
 .copilot-msg {
   display: flex;
   margin: 10px 0;
@@ -351,6 +383,35 @@ watch(
 .copilot-msg__text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* 流式 Markdown 排版：复用测试场 MarkdownRenderer 样式，收窄间距适配 440px 抽屉 */
+.copilot-msg__markdown {
+  word-break: break-word;
+}
+
+.copilot-msg__markdown :deep(p) {
+  margin: 0.4em 0;
+}
+
+.copilot-msg__markdown :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.copilot-msg__markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.copilot-msg__markdown :deep(pre) {
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.copilot-msg__markdown :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .copilot-cursor {

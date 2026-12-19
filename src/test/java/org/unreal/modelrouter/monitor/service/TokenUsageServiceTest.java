@@ -15,6 +15,7 @@ import org.unreal.modelrouter.persistence.jpa.entity.TokenUsageEntity;
 import org.unreal.modelrouter.persistence.jpa.repository.TokenUsageRepository;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -329,6 +330,117 @@ class TokenUsageServiceTest {
 
             assertEquals(0L, result.getTotalRequests());
             assertEquals(0.0, result.getSuccessRate(), 0.0);
+        }
+
+        @Test
+        @DisplayName("总览金额：有已定价用量时填充 totalCost/pricedCount（两位小数 HALF_UP）")
+        void testStatisticsWithPricedAmount() {
+            LocalDateTime startTime = LocalDateTime.now().minusDays(7);
+            LocalDateTime endTime = LocalDateTime.now();
+
+            when(tokenUsageRepository.countByTimeRange(any(), any())).thenReturn(2L);
+            when(tokenUsageRepository.countTotalTokensByTimeRange(any(), any())).thenReturn(1000L);
+            when(tokenUsageRepository.countSuccessByTimeRange(any(), any())).thenReturn(2L);
+            when(tokenUsageRepository.countFailedByTimeRange(any(), any())).thenReturn(0L);
+            when(tokenUsageRepository.avgResponseTimeByTimeRange(any(), any())).thenReturn(250.0);
+            when(tokenUsageRepository.countTokensByServiceType(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByModel(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByProvider(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByDay(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByWeek(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByMonth(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByHour(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByApiKey(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByUser(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.sumPricedAmountByTimeRange(any(), any()))
+                    .thenReturn(List.<Object[]>of(new Object[]{new BigDecimal("12.345"), 2L}));
+
+            TokenUsageStatisticsDTO result = tokenUsageService.getTokenUsageStatistics(startTime, endTime);
+
+            assertEquals("12.35", result.getTotalCost());
+            assertEquals(2L, result.getPricedCount());
+        }
+
+        @Test
+        @DisplayName("总览金额：无已定价用量时 totalCost/pricedCount 保持 null（未配置价格≠¥0）")
+        void testStatisticsWithoutPricedAmount() {
+            LocalDateTime startTime = LocalDateTime.now().minusDays(7);
+            LocalDateTime endTime = LocalDateTime.now();
+
+            when(tokenUsageRepository.countByTimeRange(any(), any())).thenReturn(3L);
+            when(tokenUsageRepository.countTotalTokensByTimeRange(any(), any())).thenReturn(300L);
+            when(tokenUsageRepository.countSuccessByTimeRange(any(), any())).thenReturn(3L);
+            when(tokenUsageRepository.countFailedByTimeRange(any(), any())).thenReturn(0L);
+            when(tokenUsageRepository.avgResponseTimeByTimeRange(any(), any())).thenReturn(100.0);
+            when(tokenUsageRepository.countTokensByServiceType(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByModel(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByProvider(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByDay(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByWeek(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByMonth(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByHour(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByApiKey(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByUser(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.sumPricedAmountByTimeRange(any(), any()))
+                    .thenReturn(List.<Object[]>of(new Object[]{BigDecimal.ZERO, 0L}));
+
+            TokenUsageStatisticsDTO result = tokenUsageService.getTokenUsageStatistics(startTime, endTime);
+
+            assertNull(result.getTotalCost());
+            assertNull(result.getPricedCount());
+        }
+
+        @Test
+        @DisplayName("费用视图：各维度行附加快照金额，未定价分组保持 null（未定价≠¥0）")
+        void testStatisticsGroupedCost() {
+            LocalDateTime startTime = LocalDateTime.now().minusDays(7);
+            LocalDateTime endTime = LocalDateTime.now();
+
+            when(tokenUsageRepository.countByTimeRange(any(), any())).thenReturn(2L);
+            when(tokenUsageRepository.countTotalTokensByTimeRange(any(), any())).thenReturn(1000L);
+            when(tokenUsageRepository.countSuccessByTimeRange(any(), any())).thenReturn(2L);
+            when(tokenUsageRepository.countFailedByTimeRange(any(), any())).thenReturn(0L);
+            when(tokenUsageRepository.avgResponseTimeByTimeRange(any(), any())).thenReturn(250.0);
+            // 按模型：gpt-4 / claude 两行
+            when(tokenUsageRepository.countTokensByModel(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"gpt-4", 1000L, 800L, 200L, 10L},
+                    new Object[]{"claude", 500L, 400L, 100L, 5L}));
+            // 按服务类型
+            when(tokenUsageRepository.countTokensByServiceType(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"CHAT", 1000L, 800L, 200L, 10L}));
+            // 按日期
+            when(tokenUsageRepository.countTokensByDay(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"2026-12-15", 1000L, 800L, 200L, 10L}));
+            // 按用户
+            when(tokenUsageRepository.countTokensByUser(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"u1", 1000L, 10L}, new Object[]{"u2", 500L, 5L}));
+            when(tokenUsageRepository.countTokensByProvider(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByWeek(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByMonth(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByHour(any(), any())).thenReturn(Collections.emptyList());
+            when(tokenUsageRepository.countTokensByApiKey(any(), any())).thenReturn(Collections.emptyList());
+
+            // 分组金额：gpt-4=1.20，claude 为 NULL（未定价）；CHAT=1.20；日期=1.20；u1=1.20，u2 为 NULL
+            when(tokenUsageRepository.sumPricedAmountByModel(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"gpt-4", new BigDecimal("1.20")},
+                    new Object[]{"claude", null}));
+            when(tokenUsageRepository.sumPricedAmountByServiceType(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"CHAT", new BigDecimal("1.20")}));
+            when(tokenUsageRepository.sumPricedAmountByDay(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"2026-12-15", new BigDecimal("1.20")}));
+            when(tokenUsageRepository.sumPricedAmountByUser(any(), any())).thenReturn(List.<Object[]>of(
+                    new Object[]{"u1", new BigDecimal("1.20")}));
+
+            TokenUsageStatisticsDTO result = tokenUsageService.getTokenUsageStatistics(startTime, endTime);
+
+            assertEquals("1.20", result.getByModel().get(0).getCost());
+            assertNull(result.getByModel().get(1).getCost(), "未定价模型金额应为 null");
+            assertEquals("1.20", result.getByServiceType().get(0).getCost());
+            assertEquals("1.20", result.getByDay().get(0).getCost());
+            assertEquals("1.20", result.getByUser().stream()
+                    .filter(u -> "u1".equals(u.getUserId())).findFirst().orElseThrow().getCost());
+            assertNull(result.getByUser().stream()
+                    .filter(u -> "u2".equals(u.getUserId())).findFirst().orElseThrow().getCost());
         }
     }
 

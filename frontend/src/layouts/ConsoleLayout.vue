@@ -247,10 +247,30 @@ async function onLogout() {
       <el-scrollbar class="console-nav__menu">
         <el-menu :collapse="collapsed" :default-active="activePath" router class="nav-menu">
           <template v-for="group in filteredGroups" :key="group.index">
-            <!-- 折叠时组退化为分隔标题 -->
-            <li v-if="collapsed" class="nav-menu__divider">
-              <el-icon><component :is="group.icon" /></el-icon>
-            </li>
+            <!--
+              折叠态：用 el-sub-menu 承载整组，hover 弹出子菜单可直接点具体菜单项。
+              原实现把组降级为纯 <li>（只有组图标、无弹出），用户必须再展开才能点，
+              体验断裂；el-sub-menu 在 el-menu collapse 下原生支持 hover 飞出。
+            -->
+            <el-sub-menu v-if="collapsed" :index="group.index" class="nav-menu__collapsed-group">
+              <template #title>
+                <el-icon><component :is="group.icon" /></el-icon>
+              </template>
+              <template v-for="item in group.children" :key="item.path">
+                <el-menu-item
+                  v-if="!item.locked"
+                  :index="item.path"
+                  :class="{ 'is-greyed': item.greyed }"
+                >
+                  <el-icon><component :is="item.icon" /></el-icon>
+                  <template #title>{{ item.title }}</template>
+                </el-menu-item>
+                <el-menu-item v-else :index="`locked-${item.path}`" disabled>
+                  <el-icon><component :is="item.icon" /></el-icon>
+                  <template #title>{{ item.title }}（商业版）</template>
+                </el-menu-item>
+              </template>
+            </el-sub-menu>
             <template v-else>
               <div class="nav-menu__group-title">{{ group.title }}</div>
               <!--
@@ -498,6 +518,15 @@ async function onLogout() {
   padding: 10px 0;
   color: var(--ja-text-placeholder);
 }
+/* 折叠组图标居中，去掉展开态图标与文字的 11px 间距（:deep 命中 Element 内部节点） */
+.nav-menu :deep(.nav-menu__collapsed-group > .el-sub-menu__title) {
+  justify-content: center;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.nav-menu :deep(.nav-menu__collapsed-group > .el-sub-menu__title [class^='el-icon']) {
+  margin-right: 0 !important;
+}
 .nav-badge {
   margin-left: 6px;
 }
@@ -553,6 +582,16 @@ async function onLogout() {
 .topbar-crumb {
   font-size: 13px;
   color: var(--ja-text-secondary);
+}
+
+/*
+ * 顶栏图标按钮紧凑化：Element Plus 的 .el-button+.el-button{margin-left:12px}
+ * 对一整排纯图标按钮过宽（AI/帮助/主题/翻译/文档），收紧到 2px。
+ * el-tooltip 只包装不产生额外 DOM 节点，按钮仍是相邻兄弟；双 class 选择器
+ * 特异性 (0,3,0) 高于库的 (0,2,0)，无需 !important。
+ */
+.console-topbar :deep(.el-button + .el-button) {
+  margin-left: 2px;
 }
 
 /* 作用域徽章（P2）：全局页的灰色小提示，克制、不抢主操作视觉 */

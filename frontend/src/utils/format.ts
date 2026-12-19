@@ -71,6 +71,19 @@ export function formatNumber(value: number | string | null | undefined, digits =
   }).format(num)
 }
 
+/**
+ * 金额（¥，用于平台总览费用视图 / 账单等）。
+ * - 后端金额为字符串（BigDecimal 序列化），null/undefined/空 = 无可计价用量 → 显示「—」，绝不显示 ¥0 冒充。
+ * - 小额保真：0 < 金额 < 0.01 时保留 4 位小数，避免 ¥0.00 掩盖真实计量。
+ */
+export function formatMoney(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num)) return '—'
+  if (num > 0 && num < 0.01) return `¥${num.toFixed(4)}`
+  return `¥${num.toFixed(2)}`
+}
+
 /** 相对时长（秒 → 可读文本）：en/zh 单位本地化，如 `1.5s`、`2m 3s`、`1h 2m` */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return ''

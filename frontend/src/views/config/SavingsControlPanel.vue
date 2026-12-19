@@ -195,7 +195,7 @@ onMounted(load)
           <div class="row-name">
             {{ displayName(item.key) }}
             <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
-              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              @click="copilot.open({ key: item.key, taskType: 'A6', question: t('assistant.config.explainQuestion', { name: displayName(item.key) }) })">
               {{ t('assistant.config.explain') }}
             </el-button>
           </div>
@@ -244,7 +244,7 @@ onMounted(load)
           <div class="row-name">
             {{ displayName(item.key) }}
             <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
-              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              @click="copilot.open({ key: item.key, taskType: 'A6', question: t('assistant.config.explainQuestion', { name: displayName(item.key) }) })">
               {{ t('assistant.config.explain') }}
             </el-button>
           </div>
@@ -278,7 +278,7 @@ onMounted(load)
           <div class="cold-text">
             <span class="cold-name">{{ displayName(item.key) }}</span>
             <el-button v-if="canExplain" link type="primary" size="small" class="row-explain"
-              @click="copilot.open({ key: item.key, taskType: 'A6' })">
+              @click="copilot.open({ key: item.key, taskType: 'A6', question: t('assistant.config.explainQuestion', { name: displayName(item.key) }) })">
               {{ t('assistant.config.explain') }}
             </el-button>
             <span v-if="descFor(item.key)" class="cold-desc">{{ descFor(item.key) }}</span>

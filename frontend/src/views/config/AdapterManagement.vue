@@ -1,13 +1,5 @@
 <template>
   <PageSkeleton :title="t('adapter.management')">
-    <!-- 聚合页嵌入模式下 PageSkeleton 隐藏标题区（含 actions 插槽），按钮需自绘工具行 -->
-    <div class="page-actions-row">
-      <el-button v-if="canWrite" type="primary" @click="handleCreate" size="default">
-        <el-icon><Plus /></el-icon>
-        {{ t('adapter.newAdapter') }}
-      </el-button>
-    </div>
-
     <el-table
       ref="adaptersTableRef"
       :data="adapterList"
@@ -220,7 +212,6 @@ import { usePermission } from '@/composables/usePermission'
 import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { confirmDanger } from '@/utils/dangerConfirm'
-import { Plus } from '@element-plus/icons-vue'
 import {
   getAdapterList,
   getParentAdapterList,
@@ -446,14 +437,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page-actions-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
 .capability-tags {
   display: flex;
   flex-wrap: wrap;

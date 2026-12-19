@@ -17,6 +17,11 @@ export interface CopilotContext {
   key?: string
   /** 入口自带任务类型，省掉一次 LLM 意图分类。 */
   taskType?: string
+  /**
+   * 入口预置问句（如「改它会怎样」）。侧栏打开后自动以此句提问，用户无需自己组织问题；
+   * 每次 open() 传入新对象即触发一次自动提问，重复打开抽屉不会重发同一句。
+   */
+  question?: string
 }
 
 const visible = ref(false)

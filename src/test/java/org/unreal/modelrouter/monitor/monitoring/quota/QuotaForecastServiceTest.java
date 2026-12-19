@@ -23,11 +23,14 @@ import org.unreal.modelrouter.auth.security.quota.QuotaWindow;
 import org.unreal.modelrouter.auth.security.service.ApiKeyService;
 import org.unreal.modelrouter.monitor.dto.QuotaForecastItem;
 import org.unreal.modelrouter.monitor.dto.QuotaForecastResponse;
+import org.unreal.modelrouter.persistence.jpa.repository.TokenUsageRepository;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -145,8 +148,48 @@ class QuotaForecastServiceTest {
     }
 
     @Test
-    @DisplayName("租户维桶对齐：Key 带 tenantId 时用 ofApiKey(keyId, tenantId) 命中账本行")
-    void tenantAlignedDimension() {
+    @DisplayName("费用视图：注入 repository 时预测条目携带本窗口已定价金额（2 位 HALF_UP），未定价保持 null")
+    void forecastWithWindowCost() {
+        final TokenUsageRepository tokenUsageRepository = org.mockito.Mockito.mock(TokenUsageRepository.class);
+        final Clock clock = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
+        final QuotaForecastService service = new QuotaForecastService(
+                new QuotaEnforcementService(ledgerService, properties, apiKeyService, clock),
+                ledgerService, tokenUsageRepository, clock);
+        registerApiKey(100L, 1000L);
+        seed(80, 0);
+
+        when(tokenUsageRepository.sumPricedAmountByApiKeyAndTimeRange(org.mockito.ArgumentMatchers.eq(KEY_ID),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.<Object[]>of(new Object[]{new BigDecimal("3.456"), 2L}));
+
+        final QuotaForecastResponse response = service.forecast(KEY_ID, QuotaWindow.DAY).block();
+
+        assertEquals(2, response.items().size());
+        assertEquals("3.46", item(response, "REQUESTS").cost());
+        assertEquals("3.46", item(response, "TOKENS").cost());
+    }
+
+    @Test
+    @DisplayName("费用视图：无可计价用量（pricedCount=0）时 cost 为 null（未定价≠¥0）")
+    void forecastWithoutPricedCost() {
+        final TokenUsageRepository tokenUsageRepository = org.mockito.Mockito.mock(TokenUsageRepository.class);
+        final Clock clock = Clock.fixed(NOW.atZone(ZONE).toInstant(), ZONE);
+        final QuotaForecastService service = new QuotaForecastService(
+                new QuotaEnforcementService(ledgerService, properties, apiKeyService, clock),
+                ledgerService, tokenUsageRepository, clock);
+        registerApiKey(100L, 1000L);
+        seed(80, 0);
+
+        when(tokenUsageRepository.sumPricedAmountByApiKeyAndTimeRange(org.mockito.ArgumentMatchers.eq(KEY_ID),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.<Object[]>of(new Object[]{BigDecimal.ZERO, 0L}));
+
+        final QuotaForecastResponse response = service.forecast(KEY_ID, QuotaWindow.DAY).block();
+        assertNull(item(response, "REQUESTS").cost());
+    }
+
+    @Test
+    @DisplayName("租户维桶对齐：Key 带 tenantId 时用 ofApiKey(keyId, tenantId) 命中账本行")    void tenantAlignedDimension() {
         registerApiKeyWithTenant(100L, 1000L, "t-1");
         seedWithTenant(80, 0, "t-1");
 

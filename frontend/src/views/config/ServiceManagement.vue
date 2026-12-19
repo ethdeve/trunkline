@@ -6,16 +6,6 @@
         <el-icon><Document /></el-icon>
         {{ t('service.actions.versionHistory') }}
       </el-button>
-      <el-tooltip v-if="canWrite && availableTypes.length === 0" :content="t('service.allTypesAdded')" placement="left">
-        <el-button type="primary" @click="handleAddService" :disabled="availableTypes.length === 0" size="default">
-          <el-icon><Plus /></el-icon>
-          {{ t('service.addService') }}
-        </el-button>
-      </el-tooltip>
-      <el-button v-else-if="canWrite" type="primary" @click="handleAddService" size="default">
-        <el-icon><Plus /></el-icon>
-        {{ t('service.addService') }}
-      </el-button>
     </div>
 
     <template #toolbar>

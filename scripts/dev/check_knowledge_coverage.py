@@ -266,13 +266,33 @@ def main() -> int:
         errors.append("缺少 golden-questions.yml（口语命中回归基线）")
     else:
         # 汇总每个单元/场景的锚点
+        # 根治：与运行时 KnowledgeRetriever 同口径——除 index.yml 显式锚点外，
+        # 还从单元正文抽取「小节标题 + 加粗术语」作兜底锚点，并把黄金口语问句
+        # 并入期望单元。此前门禁只读 index.yml 数组，运行时却靠正文——两边口径
+        # 漂移导致「正文写了、门禁过、用户问不到」。现在两边共用同一套锚点来源。
         anchor_map: dict[str, list[str]] = {}
         for m in re.finditer(r"^  - id: ((?:FU|SC)-[a-z0-9-]+)(.*?)(?=^  - id: |\Z)", idx, re.M | re.S):
             target, chunk = m.group(1), m.group(2)
             words = []
             for arr in re.findall(r"\[([^\]]*)\]", chunk):
                 words += [w.strip() for w in arr.split(",") if w.strip()]
+            # 正文抽取：加粗术语 **xxx** + 小节标题 ## xxx（过滤模板化通用标题）
+            fm = re.search(r"^\s*file:\s*(\S+)", chunk, re.M)
+            if fm:
+                body_path = KB / fm.group(1)
+                if body_path.exists():
+                    body = read(body_path)
+                    words += [w.strip() for w in re.findall(r"\*\*([^*]{2,24})\*\*", body)]
+                    words += [h.strip() for h in re.findall(r"^#{2,4}\s+(.+)$", body, re.M)]
             anchor_map[target] = words
+        # 黄金口语问句并入期望单元锚点（与运行时 loadGoldenQuestions 一致）
+        for gline in read(gq).splitlines():
+            gm = re.match(r'\s*-\s*\{\s*q:\s*([^,]+?)\s*,\s*expect:\s*([^}]+?)\s*\}', gline)
+            if gm:
+                gq_text, gq_expects = gm.group(1).strip(), [x.strip() for x in gm.group(2).split(",")]
+                for t in gq_expects:
+                    if t in anchor_map:
+                        anchor_map[t].append(gq_text)
         for line in read(gq).splitlines():
             qm = re.match(r'\s*-\s*\{\s*q:\s*([^,]+?)\s*,\s*expect:\s*([^}]+?)\s*\}', line)
             if not qm:

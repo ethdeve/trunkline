@@ -353,7 +353,19 @@
       "x012": ", skipped {n}: {detail}",
       "x013": "Added {n} models{detail}",
       "x014": "{model} ({reason})",
-      "x015": "; "
+      "x015": "; ",
+      "x016": "Template created and selected. Continue by filling in the API key.",
+      "x017": "Failed to create template. Please check the fields and retry.",
+      "x018": "New Template",
+      "x019": "Template Name",
+      "x020": "e.g. SiliconFlow (Custom)",
+      "x021": "Template ID",
+      "x022": "Lowercase letters and hyphens; immutable after creation. Used as the template identifier.",
+      "x023": "Base URL",
+      "x024": "Provider Category",
+      "x025": "Auth Header Name",
+      "x026": "Auth Prefix",
+      "x027": "Create & Select"
     },
     "lg": {
       "t001": "Incorrect username or password, please try again",
