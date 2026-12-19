@@ -171,4 +171,28 @@ describe('AssistantCopilot 逐字渲染', () => {
 
     wrapper.unmount()
   })
+
+  it('流结束但零正文：不再永动卡在 thinking，显示空回答兜底文案', async () => {
+    const wrapper = mountCopilot()
+    await nextTick()
+
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('零正文问题')
+    const buttons = wrapper.findAll('button')
+    await buttons[buttons.length - 1].trigger('click')
+    await nextTick()
+
+    const h = captured.handlers!
+    // 后端 2026-12-19 修复前：只有 meta 帧无 chunk，done 后空文本消息永远显示 thinking
+    h.onMeta?.({ citedKeys: ['k'], citedEntryIds: ['FU-x'], guardrailHit: false })
+    await nextTick()
+    expect(wrapper.text()).toContain('assistant.sidebar.thinking')
+
+    h.onDone()
+    await nextTick()
+    expect(wrapper.text()).toContain('assistant.sidebar.emptyAnswer')
+    expect(wrapper.text()).not.toContain('assistant.sidebar.thinking')
+
+    wrapper.unmount()
+  })
 })
