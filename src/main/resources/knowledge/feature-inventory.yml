@@ -30,6 +30,8 @@ covered:
   - { featureId: guide,                    id: FU-guide,                    name: 接入指南,       domain: 接入与模型,  menuPath: "顶栏帮助图标" }
   - { featureId: strategy,                 id: FU-strategy,                 name: 路由规则,       domain: 路由与策略,  menuPath: "团队 → 路由规则" }
   - { featureId: settings-global,          id: FU-settings-global,          name: 全局配置,       domain: 路由与策略,  menuPath: "系统 → 全局配置" }
+  - { featureId: savings-keys,             id: FU-savings-keys,             name: 节降成本配置键说明, domain: 成本与节降, menuPath: "系统 → 全局配置 → 节降成本" }
+  - { featureId: assistant-keys,           id: FU-assistant-keys,           name: AI 助手配置键说明, domain: AI 助手,  menuPath: "系统 → 全局配置 → AI 助手" }
   - { featureId: all-keys,                 id: FU-all-keys,                 name: 全部密钥,       domain: 密钥与安全,  menuPath: "团队 → 全部密钥" }
   - { featureId: keys,                     id: FU-keys,                     name: 密钥管理,       domain: 密钥与安全,  menuPath: "（/keys 兼容路由，同全部密钥）" }
   - { featureId: observability,            id: FU-observability,            name: 调用观测,       domain: 观测与用量,  menuPath: "团队 → 调用观测" }

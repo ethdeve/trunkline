@@ -35,9 +35,9 @@ public final class AssistantConfigKeys {
     /** 每管理员每分钟 AI 任务上限（Redis 滑动窗口；无 Redis 退本地计数）。 */
     public static final ConfigKey RATE_LIMIT_PER_MIN = key("rate-limit-per-min", "10");
     /** 生成类单次输出上限。 */
-    public static final ConfigKey MAX_OUTPUT_TOKENS = key("max-output-tokens", "2000");
+    public static final ConfigKey MAX_OUTPUT_TOKENS = key("max-output-tokens", "4000");
     /** 问答类单次输出上限。 */
-    public static final ConfigKey QA_MAX_OUTPUT_TOKENS = key("qa-max-output-tokens", "1000");
+    public static final ConfigKey QA_MAX_OUTPUT_TOKENS = key("qa-max-output-tokens", "4000");
     /** LLM 调用超时（秒），超时即降级。 */
     public static final ConfigKey TIMEOUT_SECONDS = key("timeout-seconds", "30");
     /** 自家网关 loopback 地址；不硬编码 8080。 */

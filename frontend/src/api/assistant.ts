@@ -214,7 +214,7 @@ export function streamAssistant(
   question: string,
   taskType: string | undefined,
   handlers: StreamHandlers,
-  timeoutMs = 30_000
+  timeoutMs = 60_000
 ): StreamHandle {
   const controller = new AbortController()
   let settled = false

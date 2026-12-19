@@ -10,7 +10,7 @@
 # =============================================================================
 
 schemaVersion: 2
-updatedAt: 2026-12-16
+updatedAt: 2026-12-19
 visibilityRule: reviewed-only    # draft/may-stale 不进 AI 可见白名单
 
 # ── 知识单元（FU-<featureId>） ────────────────────────────────────────────────
@@ -27,8 +27,8 @@ units:
     status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
     owner: 待指派            # 产品/研发固定人，人工审核时填
     anchors:
-      aliases: [接厂商, 加模型, 配价格, 接供应商, 供应商管理, 接 OpenAI, 配额度, 模型接入, 添加厂商, 添加一家厂商, 添加模型, 新增厂商, 接入新厂商]
-      symptoms: [发现不了模型, 价格配不了, 模型加不上, 价格同步灰的, 怎么添加一家厂商的模型]
+      aliases: [接厂商, 加模型, 配价格, 接供应商, 供应商管理, 接 OpenAI, 配额度, 模型接入, 添加厂商, 添加一家厂商, 添加模型, 新增厂商, 接入新厂商, 社区版怎么配价格, 基础价在哪配, 模型单价, 缓存价]
+      symptoms: [发现不了模型, 价格配不了, 模型加不上, 价格同步灰的, 怎么添加一家厂商的模型, 价格列不显示, 配了价还是未计价]
       english: [providers, adapter, upstream, model access]
 
   - id: FU-model-pools
@@ -156,6 +156,38 @@ units:
       aliases: [网关默认配置, 记录治理, 负载均衡默认, 熔断阈值, 高级计价, 高阶计价, 怎么开高阶计价, 其他设置]
       symptoms: [高级计价开关灰的, 高阶计价在哪开, 怎么开高阶计价功能, 改了配置没生效, 要不要重启, 日志记太少, 熔断太敏感, 配额怎么记账]
       english: [global settings, gateway defaults]
+
+  - id: FU-savings-keys
+    file: units/FU-savings-keys.md
+    title: 节降成本配置键说明（46 键语义表）
+    menuPath: 全局配置 → 节降成本
+    url: /settings/global?tab=savings
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：user/ops 命中即剔除并给兜底文案
+    domain: 成本与节降
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [kill-switch.feature, task-attribution.enabled, semantic.threshold-high, semantic.threshold-low, price-guard.enabled, capability-floor.enabled, routing.enabled, budget.threshold-percent, min-saving-ratio, min-payback-turns, max-token-inflation, max-fallback-attempts, max-fallback-cost-ratio, anomaly.mode, anomaly-detection.enabled, anomaly.whitelist, approval.threshold-ratio, auto-escalate-hours, credit.ttl-hours, batch.max-items, batch.enabled, chargeback.markup-ratio, whitelist.mode, dedup-ttl-seconds, loop-threshold, cost-preflight, bill.price-table-version, downgrade-notice.enabled, health-first, inflight-dedup, input-compression, price-tag.enabled, saving-attribution.enabled, session-boundary, showback.enabled, max-tokens-by-task, schema-validation, prompt-cache.enabled, provider-price-routing, classifier, 节降功能状态, 任务成本归因, 模型能力下限校验, 自动换模型省钱, 降级不亏本守卫, 语义缓存命中上限, 语义缓存候选下限, 最低省钱比例, 预算告警线, 请求复杂度分级器, 异常用量检测, 发送前成本预检, 输出格式校验, 提示词缓存计费, 供应商比价路由, 稳定优先, 省钱账本, 长对话自动精简, 会话边界整理, 用量报表, 降级告知, 响应价格标签]
+      symptoms: [把某某调整后会有什么影响, 调大会有什么影响, 调小会怎样, 这个配置是干嘛的, 改它会怎样, 改了没生效, 改完要重启吗]
+      english: [savings config, kill switch]
+
+  - id: FU-assistant-keys
+    file: units/FU-assistant-keys.md
+    title: AI 助手配置键说明（9 键语义表）
+    menuPath: 全局配置 → AI 助手
+    url: /settings/global?tab=assistant
+    roles: [admin]
+    permission: system:accounts:manage
+    denyPolicy: deny-user-ops   # 读越界：user/ops 命中即剔除并给兜底文案
+    domain: AI 助手
+    status: draft            # AI 起草待人工审核（reviewed 才对 AI 可见）
+    owner: 待指派            # 产品/研发固定人，人工审核时填
+    anchors:
+      aliases: [assistant.enabled, generator-model, fallback-model, rate-limit-per-min, max-output-tokens, qa-max-output-tokens, timeout-seconds, loopback-url, embedding-model, AI 助手总闸, 生成问答模型, 兜底模型, 每分钟调用上限, 生成输出上限, 问答输出上限, 调用超时, 自家网关地址, 语义检索模型]
+      symptoms: [AI 助手入口消失, 助手超时怎么办, 语义检索不生效, 助手用哪个模型]
+      english: [assistant config, assistant keys]
 
   - id: FU-all-keys
     file: units/FU-all-keys.md
@@ -559,6 +591,8 @@ ambiguousAnchors:
 # 端点：FU-<featureId>=已登记单元；EXT-=企业/外部能力锚点；CFG-=配置键锚点（非 FU，走词表检索）
 # 边类型固定五种：影响 / 前置依赖 / 生效链路 / 互斥 / 先后
 relations:
+  - { from: FU-savings-keys,         edge: 前置依赖, to: FU-settings-global,       why: 46 个节降键都挂在全局配置的节降成本 tab 下，理解键语义先定位到该页, source: SavingsConfigKeys.java:28 }
+  - { from: FU-assistant-keys,       edge: 前置依赖, to: FU-settings-global,       why: 9 个助手键挂在全局配置的 AI 助手 tab 下, source: AssistantConfigKeys.java:27 }
   - { from: FU-providers,            edge: 前置依赖, to: FU-model-pools,            why: 接完厂商才能按场景建虚拟模型（引导卡明示后两步）, source: ProviderConsoleView.vue:448 }
   - { from: FU-model-pools,          edge: 前置依赖, to: FU-all-keys,              why: 密钥按虚拟模型发放，模型就绪才能发密钥给员工, source: ProviderConsoleView.vue:609 }
   - { from: FU-providers,            edge: 前置依赖, to: EXT-billing-feature,      why: 价格同步入口企业形态才有，社区版空位（展示但禁用）, source: ProviderConsoleView.vue:490,561 }

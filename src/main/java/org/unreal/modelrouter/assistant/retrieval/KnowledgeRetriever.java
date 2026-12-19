@@ -48,6 +48,55 @@ public final class KnowledgeRetriever {
     private static final String GOLDEN = KB + "golden-questions.yml";
 
     /**
+     * 配置键形 token（如 {@code trunkline.savings.governance.kill-switch.feature}）。
+     * 「改它会怎样」类问句内嵌完整键串，其 2-gram 是大量泛化英文对（sa/av/vi/in…），
+     * 会与几十个单元的锚点重合，一次问出 8-10 个命中单元 → Prompt 膨胀 → 生成超时。
+     * 故键串只参与精确 alias 匹配（键路径已登记为别名），不参与 2-gram 粗排。
+     *
+     * <p>实现为单遍字符扫描（不引入正则：嵌套量词易触发 SpotBugs ReDOS 告警）。
+     * 判据：token 含 {@code '.'} 且全部字符属于 {@code [a-z0-9-.*{}]}。</p>
+     */
+    private static String stripConfigKeyTokens(final String q) {
+        final StringBuilder out = new StringBuilder(q.length());
+        int start = -1;
+        boolean dotted = false;
+        for (int i = 0; i <= q.length(); i++) {
+            final boolean inToken = i < q.length() && isKeyChar(q.charAt(i));
+            if (inToken) {
+                if (start < 0) {
+                    start = i;
+                    dotted = false;
+                }
+                if (q.charAt(i) == '.') {
+                    dotted = true;
+                }
+            } else if (start >= 0) {
+                // 非键字符或结尾：键形 token 整体替换为空格，其余原样保留
+                if (dotted) {
+                    out.append(' ');
+                } else {
+                    out.append(q, start, i);
+                }
+                if (i < q.length()) {
+                    out.append(q.charAt(i));
+                }
+                start = -1;
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isKeyChar(final char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '*' || c == '{' || c == '}';
+    }
+
+    /** 关系边一跳扩展的全局上限：防止小命中集借邻居把 Prompt 再次撑大。 */
+    private static final int MAX_EXPANDED = 2;
+
+    /** 单次召回进入 Prompt 的知识单元上限（每个单元正文数千字符，上限直接约束首字延迟）。 */
+    private static final int MAX_VISIBLE_HITS = 5;
+
+    /**
      * 正文自动锚点的权重档位（低于显式锚点的 {@code 100+len}、高于 2-gram 重合对数），
      * 保证「index.yml 显式登记」始终优先，正文里抽出的术语只作兜底召回。
      */
@@ -133,11 +182,13 @@ public final class KnowledgeRetriever {
             return RetrievalResult.empty();
         }
         final String q = question.toLowerCase(Locale.ROOT).trim();
+        // 键串只走 alias 精确匹配；2-gram 粗排用剥掉键串后的文本，防泛化 bigram 引爆多命中
+        final String qForGrams = stripConfigKeyTokens(q);
 
         // ① 精确锚点 + ② 2-gram 粗排
         final Map<String, Integer> scores = new LinkedHashMap<>();
         for (final UnitMeta u : units.values()) {
-            final int score = score(u, q);
+            final int score = score(u, q, qForGrams);
             if (score > 0) {
                 scores.put(u.id(), score);
             }
@@ -154,7 +205,7 @@ public final class KnowledgeRetriever {
         final List<String> ranked = scores.entrySet().stream()
                 .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
                 .map(Map.Entry::getKey)
-                .limit(8)
+                .limit(MAX_VISIBLE_HITS)
                 .toList();
 
         for (final String id : ranked) {
@@ -175,13 +226,16 @@ public final class KnowledgeRetriever {
             }
         }
 
-        // 关系边一跳扩展（仅追加可见邻居，不绕过过滤）
+        // 关系边一跳扩展（仅追加可见邻居，不绕过过滤；全局限 MAX_EXPANDED 个防 Prompt 膨胀）
         final List<String> expanded = new ArrayList<>();
         for (final String id : ranked) {
-            if (!allowedRefs.contains(id)) {
-                continue; // 越界主格不得借关系边扩展
+            if (!allowedRefs.contains(id) || expanded.size() >= MAX_EXPANDED) {
+                continue; // 越界主格不得借关系边扩展；扩展配额用满即止
             }
             for (final String[] edge : relations.getOrDefault(id, List.of())) {
+                if (expanded.size() >= MAX_EXPANDED) {
+                    break;
+                }
                 final String neighborId = edge[1];
                 final UnitMeta neighbor = units.get(neighborId);
                 if (neighbor == null || allowedRefs.contains(neighborId)) {
@@ -241,7 +295,7 @@ public final class KnowledgeRetriever {
     }
 
     /** 显式锚点精确（高分）+ 正文自动锚点/黄金问句精确（中分）+ 2-gram 重合（低分）。与门禁脚本字面兜底同口径。 */
-    private int score(final UnitMeta u, final String q) {
+    private int score(final UnitMeta u, final String q, final String qForGrams) {
         int best = 0;
         // ① 显式锚点（aliases/symptoms/english/asks/title）：最高档，保持既有优先级
         for (final String alias : u.aliases()) {
@@ -263,8 +317,9 @@ public final class KnowledgeRetriever {
         if (best > 0) {
             return best;
         }
-        // ③ 2-gram 粗排：显式锚点 + 自动锚点都参与，重合对数 ≥2 才计命中
-        final Set<String> qGrams = grams(q);
+        // ③ 2-gram 粗排：显式锚点 + 自动锚点都参与，重合对数 ≥2 才计命中；
+        //    问句侧用剥掉配置键串的文本（CONFIG_KEY_TOKEN 注释说明为何）
+        final Set<String> qGrams = grams(qForGrams);
         final List<String> allAnchors = new ArrayList<>(u.allAnchors());
         allAnchors.addAll(autoAnchors.getOrDefault(u.id(), List.of()));
         int overlap = 0;

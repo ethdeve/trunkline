@@ -220,14 +220,19 @@ watch(
           <div class="copilot-msg__bubble">
             <!-- 用户消息：纯文本，保留换行 -->
             <span v-if="msg.role === 'user'" class="copilot-msg__text">{{ displayText(msg) }}</span>
-            <!-- 助手消息：流式全程 Markdown 渲染（复用测试场 MarkdownRenderer），空文本显示 thinking -->
+            <!-- 助手消息：流式全程 Markdown 渲染（复用测试场 MarkdownRenderer） -->
             <template v-else>
               <MarkdownRenderer
                 v-if="msg.text"
                 :content="msg.text"
                 class="copilot-msg__markdown"
               />
-              <span v-else class="copilot-msg__text">{{ t('assistant.sidebar.thinking') }}</span>
+              <!-- thinking 只在流进行中显示；流结束仍空文本说明 AI 零正文，不能永动卡在 thinking -->
+              <span
+                v-else-if="streaming"
+                class="copilot-msg__text"
+              >{{ t('assistant.sidebar.thinking') }}</span>
+              <span v-else class="copilot-msg__text">{{ t('assistant.sidebar.emptyAnswer') }}</span>
             </template>
             <span v-if="streaming && msg.role === 'assistant' && !msg.text" class="copilot-cursor" />
             <div
@@ -282,7 +287,6 @@ watch(
           @keydown.enter.exact.prevent="send()"
         />
         <div class="copilot-composer__actions">
-          <span class="copilot-composer__hint">{{ t('assistant.sidebar.contextHint') }}</span>
           <el-button v-if="messages.length" text size="small" @click="clear">
             {{ t('assistant.sidebar.clear') }}
           </el-button>
@@ -470,11 +474,5 @@ watch(
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-}
-
-.copilot-composer__hint {
-  flex: 1;
-  color: var(--el-text-color-secondary);
-  font-size: 11px;
 }
 </style>

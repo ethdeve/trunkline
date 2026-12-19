@@ -14,10 +14,10 @@
 | 拒绝策略码 | `deny-non-global-admin` | 机器可读：deny-non-global-admin（按可见角色码/作用域人工核定） |
 | 角色不符口径 | 提问者不是平台超管时（含租户级 admin/ops/user），不得给出本功能点的菜单路径与操作步骤；回答：「这是平台超管专属功能，租户级管理员也看不到，请联系平台运维方处理」。 | 本文件（读越界兜底文案） |
 | 菜单权限码 | `monitoring:tokenusage:read` | `menu.ts:131` |
-| 形态差异 | 企业租户用量排行端点不可用时（非企业版/未开 billing/失败）该卡片为空 | `OverviewView.vue:35-36` |
+| 形态差异 | 企业租户用量排行端点不可用时（非企业版/未开 billing/失败）该卡片为空；用量模块支持 **token/费用口径切换**：`basicPricing`（OSS 基础价）或 `billing` 解锁且本月窗口有已定价用量才可切费用，否则自动回退 token | `OverviewView.vue:35-36,41` |
 | 适用版本 | ≥ v3.5（阶段 R 可见性收紧后） | `menu.ts:123-127` 注释 |
 | owner | 待指派（draft 阶段） | — |
-| updated | 2026-12-16 | — |
+| updated | 2026-12-19 | — |
 | 面向覆盖 | 是什么/给谁用 · 怎么进 · 怎么用/怎么配 · 出问题怎么办 · 锚点 | 本文件 |
 
 ## 是什么 / 给谁用
@@ -36,6 +36,7 @@
 - 页面结构（`OverviewView.vue:7-17` 组件）：头部卡片（HeaderCards）、服务状态条（ServiceStatusBar）、待办面板（TodoPanel）、用量图表（UsageCharts）、配额预测（QuotaForecastCard）、排行（RankingPanel）；
 - 平台健康检查：`usePlatformHealthCheck(head, status)` 组合式（`OverviewView.vue:32`）；
 - 用户 Top5：按 token 降序（API Key 调用的 userId 即密钥持有人，天然含密钥用量，`:40`）；
+- **token/费用口径切换**：近 30 天趋势、用户 Top5、部门排行、模型 Top5、用途分布、配额触顶预测 6 个模块共用一个口径开关；费用口径按金额降序展示，金额 = 已定价用量按落库价格快照聚合（OSS 基础价表 `oss_model_price`，V21 下沉）。`basicPricing`/`billing` 未解锁或本月窗口无已定价用量时开关隐藏/自动回退 token（未定价 ≠ ¥0）；
 - 企业租户排行：端点不可用时为空（非企业版/未开 billing/失败，`:27-28`）。
 
 ## 出问题怎么办
@@ -44,6 +45,7 @@
 |---|---|---|
 | 看不到"平台"菜单组 | 非平台超管（租户级 admin 扁平角色也不够） | 正常；第一屏落团队用量（`landing.ts:25`） |
 | 租户排行卡片空 | 非企业版/未开 billing/端点失败 | 正常降级（`:27-28`） |
+| 费用口径切不过去/自动回退 token | `basicPricing`（OSS 基础价）/`billing` 未解锁，或本月窗口内没有已定价用量（模型未配价，未定价 ≠ ¥0） | 管理员在「接入管理 → 模型配置」价格列配价；配价后新用量即可按费用统计 |
 | 直输 `/overview` 被拦 | 全局作用域校验 | `router/index.ts:480-485` 跳 403（role=PLATFORM_ADMIN） |
 | 数字和团队用量对不上 | 本页是全局统计（超管专属），团队用量是租户内 | 口径不同，属预期 |
 

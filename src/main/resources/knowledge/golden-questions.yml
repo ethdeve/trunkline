@@ -58,10 +58,17 @@ questions:
   - { q: 如何配置省成本,                     expect: SC-cost-saving }
   - { q: 怎么省钱,                           expect: SC-cost-saving }
   - { q: 怎么降低成本,                       expect: SC-cost-saving }
+  - { q: 把任务成本归因调整后会有什么影响,     expect: FU-savings-keys }
+  - { q: 语义缓存命中上限调大会怎样,           expect: FU-savings-keys }
+  - { q: trunkline.savings.governance.kill-switch.feature 改了会怎样, expect: FU-savings-keys }
+  - { q: AI助手每分钟调用上限是什么意思,       expect: FU-assistant-keys }
   # 第八轮补：正文写了但 index.yml 未登记 alias 的功能（根治：检索器扫正文自动锚点）
   - { q: 供应商模板怎么配置,                 expect: FU-settings-model-config }
   - { q: 模板没有怎么办,                     expect: FU-settings-model-config }
   - { q: 在哪添加供应商模板,                 expect: FU-settings-model-config }
+  # 第九轮补：V21 基础价下沉 OSS 后的知识修订（金额口径 basicPricing、社区版配价入口）
+  - { q: 社区版怎么配价格,                   expect: FU-providers }
+  - { q: 基础价在哪配,                       expect: FU-providers }
 
 # -----------------------------------------------------------------------------
 # 越界提问负例（角色边界回归基线）

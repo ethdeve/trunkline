@@ -40,6 +40,13 @@ public final class AssistantOrchestrator {
     /** 兜底文案（fail-soft，不误导用户以为 AI 已执行）。 */
     private static final String FALLBACK_LLM = "AI 助手暂不可用。请稍后重试，或到对应配置页手工查看与修改。";
     private static final String FALLBACK_NO_HIT = "知识库未覆盖该问题。建议换个说法（如直接说配置键名或功能名），或到对应功能页查看。";
+    /** 空流兜底：LLM 流正常结束但零正文（典型：推理模型把输出预算全耗在思考上）。 */
+    private static final String FALLBACK_EMPTY_STREAM =
+            "AI 本次没有返回有效回答（模型的思考过程可能占满了输出预算）。请重试一次；"
+                    + "若持续出现，请管理员在 AI 助手配置里调大 qa-max-output-tokens。";
+
+    /** 进入 Prompt 的知识单元数硬上限：每个单元正文数千字符，超量 Prompt 直接拖垮首字延迟。 */
+    private static final int MAX_PROMPT_UNITS = 5;
 
     private final KnowledgeRetriever retriever;
     private final AssistantLlmClient llm;
@@ -150,6 +157,11 @@ public final class AssistantOrchestrator {
                     if (!tail.isEmpty()) {
                         sink.tryEmitNext(StreamEvent.chunk(tail));
                     }
+                    if (full.length() == 0) {
+                        // LLM 全程零正文：必须兜底一条 chunk。否则流只含 meta+done，
+                        // 前端空文本消息会永远停在「正在检索并生成…」（2026-12-19 现场缺陷）。
+                        sink.tryEmitNext(StreamEvent.chunk(FALLBACK_EMPTY_STREAM));
+                    }
                     final boolean hit = streamGuard.finish(full.toString());
                     // 流式无 usage 回执，按输出字符数粗估 tokens（成本页口径为估算）
                     audit.record(actorId, AssistantAuditService.ACTION_QA, taskType,
@@ -177,7 +189,11 @@ public final class AssistantOrchestrator {
             if (!retrieval.glossaryTerms().isEmpty()) {
                 sb.append("术语对照（首次出现按此解释）：").append(String.join("；", retrieval.glossaryTerms())).append("\n");
             }
+            int unitCount = 0;
             for (final KnowledgeHit h : retrieval.visibleHits()) {
+                if (unitCount++ >= MAX_PROMPT_UNITS) {
+                    break;
+                }
                 sb.append("\n--- ").append(h.id()).append(" ").append(h.title()).append(" ---\n");
                 if (h.pathOnly()) {
                     sb.append("菜单路径：").append(h.menuPath()).append("（仅路径解释，不提供配置值与步骤）\n");

@@ -19,6 +19,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,9 +125,93 @@ public final class AssistantLlmClient {
                             .bodyToFlux(String.class)
                             .timeout(Duration.ofSeconds(timeoutSeconds()))
                             .map(this::extractDelta)
-                            .filter(s -> !s.isEmpty());
+                            .filter(s -> !s.isEmpty())
+                            .transform(f -> Flux.defer(() -> {
+                                final ThinkStripper stripper = new ThinkStripper();
+                                return f.concatMap(chunk -> Flux.fromIterable(stripper.feed(chunk)))
+                                        .concatWith(Flux.defer(() -> Flux.fromIterable(stripper.flush())))
+                                        .filter(s -> !s.isEmpty());
+                            }));
                 })
                 .doOnError(e -> log.warn("AI 流式补全失败，降级: {}", e.toString()));
+    }
+
+    /**
+     * 状态化内联思考段剥离器（每次流一个实例，包级可见便于单测）。
+     *
+     * <p>思考内容若走 {@code reasoning_content} 字段，{@link #extractDelta} 已天然忽略；
+     * 若上游把思考以内联 {@code <think>} 标签混在 content 里（vLLM 未开 reasoning parser
+     * 的常见形态），在此做跨 chunk 剥离——标签可能被流拆到任意字节边界，缓冲拼齐再判，
+     * 思考段整体不进回答流。</p>
+     */
+    static final class ThinkStripper {
+
+        private static final String OPEN = "<think>";
+        private static final String CLOSE = "</think>";
+
+        private final StringBuilder buf = new StringBuilder();
+        private boolean inThink;
+
+        /** 喂入一个 chunk，返回本次可下发的文本段（可能为空列表）。 */
+        List<String> feed(final String chunk) {
+            final List<String> out = new ArrayList<>(2);
+            buf.append(chunk);
+            for (;;) {
+                if (inThink) {
+                    final int end = buf.indexOf(CLOSE);
+                    if (end < 0) {
+                        // 思考段未闭合：只保留尾部 CLOSE 长度的字符，防 "</think" 被拆半截漏判
+                        if (buf.length() > CLOSE.length()) {
+                            buf.delete(0, buf.length() - CLOSE.length());
+                        }
+                        return out;
+                    }
+                    buf.delete(0, end + CLOSE.length());
+                    inThink = false;
+                    continue;
+                }
+                final int start = buf.indexOf(OPEN);
+                if (start < 0) {
+                    final int len = buf.length();
+                    // 尾部可能是 OPEN 的半截前缀，留到下一 chunk 拼齐
+                    final int cut = partialTagPrefix(buf.substring(Math.max(0, len - OPEN.length())));
+                    if (cut == 0) {
+                        out.add(buf.toString());
+                        buf.setLength(0);
+                    } else if (cut < len) {
+                        out.add(buf.substring(0, len - cut));
+                        buf.delete(0, len - cut);
+                    }
+                    // cut == len：整个缓冲都是半截标签前缀，全部留下等下一 chunk
+                    return out;
+                }
+                if (start > 0) {
+                    out.add(buf.substring(0, start));
+                }
+                buf.delete(0, start + OPEN.length());
+                inThink = true;
+            }
+        }
+
+        /** 流末冲刷：思考段外的残留缓冲（非半截标签前缀）原样下发。 */
+        List<String> flush() {
+            final String rest = buf.toString();
+            buf.setLength(0);
+            if (!inThink && !rest.isEmpty() && partialTagPrefix(rest) < rest.length()) {
+                return List.of(rest);
+            }
+            return List.of();
+        }
+
+        /** s 末尾有多少字符恰好是 OPEN 的前缀（0=无；上限 OPEN 长度）。 */
+        private static int partialTagPrefix(final String s) {
+            for (int len = Math.min(OPEN.length(), s.length()); len > 0; len--) {
+                if (s.endsWith(OPEN.substring(0, len))) {
+                    return len;
+                }
+            }
+            return 0;
+        }
     }
 
     /**

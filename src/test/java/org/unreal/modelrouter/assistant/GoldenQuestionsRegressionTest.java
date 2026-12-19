@@ -77,6 +77,14 @@ class GoldenQuestionsRegressionTest {
             {"供应商模板怎么配置", "FU-settings-model-config"},
             {"模板没有怎么办", "FU-settings-model-config"},
             {"在哪添加供应商模板", "FU-settings-model-config"},
+            // 配置键语义：改它会怎样类问句须命中键说明单元（含完整键串的问句）
+            {"把任务成本归因调整后会有什么影响", "FU-savings-keys"},
+            {"语义缓存命中上限调大会怎样", "FU-savings-keys"},
+            {"trunkline.savings.governance.kill-switch.feature 改了会怎样", "FU-savings-keys"},
+            {"AI助手每分钟调用上限是什么意思", "FU-assistant-keys"},
+            // 第九轮补：V21 基础价下沉 OSS 后的知识修订（金额口径 basicPricing、社区版配价入口）
+            {"社区版怎么配价格", "FU-providers"},
+            {"基础价在哪配", "FU-providers"},
     };
 
     @BeforeAll
