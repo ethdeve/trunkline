@@ -46,6 +46,7 @@ public final class KnowledgeRetriever {
     private static final String INDEX = KB + "index.yml";
     private static final String GLOSSARY = KB + "glossary.yml";
     private static final String GOLDEN = KB + "golden-questions.yml";
+    private static final String SYNONYMS = KB + "synonyms.yml";
 
     /**
      * 配置键形 token（如 {@code trunkline.savings.governance.kill-switch.feature}）。
@@ -81,6 +82,10 @@ public final class KnowledgeRetriever {
                     out.append(q.charAt(i));
                 }
                 start = -1;
+            } else if (i < q.length()) {
+                // 非键形字符原样保留。缺此分支会让纯中文问句被剥成空串，
+                // 2-gram 粗排形同虚设（现场召回率低的真正根因）。
+                out.append(q.charAt(i));
             }
         }
         return out.toString();
@@ -89,6 +94,10 @@ public final class KnowledgeRetriever {
     private static boolean isKeyChar(final char c) {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '*' || c == '{' || c == '}';
     }
+
+    /** 企业专属单元在 OSS 形态下的兜底文案：区别于「角色不符」，避免答非所问。 */
+    private static final String ENTERPRISE_ONLY_MESSAGE =
+            "这是企业版专属功能，当前 OSS 形态不可用，需企业版 license。";
 
     /** 关系边一跳扩展的全局上限：防止小命中集借邻居把 Prompt 再次撑大。 */
     private static final int MAX_EXPANDED = 2;
@@ -108,6 +117,11 @@ public final class KnowledgeRetriever {
     private final Map<String, UnitMeta> units = new LinkedHashMap<>();
     private final Map<String, List<String[]>> relations = new HashMap<>();
     private final Map<String, String> glossary = new LinkedHashMap<>();
+    /** P0 问句归一化：口语词 → 规范词（最长匹配优先），仅用于字面打分，不改写用户原问题。 */
+    private final Map<String, String> synonyms = new LinkedHashMap<>();
+    private final List<String> synonymKeys = new ArrayList<>();
+    /** 规范词自身集合：扫描时优先命中，防止「查看」里的「看」被二次替换成「查看看」。 */
+    private final List<String> canonicalKeys = new ArrayList<>();
     /**
      * 正文自动锚点（Markdown 标题 / 加粗术语 / 一句话结论）与黄金口语问句，按单元 ID 归集。
      * 与 UnitMeta 的显式 anchor 分开存放：显式锚点恒定高分优先，这些只作兜底召回，
@@ -154,6 +168,7 @@ public final class KnowledgeRetriever {
                 }
             }
             loadGlossary();
+            loadSynonyms();
             // T-K 根治：把黄金提问的口语问句并入对应单元/场景的运行时锚点。
             // 此前 golden-questions.yml 只被门禁脚本消费，运行时检索器不加载，
             // 导致「库里有、门禁过、用户仍问不到」。这里在索引构建期注入，
@@ -183,35 +198,124 @@ public final class KnowledgeRetriever {
         }
         final String q = question.toLowerCase(Locale.ROOT).trim();
         // 键串只走 alias 精确匹配；2-gram 粗排用剥掉键串后的文本，防泛化 bigram 引爆多命中
-        final String qForGrams = stripConfigKeyTokens(q);
+        final String qRawForGrams = stripConfigKeyTokens(q);
+        // P0 止血：原句与归一化句都打分取高——原句保精度，归一化句补同义召回。
+        // 归一化只作用于字面打分，用户原问题仍原样进 Prompt。
+        final String qNorm = normalizeForMatch(q);
+        final String qNormForGrams = normalizeForMatch(qRawForGrams);
 
-        // ① 精确锚点 + ② 2-gram 粗排
         final Map<String, Integer> scores = new LinkedHashMap<>();
         for (final UnitMeta u : units.values()) {
-            final int score = score(u, q, qForGrams);
-            if (score > 0) {
-                scores.put(u.id(), score);
+            final int raw = score(u, q, qRawForGrams);
+            final int norm = raw > 0 && qNorm.equals(q) ? raw : score(u, qNorm, qNormForGrams);
+            final int best = Math.max(raw, norm);
+            if (best > 0) {
+                scores.put(u.id(), best);
             }
         }
         // ③ 语义可选：由调用方在启用 embedding 时注入扩展命中（本层只预留钩子，不引向量库）
-        final boolean hit = !scores.isEmpty();
+        final List<String> ranked = scores.entrySet().stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .map(Map.Entry::getKey)
+                .limit(MAX_VISIBLE_HITS)
+                .toList();
+        return assemble(ranked, actorRole, globalAdmin, enterprise, !scores.isEmpty());
+    }
 
+    /**
+     * P1 意图路由专用：按 LLM 选出的单元 ID 直接组装检索结果，复用完全相同的角色/形态过滤。
+     * 未登记 ID 静默忽略；无有效 ID 返回空结果，绝不把越界正文带进 Prompt。
+     * allowedRefs 仍由本方法产出，Guardrail 的引用校验口径不变。
+     */
+    public RetrievalResult retrieveByIds(final List<String> ids, final String actorRole,
+                                         final boolean globalAdmin, final boolean enterprise) {
+        if (ids == null || ids.isEmpty()) {
+            return RetrievalResult.empty();
+        }
+        final List<String> valid = ids.stream()
+                .filter(units::containsKey)
+                .limit(MAX_VISIBLE_HITS)
+                .toList();
+        return assemble(valid, actorRole, globalAdmin, enterprise, !valid.isEmpty());
+    }
+
+    /**
+     * LLM 意图路由的候选清单：只给当前角色/形态可见的单元，从源头杜绝越界引用。
+     * 条目带标题与菜单路径，LLM 仅做「问句 → 单元 ID」的受限分类，不生成内容。
+     */
+    public List<CatalogEntry> catalog(final String actorRole, final boolean globalAdmin,
+                                      final boolean enterprise) {
+        final List<CatalogEntry> out = new ArrayList<>();
+        for (final UnitMeta u : units.values()) {
+            if (checkVisibility(u, actorRole, globalAdmin, enterprise) == Visibility.VISIBLE) {
+                out.add(new CatalogEntry(u.id(), u.title(), u.menuPath()));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * 未命中兜底：按问句字符与单元标题/菜单/锚点的重合度，推荐最相关的可见功能。
+     * 让「换个说法」变成「你是不是想问 X（菜单路径）」，用户总能落地到具体页面。
+     */
+    public List<CatalogEntry> suggest(final String question, final String actorRole,
+                                      final boolean globalAdmin, final boolean enterprise) {
+        if (question == null || question.isBlank()) {
+            return List.of();
+        }
+        final Set<Character> qChars = new HashSet<>();
+        for (int i = 0; i < question.length(); i++) {
+            final char c = question.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                qChars.add(Character.toLowerCase(c));
+            }
+        }
+        final List<Map.Entry<CatalogEntry, Integer>> scored = new ArrayList<>();
+        for (final CatalogEntry e : catalog(actorRole, globalAdmin, enterprise)) {
+            final UnitMeta u = units.get(e.id());
+            final String text = (e.title() + " " + e.menuPath() + " "
+                    + String.join(" ", u == null ? List.of() : u.allAnchors()))
+                    .toLowerCase(Locale.ROOT);
+            int overlap = 0;
+            for (final char c : qChars) {
+                if (text.indexOf(c) >= 0) {
+                    overlap++;
+                }
+            }
+            if (overlap > 0) {
+                scored.add(Map.entry(e, overlap));
+            }
+        }
+        return scored.stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(5)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    /** 从 ranked ID 列表组装完整检索结果；retrieve 与 retrieveByIds 共用，过滤口径唯一。 */
+    private RetrievalResult assemble(final List<String> ranked, final String actorRole,
+                                     final boolean globalAdmin, final boolean enterprise,
+                                     final boolean hit) {
         final List<KnowledgeHit> visible = new ArrayList<>();
         final List<String> filteredIds = new ArrayList<>();
         final List<String> filteredMessages = new ArrayList<>();
         final Set<String> allowedRefs = new HashSet<>();
         final Set<String> involvedTerms = new HashSet<>();
 
-        final List<String> ranked = scores.entrySet().stream()
-                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
-                .map(Map.Entry::getKey)
-                .limit(MAX_VISIBLE_HITS)
-                .toList();
+        // 主格优先：最高分命中若被形态/角色过滤，低分可见单元不进 prompt。
+        // 否则 LLM 会拿旁支知识含糊掉用户真正问的越界功能（现场缺陷：「租户怎么添加」答「不确定」），
+        // 反过来也不能让旁支越界盖掉正确回答（「日志在哪看」须正常答审计合规）。
+        final boolean topFiltered = !ranked.isEmpty()
+                && checkVisibility(units.get(ranked.get(0)), actorRole, globalAdmin, enterprise) == Visibility.FILTERED;
 
         for (final String id : ranked) {
             final UnitMeta u = units.get(id);
             final Visibility v = checkVisibility(u, actorRole, globalAdmin, enterprise);
             if (v == Visibility.VISIBLE) {
+                if (topFiltered) {
+                    continue;
+                }
                 visible.add(toHit(u, false));
                 allowedRefs.add(u.id());
                 collectTerms(u.body(), involvedTerms);
@@ -220,7 +324,11 @@ public final class KnowledgeRetriever {
                 allowedRefs.add(u.id());
             } else {
                 filteredIds.add(u.id());
-                if (u.denyMessage() != null && !u.denyMessage().isBlank()) {
+                // 形态过滤优先于角色过滤：OSS 下问企业专属功能，应说「企业版专属」，
+                // 不能拿「角色不符」兜底糊弄（现场缺陷：admin 问「多租户怎么建」答非所问）。
+                if (u.enterpriseOnly() && !enterprise) {
+                    filteredMessages.add(ENTERPRISE_ONLY_MESSAGE);
+                } else if (u.denyMessage() != null && !u.denyMessage().isBlank()) {
                     filteredMessages.add(u.denyMessage());
                 }
             }
@@ -228,7 +336,7 @@ public final class KnowledgeRetriever {
 
         // 关系边一跳扩展（仅追加可见邻居，不绕过过滤；全局限 MAX_EXPANDED 个防 Prompt 膨胀）
         final List<String> expanded = new ArrayList<>();
-        for (final String id : ranked) {
+        for (final String id : topFiltered ? List.<String>of() : ranked) {
             if (!allowedRefs.contains(id) || expanded.size() >= MAX_EXPANDED) {
                 continue; // 越界主格不得借关系边扩展；扩展配额用满即止
             }
@@ -297,9 +405,10 @@ public final class KnowledgeRetriever {
     /** 显式锚点精确（高分）+ 正文自动锚点/黄金问句精确（中分）+ 2-gram 重合（低分）。与门禁脚本字面兜底同口径。 */
     private int score(final UnitMeta u, final String q, final String qForGrams) {
         int best = 0;
-        // ① 显式锚点（aliases/symptoms/english/asks/title）：最高档，保持既有优先级
+        // ① 显式锚点（aliases/symptoms/english/asks/title）：最高档，保持既有优先级。
+        //    锚点与问句必须走「同一」归一化，否则「开租户」与「租户怎么添加」仍对不上。
         for (final String alias : u.aliases()) {
-            final String a = alias.toLowerCase(Locale.ROOT);
+            final String a = normalizeForMatch(alias.toLowerCase(Locale.ROOT));
             if (q.contains(a)) {
                 best = Math.max(best, 100 + a.length());
             }
@@ -309,7 +418,7 @@ public final class KnowledgeRetriever {
         }
         // ② 正文自动锚点 + 黄金口语问句：中档兜底，解决「库里有正文、锚点没登记」的漏召回
         for (final String auto : autoAnchors.getOrDefault(u.id(), List.of())) {
-            final String a = auto.toLowerCase(Locale.ROOT);
+            final String a = normalizeForMatch(auto.toLowerCase(Locale.ROOT));
             if (a.length() >= 2 && q.contains(a)) {
                 best = Math.max(best, AUTO_ANCHOR_BASE + a.length());
             }
@@ -322,15 +431,24 @@ public final class KnowledgeRetriever {
         final Set<String> qGrams = grams(qForGrams);
         final List<String> allAnchors = new ArrayList<>(u.allAnchors());
         allAnchors.addAll(autoAnchors.getOrDefault(u.id(), List.of()));
-        int overlap = 0;
+        double bestRatio = 0;
         for (final String anchor : allAnchors) {
-            final Set<String> aGrams = grams(anchor.toLowerCase(Locale.ROOT));
+            final Set<String> aGrams = grams(normalizeForMatch(anchor.toLowerCase(Locale.ROOT)));
+            if (aGrams.isEmpty()) {
+                continue;
+            }
             final Set<String> intersection = new HashSet<>(qGrams);
             intersection.retainAll(aGrams);
-            overlap = Math.max(overlap, intersection.size());
+            if (intersection.size() < 2) {
+                continue;
+            }
+            // 短锚点完全命中优先于长锚点蹭到通用 gram（「怎么」「添加」）。
+            // 绝对重合数会让长锚点垄断 Top5，把真正目标挤出去。
+            final double ratio = (double) intersection.size() / Math.min(qGrams.size(), aGrams.size());
+            bestRatio = Math.max(bestRatio, ratio);
         }
-        // 门禁口径：2-gram 重合对数 ≥2 才计命中
-        return overlap >= 2 ? overlap : 0;
+        // 2-gram 档固定落在 10~40，低于正文自动锚点 50、显式锚点 100+，保持原有优先级
+        return bestRatio > 0 ? (int) (10 + bestRatio * 30) : 0;
     }
 
     private static Set<String> grams(final String s) {
@@ -383,8 +501,11 @@ public final class KnowledgeRetriever {
         final boolean enterpriseOnly = extractField(body, "适用版本").contains("企业版");
         // T-K 根治：从正文抽取标题/加粗术语/一句话结论作为兜底锚点（不依赖人工在 index.yml 补 alias）。
         autoAnchors.computeIfAbsent(id, k -> new ArrayList<>()).addAll(extractBodyAnchors(body));
+        // 「角色不符口径」行已被 extractField 抽成 denyMessage 单独用于越权兜底，
+        // 若留在正文里会被 LLM 当成答案照抄（现场缺陷：平台超管问「多租户怎么建」，
+        // AI 原样念出「提问者不是平台超管时…回答：…」整条规则）。此处剥离，只喂知识正文。
         return new UnitMeta(id, title, menuPath, roles, scope, denyPolicy,
-                denyMessage, body, aliases, anchorsAll, enterpriseOnly);
+                denyMessage, stripRoleRuleLines(body), aliases, anchorsAll, enterpriseOnly);
     }
 
     /**
@@ -414,7 +535,7 @@ public final class KnowledgeRetriever {
         });
         autoAnchors.computeIfAbsent(id, k -> new ArrayList<>()).addAll(extractBodyAnchors(body));
         return new UnitMeta(id, title, "", List.of("public"), null, "none", "",
-                body, aliases, aliases, allEnterprise);
+                stripRoleRuleLines(body), aliases, aliases, allEnterprise);
     }
 
     /**
@@ -519,6 +640,78 @@ public final class KnowledgeRetriever {
         }
     }
 
+    /** P0：加载问句归一化词典，按词长降序排列保证「开通」先于「开」被替换。 */
+    private void loadSynonyms() {
+        try {
+            final Map<String, Object> y = loadYaml(SYNONYMS);
+            final Object groupsObj = y.get("groups");
+            if (!(groupsObj instanceof List<?> groups)) {
+                return;
+            }
+            for (final Object o : groups) {
+                if (!(o instanceof Map<?, ?> m)) {
+                    continue;
+                }
+                final String canonical = str(m.get("canonical"));
+                if (canonical == null || canonical.isBlank()) {
+                    continue;
+                }
+                for (final String w : strList(m.get("words"))) {
+                    if (w.isBlank() || w.equals(canonical)) {
+                        continue;
+                    }
+                    synonyms.put(w.toLowerCase(Locale.ROOT), canonical.toLowerCase(Locale.ROOT));
+                }
+            }
+            synonymKeys.addAll(synonyms.keySet());
+            synonymKeys.sort((a, b) -> Integer.compare(b.length(), a.length()));
+            canonicalKeys.addAll(new LinkedHashSet<>(synonyms.values()));
+            canonicalKeys.sort((a, b) -> Integer.compare(b.length(), a.length()));
+            log.info("问句同义词加载完成：{} 条，规范词 {} 个", synonyms.size(), canonicalKeys.size());
+        } catch (final Exception e) {
+            log.warn("同义词词典加载失败，仅用原始问句召回: {}", e.toString());
+        }
+    }
+
+    /**
+     * 单次左→右扫描归一化（包级可见便于单测）：规范词优先整段保留，其余按最长匹配替换。
+     * 不能反复 replace——规范词本身含同义词字符（「查看」含「看」）会被二次替换成「查看看」。
+     * 只用于字面打分，不改写喂给 LLM 的正文/原问题。
+     */
+    public String normalizeForMatch(final String s) {
+        if (s == null || s.isEmpty() || synonymKeys.isEmpty()) {
+            return s;
+        }
+        final StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (i < s.length()) {
+            boolean matched = false;
+            for (final String c : canonicalKeys) {
+                if (s.startsWith(c, i)) {
+                    out.append(c);
+                    i += c.length();
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                for (final String w : synonymKeys) {
+                    if (s.startsWith(w, i)) {
+                        out.append(synonyms.get(w));
+                        i += w.length();
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched) {
+                out.append(s.charAt(i));
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
     private void loadGlossary() {
         try {
             final Map<String, Object> g = loadYaml(GLOSSARY);
@@ -568,17 +761,56 @@ public final class KnowledgeRetriever {
         }
     }
 
+    /**
+     * 剥离正文里「角色不符口径」这类元规则行——它已被 {@link #extractField} 抽成 denyMessage
+     * 单独用于越权兜底，再留在正文里会被 LLM 当作答案照抄（把条件规则念成回答）。
+     * 只按行匹配含该字段标记的行，不碰正常知识正文；空正文原样返回。
+     */
+    private static String stripRoleRuleLines(final String body) {
+        if (body == null || body.isBlank()) {
+            return body;
+        }
+        final StringBuilder out = new StringBuilder(body.length());
+        for (final String line : body.split("\\R", -1)) {
+            if (line.contains("角色不符口径")) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append('\n');
+            }
+            out.append(line);
+        }
+        return out.toString();
+    }
+
     /** 从单元正文的 Markdown 表格抽取某字段的「值」列。 */
     private static String extractField(final String body, final String field) {
         for (final String line : body.split("\\R")) {
             if (line.contains("|") && line.contains(field)) {
                 final String[] cells = line.split("\\|");
                 if (cells.length >= 3) {
-                    return cells[2].trim().replace("**", "");
+                    final String raw = cells[2].trim().replace("**", "");
+                    // 「角色不符口径」列写的是完整条件规则句（含「提问者…不得给出…；回答：「…」」），
+                    // 越权兜底只应输出「回答：」后的纯答复，否则把内部规则原文暴露给用户（现场缺陷）。
+                    if ("角色不符口径".equals(field)) {
+                        return extractDenyAnswer(raw);
+                    }
+                    return raw;
                 }
             }
         }
         return "";
+    }
+
+    /** 从「…；回答：「给用户的答复」。」中只取引号内答复；无该结构时原样返回。 */
+    private static String extractDenyAnswer(final String raw) {
+        final int open = raw.indexOf("回答：「");
+        if (open < 0) {
+            return raw;
+        }
+        final int from = open + "回答：「".length();
+        final int close = raw.indexOf("」", from);
+        return close > from ? raw.substring(from, close).trim() : raw;
     }
 
     private static String str(final Object o) {
@@ -595,5 +827,9 @@ public final class KnowledgeRetriever {
     private record UnitMeta(String id, String title, String menuPath, List<String> roles,
                             String scope, String denyPolicy, String denyMessage, String body,
                             List<String> aliases, List<String> allAnchors, boolean enterpriseOnly) {
+    }
+
+    /** 意图路由/兜底推荐用的功能目录条目，只含可安全展示的元信息。 */
+    public record CatalogEntry(String id, String title, String menuPath) {
     }
 }

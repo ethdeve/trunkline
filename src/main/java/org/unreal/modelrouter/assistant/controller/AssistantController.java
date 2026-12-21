@@ -30,6 +30,7 @@ import org.unreal.modelrouter.assistant.ratelimit.AssistantRateLimiter;
 import org.unreal.modelrouter.auth.security.audit.SecurityAuditService;
 import org.unreal.modelrouter.auth.security.model.JwtPrincipal;
 import org.unreal.modelrouter.auth.security.model.SecurityAuditEvent;
+import org.unreal.modelrouter.auth.security.util.RoleScopeParser;
 import org.unreal.modelrouter.common.controller.response.RouterResponse;
 import org.unreal.modelrouter.common.exception.ApiException;
 import org.unreal.modelrouter.router.capability.ProfileAdminView;
@@ -398,6 +399,20 @@ public final class AssistantController {
 
     // ===== 内部：从已鉴权 principal 生成 actor（客户端伪造头无效）=====
 
+    /**
+     * 平台超管判定（与 FixedRoleAuthorizationManager.isPlatformAdmin 同口径，包级可见便于单测）。
+     * 旧写法 {@code p.hasRole("PLATFORM_ADMIN")} 是社区版从不签发的预留角色，真超管恒被判 false，
+     * 命中平台超管专属单元时误走越权兜底（现场缺陷：admin 问「多租户怎么建」被当成非超管）。
+     */
+    static boolean isGlobalAdmin(final JwtPrincipal p, final boolean flatAdmin) {
+        if (p == null) {
+            return false;
+        }
+        return !p.hasTenantRoles()
+                ? flatAdmin
+                : RoleScopeParser.fromList(p.getTenantRoles()).globalRoles().contains("ADMIN");
+    }
+
     private Actor actor(final Authentication auth) {
         // WebFlux 下 SecurityContextHolder 静态上下文不可靠（Reactor×ThreadLocal），由端点注入 Authentication
         if (auth == null) {
@@ -415,7 +430,7 @@ public final class AssistantController {
                 || p.hasRole("operator") || p.hasRole("OPERATOR");
         final boolean auditor = p.hasRole("auditor") || p.hasRole("AUDITOR");
         final String role = admin ? "admin" : (ops ? "ops" : (auditor ? "auditor" : "user"));
-        return new Actor(id, role, admin && p.hasRole("PLATFORM_ADMIN"), false);
+        return new Actor(id, role, isGlobalAdmin(p, admin), false);
     }
 
     private record Actor(String id, String role, boolean globalAdmin, boolean enterprise) {

@@ -14,8 +14,10 @@ import org.unreal.modelrouter.assistant.config.AssistantConfigService;
 import org.unreal.modelrouter.assistant.core.AssistantOrchestrator.StreamEvent;
 import org.unreal.modelrouter.assistant.guardrail.AssistantGuardrail;
 import org.unreal.modelrouter.assistant.llm.AssistantLlmClient;
+import org.unreal.modelrouter.assistant.llm.AssistantLlmClient.Completion;
 import org.unreal.modelrouter.assistant.retrieval.KnowledgeHit;
 import org.unreal.modelrouter.assistant.retrieval.KnowledgeRetriever;
+import org.unreal.modelrouter.assistant.retrieval.KnowledgeRetriever.CatalogEntry;
 import org.unreal.modelrouter.assistant.retrieval.RetrievalResult;
 import org.unreal.modelrouter.savings.config.SavingsConfigService;
 import org.unreal.modelrouter.auth.sanitization.SanitizationService;
@@ -34,6 +36,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -140,5 +144,107 @@ class AssistantOrchestratorStreamTest {
     @DisplayName("qa-max-output-tokens 默认 4000：给推理模型思考后的正文留预算")
     void qaMaxTokensDefault() {
         assertEquals("4000", AssistantConfigKeys.QA_MAX_OUTPUT_TOKENS.defaultValue());
+    }
+
+    @Test
+    @DisplayName("字面命中短路：不得触发 LLM 意图路由（零额外延迟）")
+    void literalHitSkipsRoute() {
+        when(retriever.retrieve(anyString(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(retrievalWithHits());
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.stream(any(), anyInt(), anyString())).thenReturn(Flux.just("基于知识库的回答。"));
+
+        orchestrator.stream("最低省钱比例调大会怎样", "config-qa", "admin", "admin", true, true)
+                .collectList().block(java.time.Duration.ofSeconds(5));
+
+        verify(llm, never()).complete(any(), anyInt(), anyString());
+    }
+
+    @Test
+    @DisplayName("未命中触发 LLM 意图路由：从功能清单选 ID 后生成回答")
+    void routeOnLiteralMiss() {
+        when(retriever.retrieve(anyString(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(RetrievalResult.empty());
+        when(llm.isAvailable()).thenReturn(true);
+        when(retriever.catalog(anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(List.of(new CatalogEntry("FU-settings-tenants", "租户管理", "系统 → 租户管理")));
+        when(retriever.unitIds()).thenReturn(Set.of("FU-settings-tenants"));
+        when(llm.complete(any(), anyInt(), anyString()))
+                .thenReturn(Mono.just(new Completion("[\"FU-settings-tenants\"]", 12)));
+        when(retriever.retrieveByIds(any(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(retrievalWithHits());
+        when(llm.stream(any(), anyInt(), anyString())).thenReturn(Flux.just("路由后基于知识库的回答。"));
+
+        final List<StreamEvent> frames = orchestrator
+                .stream("租户怎么添加", "config-qa", "admin", "admin", true, true)
+                .collectList().block(java.time.Duration.ofSeconds(5));
+
+        verify(retriever).retrieveByIds(any(), anyString(), anyBoolean(), anyBoolean());
+        assertEquals("路由后基于知识库的回答。", frames.get(0).text());
+    }
+
+    @Test
+    @DisplayName("意图路由输出幻觉 ID：白名单校验后忽略，不污染检索")
+    void routeHallucinatedIdsIgnored() {
+        when(retriever.retrieve(anyString(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(RetrievalResult.empty());
+        when(llm.isAvailable()).thenReturn(true);
+        when(retriever.catalog(anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(List.of(new CatalogEntry("FU-settings-tenants", "租户管理", "系统 → 租户管理")));
+        when(retriever.unitIds()).thenReturn(Set.of("FU-settings-tenants"));
+        when(llm.complete(any(), anyInt(), anyString()))
+                .thenReturn(Mono.just(new Completion("[\"FU-does-not-exist\"]", 8)));
+        when(retriever.suggest(anyString(), anyString(), anyBoolean(), anyBoolean())).thenReturn(List.of());
+
+        final List<StreamEvent> frames = orchestrator
+                .stream("租户怎么添加", "config-qa", "admin", "admin", true, true)
+                .collectList().block(java.time.Duration.ofSeconds(5));
+
+        verify(retriever, never()).retrieveByIds(any(), anyString(), anyBoolean(), anyBoolean());
+        assertTrue(frames.get(0).text().contains("知识库未覆盖"));
+    }
+
+    @Test
+    @DisplayName("兜底清单：未命中给出候选功能名与菜单路径，不再甩「换个说法」")
+    void noHitOffersCandidateMenu() {
+        when(retriever.retrieve(anyString(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(RetrievalResult.empty());
+        when(retriever.suggest(anyString(), anyString(), anyBoolean(), anyBoolean()))
+                .thenReturn(List.of(new CatalogEntry("FU-settings-tenants", "租户管理", "系统 → 租户管理")));
+
+        final List<StreamEvent> frames = orchestrator
+                .stream("租户怎么添加", "config-qa", "admin", "admin", true, true)
+                .collectList().block(java.time.Duration.ofSeconds(5));
+
+        assertTrue(frames.get(0).text().contains("租户管理"));
+        assertTrue(frames.get(0).text().contains("系统 → 租户管理"));
+        assertTrue(frames.get(0).text().contains("你可能想找"));
+    }
+
+    @Test
+    @DisplayName("越界主格（旁支已剪枝）走形态/角色口径，不降级成未覆盖")
+    void filteredOnlyGoesDenied() {
+        final RetrievalResult filtered = new RetrievalResult(List.of(),
+                List.of("FU-settings-tenants"),
+                List.of("这是企业版专属功能，当前 OSS 形态不可用，需企业版 license。"),
+                Set.of(), List.of(), List.of(), false);
+        when(retriever.retrieve(anyString(), anyString(), anyBoolean(), anyBoolean())).thenReturn(filtered);
+
+        final List<StreamEvent> frames = orchestrator
+                .stream("租户怎么添加", "config-qa", "admin", "admin", true, false)
+                .collectList().block(java.time.Duration.ofSeconds(5));
+
+        assertEquals(2, frames.size());
+        assertTrue(frames.get(0).text().contains("企业版专属"),
+                "越界主格须给形态口径，实际：" + frames.get(0).text());
+    }
+
+    @Test
+    @DisplayName("受限 ID 解析：只认白名单内单元，最多采信 3 个")
+    void extractUnitIdsHonorsWhitelist() {
+        final List<String> ids = AssistantOrchestrator.extractUnitIds(
+                "[\"FU-a\",\"FU-b\",\"FU-c\",\"FU-d\",\"FU-evil\"]",
+                Set.of("FU-a", "FU-b", "FU-c", "FU-d"));
+        assertEquals(List.of("FU-a", "FU-b", "FU-c"), ids);
     }
 }

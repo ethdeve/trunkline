@@ -13,6 +13,7 @@ import org.unreal.modelrouter.assistant.guardrail.AssistantGuardrail;
 import org.unreal.modelrouter.assistant.llm.AssistantLlmClient;
 import org.unreal.modelrouter.assistant.retrieval.KnowledgeHit;
 import org.unreal.modelrouter.assistant.retrieval.KnowledgeRetriever;
+import org.unreal.modelrouter.assistant.retrieval.KnowledgeRetriever.CatalogEntry;
 import org.unreal.modelrouter.assistant.retrieval.RetrievalResult;
 import org.unreal.modelrouter.auth.sanitization.SanitizationService;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
@@ -21,8 +22,12 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AI 助手编排层（方案 §3.1 / §4 T-A1 / T-A6）——只读问答与解释。
@@ -47,6 +52,13 @@ public final class AssistantOrchestrator {
 
     /** 进入 Prompt 的知识单元数硬上限：每个单元正文数千字符，超量 Prompt 直接拖垮首字延迟。 */
     private static final int MAX_PROMPT_UNITS = 5;
+
+    /** P1 意图路由：LLM 只输出 1-3 个单元 ID，200 token 足够，避免路由本身拖慢首字。 */
+    private static final int ROUTE_MAX_TOKENS = 200;
+    /** 意图路由最多采信 3 个单元，防止一次问句把整个知识库塞进 Prompt。 */
+    private static final int ROUTE_MAX_IDS = 3;
+    /** 受限输出：只认 FU-/SC- 形态的单元 ID，解析后还要过检索器 unitIds 白名单校验。 */
+    private static final Pattern UNIT_ID = Pattern.compile("\\b(FU-[a-zA-Z0-9_-]+|SC-[a-zA-Z0-9_-]+)\\b");
 
     private final KnowledgeRetriever retriever;
     private final AssistantLlmClient llm;
@@ -85,26 +97,29 @@ public final class AssistantOrchestrator {
     public Mono<Answer> answer(final String question, final String taskType, final String actorId,
                                final String role, final boolean globalAdmin, final boolean enterprise) {
         final long start = System.currentTimeMillis();
-        final RetrievalResult retrieval = retriever.retrieve(question, role, globalAdmin, enterprise);
-
-        // 命中但被角色/作用域/形态过滤 ≠ 未覆盖：走不同兜底文案
-        if (!retrieval.visibleHits().isEmpty()) {
-            return buildPrompt(question, taskType, retrieval)
-                    .flatMap(prompt -> sanitization.sanitizeForStorage(prompt, "assistant-prompt"))
-                    .flatMap(prompt -> llm.complete(messages(prompt), maxTokens(taskType), actorId)
-                            .map(c -> verifyAndWrap(c.text(), c.totalTokens(), retrieval, actorId, taskType, start))
-                            .onErrorResume(e -> Mono.just(degrade(e, actorId, taskType, start))))
-                    .onErrorResume(e -> Mono.just(degrade(e, actorId, taskType, start)));
-        }
-        if (!retrieval.filteredIds().isEmpty()) {
-            final String msg = retrieval.filteredMessages().isEmpty()
-                    ? "该功能点你当前角色无权查看；如需办理请联系对应管理员或平台运维。"
-                    : String.join(" ", retrieval.filteredMessages());
-            return Mono.just(audited(Answer.denied(msg), actorId, taskType,
-                    AssistantAuditService.OUTCOME_NO_HIT, start));
-        }
-        return Mono.just(audited(Answer.noHit(FALLBACK_NO_HIT), actorId, taskType,
-                AssistantAuditService.OUTCOME_NO_HIT, start));
+        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId)
+                .flatMap(retrieval -> {
+                    // 越界主格（检索层已剪掉旁支可见命中）须明确告知形态/角色口径，
+                    // 不能降级成通用「未覆盖」；旁支越界不影响正常回答。
+                    if (retrieval.visibleHits().isEmpty() && !retrieval.filteredIds().isEmpty()) {
+                        final String msg = retrieval.filteredMessages().isEmpty()
+                                ? "该功能点你当前角色无权查看；如需办理请联系对应管理员或平台运维。"
+                                : String.join(" ", retrieval.filteredMessages().stream().distinct().toList());
+                        return Mono.just(audited(Answer.denied(msg), actorId, taskType,
+                                AssistantAuditService.OUTCOME_NO_HIT, start));
+                    }
+                    if (!retrieval.visibleHits().isEmpty()) {
+                        return buildPrompt(question, taskType, retrieval)
+                                .flatMap(prompt -> sanitization.sanitizeForStorage(prompt, "assistant-prompt"))
+                                .flatMap(prompt -> llm.complete(messages(prompt), maxTokens(taskType), actorId)
+                                        .map(c -> verifyAndWrap(c.text(), c.totalTokens(), retrieval,
+                                                actorId, taskType, start))
+                                        .onErrorResume(e -> Mono.just(degrade(e, actorId, taskType, start))))
+                                .onErrorResume(e -> Mono.just(degrade(e, actorId, taskType, start)));
+                    }
+                    return Mono.just(audited(Answer.noHit(noHitText(question, role, globalAdmin, enterprise)),
+                            actorId, taskType, AssistantAuditService.OUTCOME_NO_HIT, start));
+                });
     }
 
     /**
@@ -116,11 +131,26 @@ public final class AssistantOrchestrator {
     public Flux<StreamEvent> stream(final String question, final String taskType, final String actorId,
                                     final String role, final boolean globalAdmin, final boolean enterprise) {
         final long start = System.currentTimeMillis();
-        final RetrievalResult retrieval = retriever.retrieve(question, role, globalAdmin, enterprise);
+        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId)
+                .flatMapMany(r -> doStream(question, taskType, actorId, role, globalAdmin, enterprise, r, start));
+    }
+
+    /** 拿到（字面或意图路由）检索结果后的实际流式生成，原 stream 主体原样保留于此。 */
+    private Flux<StreamEvent> doStream(final String question, final String taskType, final String actorId,
+                                       final String role, final boolean globalAdmin, final boolean enterprise,
+                                       final RetrievalResult retrieval, final long start) {
+        // 越界主格（检索层已剪掉旁支可见命中）须明确告知口径；旁支越界不影响正常回答
+        if (retrieval.visibleHits().isEmpty() && !retrieval.filteredIds().isEmpty()) {
+            final String msg = retrieval.filteredMessages().isEmpty()
+                    ? "你当前角色无权查看该功能点。"
+                    : String.join(" ", retrieval.filteredMessages().stream().distinct().toList());
+            audit.record(actorId, AssistantAuditService.ACTION_QA, taskType, null, 0,
+                    System.currentTimeMillis() - start, false, AssistantAuditService.OUTCOME_NO_HIT,
+                    List.of(), List.of(), question).subscribe();
+            return Flux.just(StreamEvent.chunk(msg), StreamEvent.meta(List.of(), List.of(), false));
+        }
         if (retrieval.visibleHits().isEmpty()) {
-            final String msg = retrieval.filteredIds().isEmpty() ? FALLBACK_NO_HIT
-                    : (retrieval.filteredMessages().isEmpty() ? "你当前角色无权查看该功能点。"
-                       : String.join(" ", retrieval.filteredMessages()));
+            final String msg = noHitText(question, role, globalAdmin, enterprise);
             audit.record(actorId, AssistantAuditService.ACTION_QA, taskType, null, 0,
                     System.currentTimeMillis() - start, false, AssistantAuditService.OUTCOME_NO_HIT,
                     List.of(), List.of(), question).subscribe();
@@ -180,12 +210,95 @@ public final class AssistantOrchestrator {
 
     // ===== 内部 =====
 
+    /**
+     * P1 检索决策：字面命中直接返回（零额外延迟）；仅当真未命中且 LLM 就绪，
+     * 才让 LLM 从「当前角色可见的功能清单」里选 1-3 个单元 ID，再走同一套过滤链组装。
+     * 任何环节失败都回落到字面结果，绝不阻塞问答。
+     */
+    private Mono<RetrievalResult> resolveRetrieval(final String question, final String role,
+            final boolean globalAdmin, final boolean enterprise, final String actorId) {
+        final RetrievalResult literal = retriever.retrieve(question, role, globalAdmin, enterprise);
+        // 短路：已命中（含越界命中）不走 LLM，绝大多数问答零额外调用
+        if (!literal.visibleHits().isEmpty() || !literal.filteredIds().isEmpty()) {
+            return Mono.just(literal);
+        }
+        if (!llm.isAvailable()) {
+            return Mono.just(literal);
+        }
+        final List<CatalogEntry> catalog = retriever.catalog(role, globalAdmin, enterprise);
+        if (catalog == null || catalog.isEmpty()) {
+            return Mono.just(literal);
+        }
+        final String routePrompt = buildRoutePrompt(question, catalog);
+        return sanitization.sanitizeForStorage(routePrompt, "assistant-prompt")
+                .flatMap(prompt -> llm.complete(messages(prompt), ROUTE_MAX_TOKENS, actorId))
+                .map(c -> {
+                    final List<String> ids = extractUnitIds(c.text(), retriever.unitIds());
+                    if (ids.isEmpty()) {
+                        return literal;
+                    }
+                    final RetrievalResult routed = retriever.retrieveByIds(ids, role, globalAdmin, enterprise);
+                    // 路由选出的单元若全被形态/角色过滤，宁可保留越界信息走「无权查看」，
+                    // 也不伪装成「未覆盖」——用户问的确是那个功能。
+                    return routed.visibleHits().isEmpty() && routed.filteredIds().isEmpty() ? literal : routed;
+                })
+                .doOnError(e -> log.warn("LLM 意图路由失败，沿用字面兜底: {}", e.toString()))
+                .onErrorReturn(literal);
+    }
+
+    /** 受限分类 Prompt：清单只含可见单元，输出只认 JSON 数组，杜绝自由发挥。 */
+    private static String buildRoutePrompt(final String question, final List<CatalogEntry> catalog) {
+        final StringBuilder sb = new StringBuilder();
+        sb.append("你是 Trunkline 管理助手的意图分类器。从功能清单里选出最匹配用户问题的 1-3 个 ID。\n");
+        sb.append("严格只输出 JSON 数组，如 [\"FU-xxx\",\"SC-yyy\"]；不要解释、不要输出清单外的 ID；无匹配输出 []。\n");
+        sb.append("功能清单（ID | 名称 | 菜单路径）：\n");
+        for (final CatalogEntry e : catalog) {
+            sb.append(e.id()).append(" | ").append(e.title()).append(" | ").append(e.menuPath()).append("\n");
+        }
+        sb.append("用户问题：").append(question).append("\n");
+        return sb.toString();
+    }
+
+    /** 从 LLM 输出抽单元 ID；必须命中检索器登记全集，最多采信 3 个（包级可见便于单测）。 */
+    static List<String> extractUnitIds(final String text, final Set<String> known) {
+        if (text == null || text.isBlank() || known == null || known.isEmpty()) {
+            return List.of();
+        }
+        final Matcher m = UNIT_ID.matcher(text);
+        final Set<String> ids = new LinkedHashSet<>();
+        while (m.find() && ids.size() < ROUTE_MAX_IDS) {
+            final String id = m.group(1);
+            if (known.contains(id)) {
+                ids.add(id);
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    /** 兜底：不让用户「换个说法」，直接给最相关的可见功能 + 菜单入口。 */
+    private String noHitText(final String question, final String role,
+                             final boolean globalAdmin, final boolean enterprise) {
+        final List<CatalogEntry> suggestions = retriever.suggest(question, role, globalAdmin, enterprise);
+        if (suggestions == null || suggestions.isEmpty()) {
+            return FALLBACK_NO_HIT;
+        }
+        final StringBuilder sb = new StringBuilder("知识库未覆盖该问题。你可能想找：\n");
+        for (final CatalogEntry e : suggestions) {
+            sb.append("- ").append(e.title()).append("（").append(e.menuPath()).append("）\n");
+        }
+        sb.append("若都不是，请到对应功能页查看。");
+        return sb.toString();
+    }
+
     private Mono<String> buildPrompt(final String question, final String taskType,
                                      final RetrievalResult retrieval) {
         return Mono.fromSupplier(() -> {
             final StringBuilder sb = new StringBuilder();
             sb.append("你是 Trunkline 管理助手。只根据下面知识回答，回答必须简短、先给人话结论。\n");
             sb.append("引用配置键用反引号裸键名，引用知识单元用 FU-/SC- ID。不确定就说不确定，禁止编造键名或路径。\n");
+            // 防御：正文残留的内部兜底/拒绝模板若被模型当成答案照抄，会答非所问且暴露规则。
+            // 不点具体字段名，避免反向诱导模型把规则本身念出来。
+            sb.append("知识正文若夹带面向特定角色的兜底文案或拒绝模板等内部规则说明，那是系统元数据，禁止照抄进回答；只回答面向用户的知识内容。\n");
             if (!retrieval.glossaryTerms().isEmpty()) {
                 sb.append("术语对照（首次出现按此解释）：").append(String.join("；", retrieval.glossaryTerms())).append("\n");
             }
