@@ -18,6 +18,7 @@ import org.unreal.modelrouter.assistant.retrieval.RetrievalResult;
 import org.unreal.modelrouter.auth.sanitization.SanitizationService;
 import org.unreal.modelrouter.savings.config.SavingsConfigKeys;
 import org.unreal.modelrouter.savings.config.SavingsConfigService;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -26,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -96,8 +98,23 @@ public final class AssistantOrchestrator {
      */
     public Mono<Answer> answer(final String question, final String taskType, final String actorId,
                                final String role, final boolean globalAdmin, final boolean enterprise) {
+        return answer(question, taskType, actorId, role, globalAdmin, enterprise, List.of());
+    }
+
+    public Mono<Answer> answer(final String question, final String taskType, final String actorId,
+                               final String role, final boolean globalAdmin, final boolean enterprise,
+                               final List<ConversationTurn> context) {
+        return answer(question, taskType, actorId, role, globalAdmin, enterprise, context, "zh");
+    }
+
+    /**
+     * 带多轮上下文的只读问答（P1 §4.5）。上下文只含问题文本 + 单元 ID，无答案正文。
+     */
+    public Mono<Answer> answer(final String question, final String taskType, final String actorId,
+                               final String role, final boolean globalAdmin, final boolean enterprise,
+                               final List<ConversationTurn> context, final String language) {
         final long start = System.currentTimeMillis();
-        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId)
+        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId, context)
                 .flatMap(retrieval -> {
                     // 越界主格（检索层已剪掉旁支可见命中）须明确告知形态/角色口径，
                     // 不能降级成通用「未覆盖」；旁支越界不影响正常回答。
@@ -109,7 +126,8 @@ public final class AssistantOrchestrator {
                                 AssistantAuditService.OUTCOME_NO_HIT, start));
                     }
                     if (!retrieval.visibleHits().isEmpty()) {
-                        return buildPrompt(question, taskType, retrieval)
+                        return buildPrompt(question, taskType, retrieval, role, globalAdmin,
+                                enterprise, language)
                                 .flatMap(prompt -> sanitization.sanitizeForStorage(prompt, "assistant-prompt"))
                                 .flatMap(prompt -> llm.complete(messages(prompt), maxTokens(taskType), actorId)
                                         .map(c -> verifyAndWrap(c.text(), c.totalTokens(), retrieval,
@@ -130,15 +148,31 @@ public final class AssistantOrchestrator {
      */
     public Flux<StreamEvent> stream(final String question, final String taskType, final String actorId,
                                     final String role, final boolean globalAdmin, final boolean enterprise) {
+        return stream(question, taskType, actorId, role, globalAdmin, enterprise, List.of());
+    }
+
+    /** 带多轮上下文的流式问答（方案 §4.5；context 只含意图 + 单元 ID，绝不传答案正文）。 */
+    public Flux<StreamEvent> stream(final String question, final String taskType, final String actorId,
+                                    final String role, final boolean globalAdmin, final boolean enterprise,
+                                    final List<ConversationTurn> context) {
+        return stream(question, taskType, actorId, role, globalAdmin, enterprise, context, "zh");
+    }
+
+    /** P2 多语言：language=zh/en，仅约束回答语言，不改变检索与权限口径。 */
+    public Flux<StreamEvent> stream(final String question, final String taskType, final String actorId,
+                                    final String role, final boolean globalAdmin, final boolean enterprise,
+                                    final List<ConversationTurn> context, final String language) {
         final long start = System.currentTimeMillis();
-        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId)
-                .flatMapMany(r -> doStream(question, taskType, actorId, role, globalAdmin, enterprise, r, start));
+        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId, context)
+                .flatMapMany(r -> doStream(question, taskType, actorId, role, globalAdmin, enterprise,
+                        r, start, language));
     }
 
     /** 拿到（字面或意图路由）检索结果后的实际流式生成，原 stream 主体原样保留于此。 */
     private Flux<StreamEvent> doStream(final String question, final String taskType, final String actorId,
                                        final String role, final boolean globalAdmin, final boolean enterprise,
-                                       final RetrievalResult retrieval, final long start) {
+                                       final RetrievalResult retrieval, final long start,
+                                       final String language) {
         // 越界主格（检索层已剪掉旁支可见命中）须明确告知口径；旁支越界不影响正常回答
         if (retrieval.visibleHits().isEmpty() && !retrieval.filteredIds().isEmpty()) {
             final String msg = retrieval.filteredMessages().isEmpty()
@@ -147,22 +181,32 @@ public final class AssistantOrchestrator {
             audit.record(actorId, AssistantAuditService.ACTION_QA, taskType, null, 0,
                     System.currentTimeMillis() - start, false, AssistantAuditService.OUTCOME_NO_HIT,
                     List.of(), List.of(), question).subscribe();
-            return Flux.just(StreamEvent.chunk(msg), StreamEvent.meta(List.of(), List.of(), false));
+            // 越界路径故意不带候选，避免推荐用户无权访问的功能；
+            // 但回传越界单元 ID 供下轮重新过滤（只传 ID，不传正文/标题）
+            return Flux.just(StreamEvent.chunk(msg),
+                    StreamEvent.meta(List.of(), List.of(), false, List.of(), List.of(), List.of(),
+                            List.of(), contextIds(retrieval)));
         }
         if (retrieval.visibleHits().isEmpty()) {
             final String msg = noHitText(question, role, globalAdmin, enterprise);
             audit.record(actorId, AssistantAuditService.ACTION_QA, taskType, null, 0,
                     System.currentTimeMillis() - start, false, AssistantAuditService.OUTCOME_NO_HIT,
                     List.of(), List.of(), question).subscribe();
-            return Flux.just(StreamEvent.chunk(msg), StreamEvent.meta(List.of(), List.of(), false));
+            return Flux.just(StreamEvent.chunk(msg),
+                    StreamEvent.meta(List.of(), List.of(), false, List.of(), List.of(), List.of(),
+                            suggestionsOf(question, role, globalAdmin, enterprise),
+                            contextIds(retrieval)));
         }
 
         final Sinks.Many<StreamEvent> sink = Sinks.many().unicast().onBackpressureBuffer();
+        final AtomicReference<Disposable> llmSub = new AtomicReference<>();
+        final long[] firstTokenAt = {-1L};
         final StringBuilder full = new StringBuilder();
         // 单个状态机贯穿整条流：半截候选才能跨 chunk 拼齐再判
         final AssistantGuardrail.StreamGuard streamGuard = guardrail.newStreamGuard(retrieval);
 
-        buildPrompt(question, taskType, retrieval)
+        llmSub.set(buildPrompt(question, taskType, retrieval, role, globalAdmin,
+                enterprise, language)
                 .flatMap(p -> sanitization.sanitizeForStorage(p, "assistant-prompt"))
                 .flatMapMany(p -> llm.stream(messages(p), maxTokens(taskType), actorId))
                 .subscribe(chunk -> {
@@ -170,6 +214,9 @@ public final class AssistantOrchestrator {
                     // chunk 级增量校验：未命中引用的片段被拦截，合法片段逐字下发
                     final String emitted = streamGuard.check(chunk);
                     if (!emitted.isEmpty()) {
+                        if (firstTokenAt[0] < 0) {
+                            firstTokenAt[0] = System.currentTimeMillis() - start;
+                        }
                         sink.tryEmitNext(StreamEvent.chunk(emitted));
                     }
                 }, e -> {
@@ -178,7 +225,7 @@ public final class AssistantOrchestrator {
                             System.currentTimeMillis() - start, false,
                             AssistantAuditService.OUTCOME_LLM_TIMEOUT, List.of(), citedIds(retrieval), question)
                             .subscribe();
-                    sink.tryEmitNext(StreamEvent.meta(List.of(), citedIds(retrieval), false));
+                    sink.tryEmitNext(citedMeta(retrieval, false));
                     sink.tryEmitComplete();
                 }, () -> {
                     // 流末冲刷：最后 chunk 若是引用候选曾被缓存等拼齐，流已结束需终局判定补发，
@@ -198,14 +245,22 @@ public final class AssistantOrchestrator {
                             llm.resolveModel(), AssistantLlmClient.estimateTokens(full.toString()),
                             System.currentTimeMillis() - start, hit,
                             AssistantAuditService.OUTCOME_SUCCESS, citedKeys(retrieval),
-                            citedIds(retrieval), question).subscribe();
+                            citedIds(retrieval), question,
+                            firstTokenAt[0] < 0 ? null : firstTokenAt[0]).subscribe();
                     if (hit) {
                         sink.tryEmitNext(StreamEvent.chunk("\n\n（部分内容未通过校验，请核对出处。）"));
                     }
-                    sink.tryEmitNext(StreamEvent.meta(citedKeys(retrieval), citedIds(retrieval), hit));
+                    sink.tryEmitNext(citedMeta(retrieval, hit));
                     sink.tryEmitComplete();
-                });
-        return sink.asFlux();
+                }));
+        // 下游（浏览器 abort）真取消时 dispose 上游 LLM 订阅，立即断连、不再生成与计费；
+        // 取消不记 CANCELLED 审计（2026-12-22 决策①）。
+        return sink.asFlux().doOnCancel(() -> {
+            final Disposable d = llmSub.get();
+            if (d != null && !d.isDisposed()) {
+                d.dispose();
+            }
+        });
     }
 
     // ===== 内部 =====
@@ -217,10 +272,32 @@ public final class AssistantOrchestrator {
      */
     private Mono<RetrievalResult> resolveRetrieval(final String question, final String role,
             final boolean globalAdmin, final boolean enterprise, final String actorId) {
+        return resolveRetrieval(question, role, globalAdmin, enterprise, actorId, List.of());
+    }
+
+    /**
+     * P1 多轮检索决策：字面命中优先（零额外延迟）→ 历史单元 ID 重新过滤 →
+     * LLM 意图路由（带最近意图）→ 字面兜底。
+     *
+     * <p><b>越权防线</b>：历史 ID 只是一个候选种子，必须重新过
+     * {@code retrieveByIds(ids, role, globalAdmin, enterprise)}——角色/形态在每一轮重新判定，
+     * OSS 用户即使上一轮命中企业版单元，这一轮也只会得到「企业版专属」口径，拿不到正文。</p>
+     */
+    private Mono<RetrievalResult> resolveRetrieval(final String question, final String role,
+            final boolean globalAdmin, final boolean enterprise, final String actorId,
+            final List<ConversationTurn> context) {
         final RetrievalResult literal = retriever.retrieve(question, role, globalAdmin, enterprise);
         // 短路：已命中（含越界命中）不走 LLM，绝大多数问答零额外调用
         if (!literal.visibleHits().isEmpty() || !literal.filteredIds().isEmpty()) {
             return Mono.just(literal);
+        }
+        // 历史单元 ID：白名单校验后重新过滤，绝不把上一轮的正文带进来
+        final List<String> historyIds = historyIds(context);
+        if (!historyIds.isEmpty()) {
+            final RetrievalResult fromHistory = retriever.retrieveByIds(historyIds, role, globalAdmin, enterprise);
+            if (!fromHistory.visibleHits().isEmpty() || !fromHistory.filteredIds().isEmpty()) {
+                return Mono.just(fromHistory);
+            }
         }
         if (!llm.isAvailable()) {
             return Mono.just(literal);
@@ -229,7 +306,7 @@ public final class AssistantOrchestrator {
         if (catalog == null || catalog.isEmpty()) {
             return Mono.just(literal);
         }
-        final String routePrompt = buildRoutePrompt(question, catalog);
+        final String routePrompt = buildRoutePrompt(question, catalog, context);
         return sanitization.sanitizeForStorage(routePrompt, "assistant-prompt")
                 .flatMap(prompt -> llm.complete(messages(prompt), ROUTE_MAX_TOKENS, actorId))
                 .map(c -> {
@@ -247,16 +324,67 @@ public final class AssistantOrchestrator {
     }
 
     /** 受限分类 Prompt：清单只含可见单元，输出只认 JSON 数组，杜绝自由发挥。 */
-    private static String buildRoutePrompt(final String question, final List<CatalogEntry> catalog) {
+    private static String buildRoutePrompt(final String question, final List<CatalogEntry> catalog,
+                                           final List<ConversationTurn> context) {
         final StringBuilder sb = new StringBuilder();
         sb.append("你是 Trunkline 管理助手的意图分类器。从功能清单里选出最匹配用户问题的 1-3 个 ID。\n");
         sb.append("严格只输出 JSON 数组，如 [\"FU-xxx\",\"SC-yyy\"]；不要解释、不要输出清单外的 ID；无匹配输出 []。\n");
+        // P1 多轮：只注入用户历史问题（意图），绝不注入历史答案正文，
+        // 否则企业版口径会被当成事实带进下一轮，绕开形态过滤。
+        if (context != null && !context.isEmpty()) {
+            final List<String> intents = context.stream()
+                    .limit(ConversationTurn.MAX_TURNS)
+                    .map(ConversationTurn::question)
+                    .filter(q -> q != null && !q.isBlank())
+                    .map(q -> q.length() > 120 ? q.substring(0, 120) : q)
+                    .toList();
+            if (!intents.isEmpty()) {
+                sb.append("追问时参考此前的问题意图（仅问题，不含答案）：")
+                        .append(String.join(" / ", intents)).append("\n");
+            }
+        }
         sb.append("功能清单（ID | 名称 | 菜单路径）：\n");
         for (final CatalogEntry e : catalog) {
             sb.append(e.id()).append(" | ").append(e.title()).append(" | ").append(e.menuPath()).append("\n");
         }
         sb.append("用户问题：").append(question).append("\n");
         return sb.toString();
+    }
+
+    /**
+     * 从最近 N 轮上下文收集单元 ID：仅取白名单内登记单元，去重、上限 3。
+     *
+     * <p>不读上下文的问题文本以外的任何字段，更不读答案——正文若参与路由，
+     * 上一轮的越权口径会被 LLM 当作既成事实复述。</p>
+     */
+    List<String> historyIds(final List<ConversationTurn> context) {
+        if (context == null || context.isEmpty()) {
+            return List.of();
+        }
+        final Set<String> known = retriever.unitIds();
+        if (known == null || known.isEmpty()) {
+            return List.of();
+        }
+        final LinkedHashSet<String> ids = new LinkedHashSet<>();
+        // 从最近一轮往前取，保证追问优先参考最新命中
+        final List<ConversationTurn> recent = context.size() <= ConversationTurn.MAX_TURNS
+                ? context
+                : context.subList(context.size() - ConversationTurn.MAX_TURNS, context.size());
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            final List<String> turnIds = recent.get(i).unitIds();
+            if (turnIds == null) {
+                continue;
+            }
+            for (final String id : turnIds) {
+                if (id != null && known.contains(id)) {
+                    ids.add(id);
+                    if (ids.size() >= ROUTE_MAX_IDS) {
+                        return List.copyOf(ids);
+                    }
+                }
+            }
+        }
+        return List.copyOf(ids);
     }
 
     /** 从 LLM 输出抽单元 ID；必须命中检索器登记全集，最多采信 3 个（包级可见便于单测）。 */
@@ -291,14 +419,26 @@ public final class AssistantOrchestrator {
     }
 
     private Mono<String> buildPrompt(final String question, final String taskType,
-                                     final RetrievalResult retrieval) {
+                                     final RetrievalResult retrieval, final String role,
+                                     final boolean globalAdmin, final boolean enterprise,
+                                     final String language) {
         return Mono.fromSupplier(() -> {
             final StringBuilder sb = new StringBuilder();
             sb.append("你是 Trunkline 管理助手。只根据下面知识回答，回答必须简短、先给人话结论。\n");
+            // P2 多语言：只约束回答语言，知识单元与配置键保留原文（裸键名不可翻译）。
+            sb.append("回答语言：").append("en".equalsIgnoreCase(language) ? "英语" : "中文")
+                    .append("；知识正文和配置键名保持原文，不要翻译键名。\n");
             sb.append("引用配置键用反引号裸键名，引用知识单元用 FU-/SC- ID。不确定就说不确定，禁止编造键名或路径。\n");
+            // P1 回答结构化：步骤用有序列表、路径用面包屑形态，前端 Markdown 渲染即获结构化版式。
+            // 只约束「表达形式」，内容仍严格来自知识正文，不诱导模型输出正文里没有的路径。
+            sb.append("涉及多个操作步骤时用有序列表（1. 2. 3.）逐条写，每条先说动作再说结果；"
+                    + "提到功能位置时写成「A → B → C」的面包屑路径，不要写没有出现在知识里的路径。\n");
             // 防御：正文残留的内部兜底/拒绝模板若被模型当成答案照抄，会答非所问且暴露规则。
             // 不点具体字段名，避免反向诱导模型把规则本身念出来。
             sb.append("知识正文若夹带面向特定角色的兜底文案或拒绝模板等内部规则说明，那是系统元数据，禁止照抄进回答；只回答面向用户的知识内容。\n");
+            // P2 个性化口径：只调详略与措辞，不扩权限、不补知识。角色/形态仍由检索层决定可见范围，
+            // 这里仅让回答更贴合提问者身份（员工给步骤、管理员给完整路径）。
+            sb.append(personalization(role, globalAdmin, enterprise));
             if (!retrieval.glossaryTerms().isEmpty()) {
                 sb.append("术语对照（首次出现按此解释）：").append(String.join("；", retrieval.glossaryTerms())).append("\n");
             }
@@ -325,6 +465,27 @@ public final class AssistantOrchestrator {
             sb.append("\n问题（").append(taskType).append("）：").append(question).append("\n");
             return sb.toString();
         });
+    }
+
+    /**
+     * P2 个性化口径：按角色/形态调整回答详略与措辞。
+     *
+     * <p><b>边界</b>：只影响「怎么说」，不影响「能看到什么」——可见单元仍由检索层
+     * 按角色/形态剪枝。OSS 用户不提企业版术语，避免诱导模型编造不在知识里的能力。</p>
+     */
+    static String personalization(final String role, final boolean globalAdmin, final boolean enterprise) {
+        final StringBuilder sb = new StringBuilder("回答口吻：");
+        if (globalAdmin || "admin".equals(role) || "ops".equals(role)) {
+            sb.append("面向管理员，可给出完整菜单路径与配置键名，步骤可稍详细。\n");
+        } else if ("auditor".equals(role)) {
+            sb.append("面向审计人员，只说明现状与出处，不暗示可以修改配置。\n");
+        } else {
+            sb.append("面向普通员工，用白话、少术语，先说结论再给 1-3 步操作；不提企业版专属能力。\n");
+        }
+        if (!enterprise) {
+            sb.append("当前是 OSS 社区形态，不要描述企业版/license 才能用的功能细节。\n");
+        }
+        return sb.toString();
     }
 
     private static List<Map<String, String>> messages(final String prompt) {
@@ -377,16 +538,89 @@ public final class AssistantOrchestrator {
         return r.allowedRefs().stream().filter(id -> id.startsWith("FU-") || id.startsWith("SC-")).toList();
     }
 
+    /** 出处三元组与 citedEntryIds 同源（visibleHits 顺序），按下标一一对应供前端渲染。 */
+    private static StreamEvent citedMeta(final RetrievalResult r, final boolean hit) {
+        // 展示口径=实际进 Prompt 的单元（前 MAX_PROMPT_UNITS 个）。visibleHits 尾部可能还挂着
+        // 关系边扩展的邻居与低分命中——它们多数没进 Prompt（模型没见过、没引用），照单全收会让
+        // 出处 chip 出现一堆无关条目（2026-12-22 实测：单次回答挂 7 个引用）。
+        // guardrail 校验仍用宽口径 allowedRefs，两者分离互不影响。
+        final List<KnowledgeHit> hits = r.visibleHits().stream().limit(MAX_PROMPT_UNITS).toList();
+        final List<String> ids = hits.stream().map(KnowledgeHit::id).toList();
+        final List<String> titles = hits.stream().map(h -> emptyIfNull(h.title())).toList();
+        final List<String> summaries = hits.stream().map(h -> emptyIfNull(h.summary())).toList();
+        // 「（非菜单：…）」不是可跳转菜单路径，按空串下发
+        final List<String> menuPaths = hits.stream()
+                .map(h -> {
+                    final String p = emptyIfNull(h.menuPath());
+                    return p.startsWith("（") ? "" : p;
+                })
+                .toList();
+        return StreamEvent.meta(citedKeys(r), ids, hit, titles, summaries, menuPaths, List.of(), contextIds(r));
+    }
+
+    /** 下一轮上下文候选 ID：可见命中 + 越界命中（只传 ID，越界 ID 用于下轮复判口径）。 */
+    private static List<String> contextIds(final RetrievalResult r) {
+        final LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (final KnowledgeHit h : r.visibleHits()) {
+            ids.add(h.id());
+        }
+        if (!r.filteredIds().isEmpty()) {
+            ids.addAll(r.filteredIds());
+        }
+        return ids.stream().limit(ConversationTurn.MAX_IDS_PER_TURN).toList();
+    }
+
+    /** 未命中候选结构化：title 优先作重问句（R12），经 suggest() 的角色/形态过滤。 */
+    private List<Suggestion> suggestionsOf(final String question, final String role,
+                                           final boolean globalAdmin, final boolean enterprise) {
+        final List<CatalogEntry> entries = retriever.suggest(question, role, globalAdmin, enterprise);
+        if (entries == null || entries.isEmpty()) {
+            return List.of();
+        }
+        return entries.stream().map(e -> {
+            final String title = e.title() == null || e.title().isBlank() ? e.id() : e.title();
+            final String path = emptyIfNull(e.menuPath());
+            return new Suggestion(title, path.startsWith("（") ? "" : path, title);
+        }).toList();
+    }
+
+    private static String emptyIfNull(final String s) {
+        return s == null ? "" : s;
+    }
+
     /** 流式帧：type=chunk 为逐字文本，type=meta 为流末出处/校验结论（仅一帧）。 */
     public record StreamEvent(String type, String text, List<String> citedKeys,
-                              List<String> citedEntryIds, boolean guardrailHit) {
+                              List<String> citedEntryIds, boolean guardrailHit,
+                              List<String> citedTitles, List<String> citedSummaries,
+                              List<String> citedMenuPaths, List<Suggestion> suggestions,
+                              /** P1 多轮回传：本轮实际参与路由/命中的单元 ID（含越界过滤的）。 */
+                              List<String> contextEntryIds) {
         static StreamEvent chunk(final String text) {
-            return new StreamEvent("chunk", text, List.of(), List.of(), false);
+            return new StreamEvent("chunk", text, List.of(), List.of(), false,
+                    List.of(), List.of(), List.of(), List.of(), List.of());
         }
 
         static StreamEvent meta(final List<String> keys, final List<String> ids, final boolean hit) {
-            return new StreamEvent("meta", "", keys, ids, hit);
+            return meta(keys, ids, hit, List.of(), List.of(), List.of(), List.of(), List.of());
         }
+
+        static StreamEvent meta(final List<String> keys, final List<String> ids, final boolean hit,
+                                final List<String> titles, final List<String> summaries,
+                                final List<String> menuPaths, final List<Suggestion> suggestions) {
+            return meta(keys, ids, hit, titles, summaries, menuPaths, suggestions, List.of());
+        }
+
+        static StreamEvent meta(final List<String> keys, final List<String> ids, final boolean hit,
+                                final List<String> titles, final List<String> summaries,
+                                final List<String> menuPaths, final List<Suggestion> suggestions,
+                                final List<String> contextEntryIds) {
+            return new StreamEvent("meta", "", keys, ids, hit, titles, summaries, menuPaths,
+                    suggestions, contextEntryIds);
+        }
+    }
+
+    /** 未命中结构化候选项（meta.suggestions）。 */
+    public record Suggestion(String title, String menuPath, String question) {
     }
 
     /** 问答结果 DTO。 */

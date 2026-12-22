@@ -83,4 +83,16 @@ describe('AssistantFloatingBubble', () => {
     expect(top).toBeGreaterThan(window.innerHeight - 200)
     wrapper.unmount()
   })
+
+  it('无障碍：气泡有 aria-label，Enter/空格键盘可打开侧栏', async () => {
+    const wrapper = await mountBubble()
+    const fab = wrapper.find('.ai-fab')
+    expect(fab.attributes('aria-label')).toBe('assistant.open')
+    await fab.trigger('keydown.enter')
+    expect(useCopilot().visible.value).toBe(true)
+    useCopilot().visible.value = false
+    await fab.trigger('keydown.space')
+    expect(useCopilot().visible.value).toBe(true)
+    wrapper.unmount()
+  })
 })

@@ -137,6 +137,56 @@ public final class AssistantLlmClient {
     }
 
     /**
+     * P1 截图提问：把图片以 OpenAI 多模态 {@code image_url}（data URI）交给模型识别，
+     * 返回识别出的报错文字。非多模态模型会返回空串或报错，由上层降级为「请手动输入」。
+     *
+     * <p>图片大小上限 2MB（base64 后约 2.7MB，避免撑爆网关请求体）；只走 loopback，
+     * 凭证、限流与审计与文本问答同源。</p>
+     */
+    public Mono<String> recognizeImage(final String dataUri, final String actorId) {
+        if (dataUri == null || dataUri.isBlank() || dataUri.length() > 2_800_000) {
+            return Mono.just("");
+        }
+        return ensureCredential()
+                .flatMap(key -> {
+                    final Map<String, Object> text = new LinkedHashMap<>();
+                    text.put("type", "text");
+                    text.put("text", "请识别这张报错截图里的文字，原样输出可见的错误提示与关键配置名；"
+                            + "只输出识别到的文字，不要解释、不要补充知识库内容。");
+                    final Map<String, Object> image = new LinkedHashMap<>();
+                    image.put("type", "image_url");
+                    final Map<String, Object> url = new LinkedHashMap<>();
+                    url.put("url", dataUri);
+                    image.put("image_url", url);
+                    final Map<String, Object> contentMessage = new LinkedHashMap<>();
+                    contentMessage.put("role", "user");
+                    contentMessage.put("content", List.of(text, image));
+
+                    final Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("model", resolveModel());
+                    body.put("messages", List.of(contentMessage));
+                    body.put("stream", false);
+                    body.put("max_tokens", ROUTE_MAX_TOKENS_RECOGNIZE);
+                    body.put("temperature", 0d);
+
+                    return client().post()
+                            .uri("/v1/chat/completions")
+                            .headers(h -> applyHeaders(h, actorId, key))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .retrieve()
+                            .bodyToMono(String.class)
+                            .timeout(Duration.ofSeconds(timeoutSeconds()))
+                            .map(this::extractContent)
+                            .onErrorReturn("");
+                })
+                .doOnError(e -> log.warn("截图识别失败，降级为手动输入: {}", e.toString()))
+                .onErrorReturn("");
+    }
+
+    private static final int ROUTE_MAX_TOKENS_RECOGNIZE = 400;
+
+    /**
      * 状态化内联思考段剥离器（每次流一个实例，包级可见便于单测）。
      *
      * <p>思考内容若走 {@code reasoning_content} 字段，{@link #extractDelta} 已天然忽略；

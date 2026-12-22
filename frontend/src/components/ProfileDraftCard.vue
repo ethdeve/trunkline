@@ -14,7 +14,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTable, ElTableColumn, ElTag
+  ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTable, ElTableColumn
 } from 'element-plus'
 import type { ProfileDraft } from '@/api/assistant'
 
@@ -92,7 +92,7 @@ const fields = computed<FieldRow[]>(() => {
 const LEVELS = ['high', 'mid', 'low', 'unknown']
 const TRISTATE = ['yes', 'no', 'unknown']
 
-const display = (value: unknown, type: FieldType): string => {
+const display = (value: unknown, _type: FieldType): string => {
   if (value === undefined || value === null || value === '') return '-'
   if (Array.isArray(value)) return value.length ? value.join(', ') : '-'
   if (typeof value === 'boolean') return value ? 'true' : 'false'

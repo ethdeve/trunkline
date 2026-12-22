@@ -65,6 +65,29 @@ public final class AssistantAuditService {
                              final boolean guardrailHit, final String outcome,
                              final List<String> citedKeys, final List<String> citedEntryIds,
                              final String prompt) {
+        return recordInternal(actorId, action, taskType, model, tokens, durationMs,
+                guardrailHit, outcome, citedKeys, citedEntryIds, prompt, null);
+    }
+
+    /**
+     * 流式正常结束路径专用重载：额外记录首字响应时间（ms）。
+     *
+     * <p>保留原 11 参签名，其余调用点不受影响；无 chunk 路径传 null，不写该字段。</p>
+     */
+    public Mono<Void> record(final String actorId, final String action, final String taskType,
+                             final String model, final int tokens, final long durationMs,
+                             final boolean guardrailHit, final String outcome,
+                             final List<String> citedKeys, final List<String> citedEntryIds,
+                             final String prompt, final Long firstTokenMs) {
+        return recordInternal(actorId, action, taskType, model, tokens, durationMs,
+                guardrailHit, outcome, citedKeys, citedEntryIds, prompt, firstTokenMs);
+    }
+
+    private Mono<Void> recordInternal(final String actorId, final String action, final String taskType,
+                                      final String model, final int tokens, final long durationMs,
+                                      final boolean guardrailHit, final String outcome,
+                                      final List<String> citedKeys, final List<String> citedEntryIds,
+                                      final String prompt, final Long firstTokenMs) {
         final TreeMap<String, Object> md = new TreeMap<>();
         md.put("action", action);
         if (taskType != null) {
@@ -75,6 +98,9 @@ public final class AssistantAuditService {
         }
         md.put("tokens", tokens);
         md.put("durationMs", durationMs);
+        if (firstTokenMs != null) {
+            md.put("firstTokenMs", firstTokenMs);
+        }
         md.put("guardrailHit", guardrailHit);
         md.put("outcome", outcome);
         md.put("actorId", actorId == null ? "unknown" : actorId);
@@ -82,6 +108,12 @@ public final class AssistantAuditService {
         md.put("citedEntryIds", citedEntryIds == null ? List.of() : List.copyOf(citedEntryIds));
         // 只记摘要不记原文——避免敏感数据二次落库，同时满足出域范围可追溯
         md.put("promptFingerprint", fingerprint(prompt));
+        // 未命中路径例外：附截断 120 字符的问题原文。「未命中 TOP」没有原文就没有排障价值
+        // （曾只聚合 taskType，恒为 config-qa）；未命中问题多为无处落的关键词，敏感度最低。
+        // 其余路径仍只存指纹（P2 使用分析 §10 口径）。
+        if (OUTCOME_NO_HIT.equals(outcome) && prompt != null && !prompt.isBlank()) {
+            md.put("question", prompt.length() > 120 ? prompt.substring(0, 120) + "…" : prompt);
+        }
 
         final AuditEvent event = new AuditEvent();
         event.setId(UUID.randomUUID().toString());

@@ -698,23 +698,6 @@ const fetchServices = async () => {
   }, 300) // 300ms防抖延迟
 }
 
-const handleAddService = () => {
-  // 如果没有可添加类型，提示并返回（防止打开空选择框）
-  if (availableTypes.value.length === 0) {
-    ElMessage.info(t('service.allTypesAdded'))
-    return
-  }
-
-  dialogTitle.value = t('service.addService')
-  isEdit.value = false
-  form.type = '' // 由下拉选择填入
-  form.adapter = ''
-  form.loadBalance.type = 'random'
-  form.description = ''
-  advancedExpanded.value = []
-  dialogVisible.value = true
-}
-
 const handleEdit = async (row: Service) => {
   dialogTitle.value = t('service.editService')
   isEdit.value = true

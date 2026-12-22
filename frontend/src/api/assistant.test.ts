@@ -119,4 +119,56 @@ describe('streamAssistant（流式体验与降级）', () => {
 
     expect(chunks).toEqual([])
   })
+
+  it('meta 白名单解析扩展出处三元组与未命中候选（R18）', async () => {
+    const meta = {
+      citedKeys: [],
+      citedEntryIds: ['FU-providers'],
+      guardrailHit: false,
+      citedTitles: ['接入管理'],
+      citedSummaries: ['添加厂商、配置模型价格与额度'],
+      citedMenuPaths: ['团队 → 接入管理'],
+      suggestions: [{ title: '平台总览', menuPath: '平台 → 平台总览', question: '平台总览' }]
+    }
+    vi.mocked(fetch).mockResolvedValueOnce(makeSseResponse([
+      `event: meta\ndata: ${JSON.stringify(meta)}\n\n`,
+      'event: done\ndata: [DONE]\n\n'
+    ]))
+    let gotMeta: StreamMeta | undefined
+    const handle = streamAssistant('问题', undefined, {
+      onChunk: () => {},
+      onMeta: m => { gotMeta = m },
+      onDone: () => {},
+      onError: () => {}
+    })
+    await handle.promise
+
+    expect(gotMeta).toEqual(meta)
+  })
+
+  it('多轮上下文：context 随请求体发送，meta 解析回传 contextEntryIds', async () => {
+    const meta = {
+      citedKeys: [], citedEntryIds: [], guardrailHit: false,
+      contextEntryIds: ['FU-a']
+    }
+    vi.mocked(fetch).mockResolvedValueOnce(makeSseResponse([
+      `event: meta\ndata: ${JSON.stringify(meta)}\n\n`,
+      'event: done\ndata: [DONE]\n\n'
+    ]))
+    let gotMeta: StreamMeta | undefined
+    await streamAssistant('那企业版呢？', 'config-qa', {
+      onChunk: () => {},
+      onMeta: m => { gotMeta = m },
+      onDone: () => {},
+      onError: () => {}
+    }, [{ question: '多租户怎么建', unitIds: ['FU-a'] }]).promise
+
+    expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe(
+      JSON.stringify({
+        question: '那企业版呢？', taskType: 'config-qa',
+        context: [{ question: '多租户怎么建', unitIds: ['FU-a'] }], language: 'zh'
+      })
+    )
+    expect(gotMeta?.contextEntryIds).toEqual(['FU-a'])
+  })
 })

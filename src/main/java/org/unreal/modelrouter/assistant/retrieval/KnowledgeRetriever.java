@@ -460,7 +460,7 @@ public final class KnowledgeRetriever {
     }
 
     private KnowledgeHit toHit(final UnitMeta u, final boolean pathOnly) {
-        return new KnowledgeHit(u.id(), u.title(), u.menuPath(), u.roles(), u.scope(),
+        return new KnowledgeHit(u.id(), u.title(), u.summary(), u.menuPath(), u.roles(), u.scope(),
                 u.denyPolicy(), u.denyMessage(), u.body(), 0, pathOnly);
     }
 
@@ -479,6 +479,7 @@ public final class KnowledgeRetriever {
         final String scope = str(m.get("scope"));
         final String denyPolicy = str(m.get("denyPolicy"));
         final String title = str(m.get("title"));
+        final String summary = str(m.get("summary"));
         final String menuPath = str(m.get("menuPath"));
 
         final List<String> aliases = new ArrayList<>();
@@ -504,7 +505,7 @@ public final class KnowledgeRetriever {
         // 「角色不符口径」行已被 extractField 抽成 denyMessage 单独用于越权兜底，
         // 若留在正文里会被 LLM 当成答案照抄（现场缺陷：平台超管问「多租户怎么建」，
         // AI 原样念出「提问者不是平台超管时…回答：…」整条规则）。此处剥离，只喂知识正文。
-        return new UnitMeta(id, title, menuPath, roles, scope, denyPolicy,
+        return new UnitMeta(id, title, summary, menuPath, roles, scope, denyPolicy,
                 denyMessage, stripRoleRuleLines(body), aliases, anchorsAll, enterpriseOnly);
     }
 
@@ -516,6 +517,7 @@ public final class KnowledgeRetriever {
         final String id = str(m.get("id"));
         final String file = str(m.get("file"));
         final String title = str(m.get("title"));
+        final String summary = str(m.get("summary"));
         final String body = readResource(KB + file);
 
         final List<String> aliases = new ArrayList<>();
@@ -534,7 +536,7 @@ public final class KnowledgeRetriever {
             return u != null && u.enterpriseOnly();
         });
         autoAnchors.computeIfAbsent(id, k -> new ArrayList<>()).addAll(extractBodyAnchors(body));
-        return new UnitMeta(id, title, "", List.of("public"), null, "none", "",
+        return new UnitMeta(id, title, summary, "", List.of("public"), null, "none", "",
                 stripRoleRuleLines(body), aliases, aliases, allEnterprise);
     }
 
@@ -824,7 +826,7 @@ public final class KnowledgeRetriever {
         return List.of();
     }
 
-    private record UnitMeta(String id, String title, String menuPath, List<String> roles,
+    private record UnitMeta(String id, String title, String summary, String menuPath, List<String> roles,
                             String scope, String denyPolicy, String denyMessage, String body,
                             List<String> aliases, List<String> allAnchors, boolean enterpriseOnly) {
     }

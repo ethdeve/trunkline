@@ -83,11 +83,33 @@ export interface ProfileAdminView extends ProfileDraft {
   updatedAt?: string
 }
 
-/** 流末出处元数据（后端 meta 帧）。 */
+/** 未命中时的结构化可点候选项（后端 meta.suggestions）。 */
+export interface StreamSuggestion {
+  title: string
+  menuPath: string
+  /** 点击后以该问题重新提问（R12：优先 title，确保能命中同一单元）。 */
+  question: string
+}
+
+/** 多轮上下文轮次（P1 §4.5）：只含问题文本与命中单元 ID，绝不含答案正文。 */
+export interface ConversationTurn {
+  question: string
+  unitIds: string[]
+}
+
+/** 流末出处元数据（后端 meta 帧；新字段均可选，兼容旧客户端/旧服务端）。 */
 export interface StreamMeta {
   citedKeys: string[]
   citedEntryIds: string[]
   guardrailHit: boolean
+  /** 与 citedEntryIds 按下标一一对应，来自 index.yml 人工撰写字段。 */
+  citedTitles?: string[]
+  citedSummaries?: string[]
+  citedMenuPaths?: string[]
+  /** 未命中路径携带的可点候选；越界路径保持空。 */
+  suggestions?: StreamSuggestion[]
+  /** 本轮参与检索/越界的单元 ID，供下一轮带上多轮上下文（只传 ID，不传正文）。 */
+  contextEntryIds?: string[]
 }
 
 /** 流式回调集合。 */
@@ -114,6 +136,26 @@ export const ASSISTANT_TASK_TYPES = {
   GENERATE_PROFILE: 'generate-profile'
 } as const
 
+/** P2 使用分析（审计派生）。 */
+export interface AssistantAnalytics {
+  total: number
+  success: number
+  noHit: number
+  guardrailBlocked: number
+  /** 百分比（0..100，保留 2 位）。 */
+  hitRate: number
+  guardrailRate: number
+  firstTokenP95Ms: number | null
+  topNoHitQuestions: Array<{ label: string; count: number }>
+  topPromptFingerprints: Array<{ label: string; count: number }>
+  windowStart: string
+  windowEnd: string
+}
+
+/** 拉取助手使用分析（默认最近 30 天，服务端夹到 1..90）。 */
+export const getAssistantAnalytics = (days = 30) =>
+  request.get<RouterResponse<AssistantAnalytics>>('/assistant/analytics', { params: { days } })
+
 /** 拉取助手状态（加载/重连对账，豁免总闸 404）。 */
 export const getAssistantStatus = () =>
   request.get<RouterResponse<AssistantStatus>>('/assistant/status')
@@ -138,6 +180,13 @@ export const getAssistantModels = () =>
 /** 热改单个 assistant 配置键（即时生效、无需重启；第三方 key 键服务端拒写）。 */
 export const updateAssistantConfig = (key: string, value: string) =>
   request.put<RouterResponse<{ key: string; value: string }>>('/assistant/config', { key, value })
+
+/**
+ * P1 截图提问：识别图片文字（data URI），后端只返回识别文本、不写审计。
+ * 非多模态模型返回空 text，调用方降级为「请手动输入报错文字」。
+ */
+export const recognizeAssistantImage = (dataUri: string) =>
+  request.post<RouterResponse<{ text: string }>>('/assistant/recognize-image', { image: dataUri })
 
 /** A1/A6 非流式问答（保留给不需要流式的场景，如键旁解释的短文本）。 */
 export const askAssistant = (question: string, taskType?: string) =>
@@ -214,6 +263,8 @@ export function streamAssistant(
   question: string,
   taskType: string | undefined,
   handlers: StreamHandlers,
+  context: ConversationTurn[] = [],
+  language = 'zh',
   timeoutMs = 60_000
 ): StreamHandle {
   const controller = new AbortController()
@@ -238,7 +289,7 @@ export function streamAssistant(
       const response = await fetch(`${apiBase()}/assistant/stream`, {
         method: 'POST',
         headers: streamHeaders(),
-        body: JSON.stringify({ question, taskType }),
+        body: JSON.stringify({ question, taskType, context, language }),
         signal: controller.signal
       })
 
@@ -268,12 +319,35 @@ export function streamAssistant(
           handlers.onChunk(frame.data)
         } else if (frame.event === 'meta') {
           try {
-            const meta = JSON.parse(frame.data) as StreamMeta
-            handlers.onMeta?.({
+            const meta = JSON.parse(frame.data) as Partial<StreamMeta>
+            const parsed: StreamMeta = {
               citedKeys: Array.isArray(meta.citedKeys) ? meta.citedKeys : [],
               citedEntryIds: Array.isArray(meta.citedEntryIds) ? meta.citedEntryIds : [],
               guardrailHit: meta.guardrailHit === true
-            })
+            }
+            const strArray = (v: unknown): string[] | undefined =>
+              Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined
+            const titles = strArray(meta.citedTitles)
+            const summaries = strArray(meta.citedSummaries)
+            const menuPaths = strArray(meta.citedMenuPaths)
+            if (titles) parsed.citedTitles = titles
+            if (summaries) parsed.citedSummaries = summaries
+            if (menuPaths) parsed.citedMenuPaths = menuPaths
+            if (Array.isArray(meta.suggestions)) {
+              parsed.suggestions = meta.suggestions.flatMap(s => {
+                if (!s || typeof s !== 'object') return []
+                const o = s as unknown as Record<string, unknown>
+                if (typeof o.title !== 'string' || typeof o.question !== 'string') return []
+                return [{
+                  title: o.title,
+                  menuPath: typeof o.menuPath === 'string' ? o.menuPath : '',
+                  question: o.question
+                }]
+              })
+            }
+            const contextIds = strArray(meta.contextEntryIds)
+            if (contextIds) parsed.contextEntryIds = contextIds
+            handlers.onMeta?.(parsed)
           } catch {
             // 出处解析失败不影响已流式输出的正文（降级为无 chip）
           }

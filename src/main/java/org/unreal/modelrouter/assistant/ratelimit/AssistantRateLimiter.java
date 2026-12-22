@@ -69,10 +69,13 @@ public final class AssistantRateLimiter {
         try {
             final long now = System.currentTimeMillis();
             final String member = now + "-" + ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
+            // execute 的第三参是 varargs：必须逐个展开。曾经把 List.of(...) 整体当作单个 ARGV
+            // 传入，Lettuce 序列化时 ListN→String 强转 CCE，导致 Redis 限流每次都 fail-open
+            // 放行（2026-12-22 实测发现），形同虚设。
             final Long allowed = redis.execute(SCRIPT,
                     List.of(REDIS_PREFIX + actor),
-                    List.of(String.valueOf(now), String.valueOf(WINDOW_MS), String.valueOf(limit),
-                            member, String.valueOf(WINDOW_MS * 2)));
+                    String.valueOf(now), String.valueOf(WINDOW_MS), String.valueOf(limit),
+                    member, String.valueOf(WINDOW_MS * 2));
             return allowed == null || allowed == 1L;
         } catch (final RuntimeException e) {
             log.warn("AI 限流 Redis 失败，fail-open 放行: {}", e.toString());

@@ -339,11 +339,6 @@ const fetchAdapters = async () => {
   }
 }
 
-const handleCreate = () => {
-  // 打开新增向导（支持模板选择 + 分步配置 + 测试）
-  wizardVisible.value = true
-}
-
 const handleTest = (row: AdapterInfo) => {
   testingName.value = row.name
   testDialogVisible.value = true

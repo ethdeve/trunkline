@@ -44,6 +44,7 @@ import { friendlyError } from '@/utils/friendlyError'
 import { useI18n } from 'vue-i18n'
 import { useEnterpriseStore } from '@/stores/enterprise'
 import { useTenantStore } from '@/stores/tenant'
+import AssistantContextHint from '@/components/AssistantContextHint.vue'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -458,6 +459,7 @@ watch(
         <el-button v-else @click="router.push('/quickstart')">
           {{ t('v.mq.t006') }}
         </el-button>
+        <AssistantContextHint :question="t('assistant.hint.quota')" />
       </div>
     </div>
 

@@ -20,10 +20,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.unreal.modelrouter.assistant.audit.AssistantCostService;
+import org.unreal.modelrouter.assistant.audit.AssistantAnalyticsService;
 import org.unreal.modelrouter.assistant.config.AssistantConfigChangeBus;
 import org.unreal.modelrouter.assistant.config.AssistantConfigKeys;
 import org.unreal.modelrouter.assistant.config.AssistantConfigService;
 import org.unreal.modelrouter.assistant.core.AssistantOrchestrator;
+import org.unreal.modelrouter.assistant.core.ConversationTurn;
 import org.unreal.modelrouter.assistant.core.ProfileGenerationService;
 import org.unreal.modelrouter.assistant.llm.AssistantLlmClient;
 import org.unreal.modelrouter.assistant.ratelimit.AssistantRateLimiter;
@@ -72,6 +74,7 @@ public final class AssistantController {
     private final AssistantConfigChangeBus changeBus;
     private final SecurityAuditService auditService;
     private final AssistantCostService costService;
+    private final AssistantAnalyticsService analytics;
     private final ModelCatalogService modelCatalog;
 
     /** 审计复用既有可落库类型（无独立 assistant 配置事件类型，避免触碰 V1 基线哈希链）。 */
@@ -88,7 +91,8 @@ public final class AssistantController {
                                final AssistantCostService costService,
                                final org.springframework.beans.factory.ObjectProvider<SecurityAuditService>
                                        auditProvider,
-                               final ModelCatalogService modelCatalog) {
+                               final ModelCatalogService modelCatalog,
+                               final AssistantAnalyticsService analytics) {
         this.config = config;
         this.orchestrator = orchestrator;
         this.profileGeneration = profileGeneration;
@@ -99,6 +103,7 @@ public final class AssistantController {
         this.costService = costService;
         this.auditService = auditProvider.getIfAvailable();
         this.modelCatalog = modelCatalog;
+        this.analytics = analytics;
     }
 
     /** A1/A6 只读问答（非流式）。 */
@@ -114,8 +119,11 @@ public final class AssistantController {
             return Mono.just(ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(RouterResponse.error("操作过于频繁，请 " + rateLimiter.limit() + " 次/分钟的窗口过后重试")));
         }
+        final String language = request.language() == null || request.language().isBlank()
+                ? "zh" : request.language();
         return orchestrator.answer(request.question(), request.taskType(), actor.id(),
-                        actor.role(), actor.globalAdmin(), actor.enterprise())
+                        actor.role(), actor.globalAdmin(), actor.enterprise(), request.context(),
+                        language)
                 .map(answer -> ResponseEntity.ok(RouterResponse.success(answer)));
     }
 
@@ -132,8 +140,16 @@ public final class AssistantController {
             return Flux.just(ServerSentEvent.<String>builder()
                     .event("error").data("操作过于频繁，请稍后重试").build());
         }
-        return orchestrator.stream(request.question(), request.taskType(), actor.id(),
-                        actor.role(), actor.globalAdmin(), actor.enterprise())
+        final String language = request.language() == null || request.language().isBlank()
+                ? "zh" : request.language();
+        // SSE 心跳：POST + text/event-stream 在首个字节写出前服务端感知不到客户端断开
+        // （无写失败信号 → doOnCancel 不触发 → 上游 LLM 照常跑完并计费，2026-12-22 实测缺陷）。
+        // 每秒一行注释帧（`: keepalive`）让连接持续有写活动，客户端 abort 后下一次写立即失败，
+        // cancel 才能及时传播到编排器 dispose 上游 LLM 订阅。注释行按 SSE 规范被 EventSource 忽略，
+        // 不产生任何 message 事件，前端按 event 字段分帧的解析不受影响。
+        final Flux<ServerSentEvent<String>> events = orchestrator.stream(request.question(), request.taskType(),
+                        actor.id(), actor.role(), actor.globalAdmin(), actor.enterprise(),
+                        request.context(), language)
                 .map(frame -> {
                     if (!"meta".equals(frame.type())) {
                         return ServerSentEvent.<String>builder().event("chunk").data(frame.text()).build();
@@ -142,6 +158,11 @@ public final class AssistantController {
                     meta.put("citedKeys", frame.citedKeys());
                     meta.put("citedEntryIds", frame.citedEntryIds());
                     meta.put("guardrailHit", frame.guardrailHit());
+                    meta.put("citedTitles", frame.citedTitles());
+                    meta.put("citedSummaries", frame.citedSummaries());
+                    meta.put("citedMenuPaths", frame.citedMenuPaths());
+                    meta.put("suggestions", frame.suggestions());
+                    meta.put("contextEntryIds", frame.contextEntryIds());
                     try {
                         return ServerSentEvent.<String>builder()
                                 .event("meta").data(objectMapper.writeValueAsString(meta)).build();
@@ -149,8 +170,56 @@ public final class AssistantController {
                         log.warn("AI 流式出处序列化失败", e);
                         return ServerSentEvent.<String>builder().event("meta").data("{}").build();
                     }
-                })
+                });
+        final Flux<ServerSentEvent<String>> heartbeats = Flux.interval(java.time.Duration.ofSeconds(1))
+                .map(i -> ServerSentEvent.<String>builder().comment("keepalive").build());
+        // 流末必发 meta（正常/降级/零命中/越界路径均如此），收到即截断心跳；done 帧在其后补发。
+        return events.mergeWith(heartbeats)
+                .takeUntil(e -> "meta".equals(e.event()))
                 .concatWith(Mono.just(ServerSentEvent.<String>builder().event("done").data("[DONE]").build()));
+    }
+
+    /**
+     * P2 使用数据分析（命中率/未命中 TOP/guardrail 率/首字 P95），从审计派生。
+     * 豁免总闸 404 但仍走鉴权（配置页 OPS 可见）。
+     */
+    @GetMapping("/analytics")
+    @Operation(summary = "AI 助手使用分析（审计派生）")
+    public Mono<ResponseEntity<RouterResponse<AssistantAnalyticsService.Analytics>>> analytics(
+            final Authentication authentication,
+            @org.springframework.web.bind.annotation.RequestParam(name = "days", required = false, defaultValue = "30")
+            final int days) {
+        if (actor(authentication).role() == null) {
+            return Mono.just(ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
+        }
+        return analytics.aggregate(days)
+                .map(data -> ResponseEntity.ok(RouterResponse.success(data)));
+    }
+
+    /**
+     * P1 截图提问：识别报错截图中的文字，回填输入框由用户确认后再走同一检索链路。
+     *
+     * <p>只做 OCR 文字提取，不做知识检索/回答，也不写问答审计——避免把未确认的
+     * 识别结果当成用户问题落库。非多模态模型返回空串，前端提示手动输入。</p>
+     */
+    @PostMapping("/recognize-image")
+    @Operation(summary = "识别报错截图文字（P1，仅返回识别文本）")
+    public Mono<ResponseEntity<RouterResponse<Map<String, Object>>>> recognizeImage(
+            @RequestBody final ImageRequest request, final Authentication authentication) {
+        if (!config.isEnabled()) {
+            return Mono.just(ResponseEntity.notFound().build());
+        }
+        final Actor actor = actor(authentication);
+        if (!rateLimiter.tryAcquire(actor.id())) {
+            return Mono.just(ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(RouterResponse.error("操作过于频繁，请稍后重试")));
+        }
+        return llm.recognizeImage(request.image(), actor.id())
+                .map(text -> {
+                    final Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("text", text == null ? "" : text.trim());
+                    return ResponseEntity.ok(RouterResponse.success(data));
+                });
     }
 
     /** T-A2 画像一键生成：产出草稿（不落库），供前端预览确认。 */
@@ -436,8 +505,22 @@ public final class AssistantController {
     private record Actor(String id, String role, boolean globalAdmin, boolean enterprise) {
     }
 
-    /** 问答请求。 */
-    public record QaRequest(String question, String taskType) {
+    /** 问答请求。context 为最近会话轮次（只含问题 + 单元 ID，不含答案正文）。 */
+    public record QaRequest(String question, String taskType, List<ConversationTurn> context,
+                            String language) {
+        /** 兼容旧客户端：不传 context/language 等价于零上下文 + 中文回答。 */
+        public QaRequest(final String question, final String taskType) {
+            this(question, taskType, List.of(), "zh");
+        }
+
+        public QaRequest(final String question, final String taskType,
+                         final List<ConversationTurn> context) {
+            this(question, taskType, context, "zh");
+        }
+    }
+
+    /** 截图识别请求：image 为带 data URI 前缀的 base64 图片。 */
+    public record ImageRequest(String image) {
     }
 
     /** 画像生成请求（T-A2）。 */

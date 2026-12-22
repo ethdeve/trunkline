@@ -19,12 +19,29 @@
       "thinking": "正在检索并生成…",
       "emptyAnswer": "AI 本次没有返回有效内容，请重试。",
       "regenerate": "重新生成",
+      "copy": "复制答案",
+      "copied": "已复制",
+      "goToPage": "去功能页",
+      "candidateTitle": "你可能想找",
       "clear": "清空对话",
       "sourceLabel": "出处",
+      "pathLabel": "功能路径",
       "sourceKey": "配置键",
       "sourceEntry": "知识条目",
       "guardrailHint": "部分内容未通过校验，已隐藏可疑引用",
-      "answerBadge": "AI 辅助回答，请结合出处核对"
+      "answerBadge": "AI 辅助回答，请结合出处核对",
+      "imageButton": "传截图",
+      "imageRecognizing": "识别中…",
+      "imagePreview": "已上传的报错截图",
+      "imageTooLarge": "图片不能超过 2MB",
+      "imageRecognized": "已识别报错文字，确认后点发送",
+      "imageNoText": "没能识别出文字，请手动输入报错内容",
+      "imageFailed": "识别失败，请手动输入报错内容",
+      "speechButton": "语音输入",
+      "speechListening": "聆听中…",
+      "speechRecognized": "已识别语音，确认后点发送",
+      "speechFailed": "语音识别失败，请手动输入",
+      "messageLog": "助手回答记录"
     },
     "errors": {
       "timeout": "AI 响应超时，请稍后重试",
@@ -140,7 +157,21 @@
         "amount": "估算费用",
         "unpriced": "待定价",
         "estimatedHint": "按模型输入单价估算，仅供内部成本核算；助手消耗已与普通账单分开。"
+      },
+      "analytics": {
+        "title": "使用分析（近30天）",
+        "total": "问答总数",
+        "hitRate": "命中率",
+        "guardrailRate": "拦截率",
+        "firstTokenP95": "首字 P95",
+        "topNoHit": "未命中 TOP"
       }
+    },
+    "hint": {
+      "label": "问 AI 助手",
+      "keys": "我的 API 密钥怎么申请和管理？",
+      "quota": "我的额度是怎么算的？",
+      "bills": "账单里的金额是怎么算出来的？"
     }
   }
 }

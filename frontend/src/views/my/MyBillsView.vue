@@ -30,6 +30,7 @@ import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import { useI18n } from 'vue-i18n'
 import { useEnterpriseStore } from '@/stores/enterprise'
 import { useTenantStore } from '@/stores/tenant'
+import AssistantContextHint from '@/components/AssistantContextHint.vue'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -261,6 +262,7 @@ watch(
       <el-button size="small" type="primary" plain @click="detailVisible = true">
         {{ t('v.mb.x002') }}
       </el-button>
+      <AssistantContextHint :question="t('assistant.hint.bills')" />
     </div>
 
     <!-- ---------- KPI（对应原型 3 张卡；社区版第 1 张降级为 Token 用量） ---------- -->

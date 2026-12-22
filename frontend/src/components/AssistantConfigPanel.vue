@@ -18,7 +18,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElAlert, ElButton, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTag } from 'element-plus'
-import { getAssistantConfig, getAssistantCost, getAssistantModels, updateAssistantConfig, type AssistantConfigItem, type AssistantCost } from '@/api/assistant'
+import { getAssistantConfig, getAssistantCost, getAssistantModels, getAssistantAnalytics, updateAssistantConfig, type AssistantConfigItem, type AssistantCost, type AssistantAnalytics } from '@/api/assistant'
 import { useCopilot } from '@/composables/useCopilot'
 
 interface Props {
@@ -68,6 +68,7 @@ const chatModels = ref<string[]>([])
 const modelsLoading = ref(false)
 /** 本月助手企业消耗（成本独立核算；助手系统 key 不进普通账单）。 */
 const cost = ref<AssistantCost | null>(null)
+const analytics = ref<AssistantAnalytics | null>(null)
 
 const aliasOf = (fullKey: string) => KEY_ALIAS[fullKey] || ''
 const nameOf = (fullKey: string) => {
@@ -128,8 +129,17 @@ const loadCost = async () => {
   }
 }
 
+const loadAnalytics = async () => {
+  try {
+    const res = await getAssistantAnalytics()
+    if (res.data?.success) analytics.value = res.data.data || null
+  } catch {
+    /* 分析端点失败不阻断配置页 */
+  }
+}
+
 const refresh = async () => {
-  await Promise.all([load(), loadModels(), loadCost()])
+  await Promise.all([load(), loadModels(), loadCost(), loadAnalytics()])
 }
 
 const isDirty = (fullKey: string) => {
@@ -216,6 +226,31 @@ onMounted(refresh)
           </span>
         </div>
         <div class="assistant-config__cost-hint">{{ t('assistant.config.cost.estimatedHint') }}</div>
+      </template>
+    </el-alert>
+
+    <!-- P2 使用分析：命中率 / 未命中 TOP / guardrail 率 / 首字 P95，全部从审计派生 -->
+    <el-alert
+      v-if="analytics && analytics.total"
+      type="info"
+      :closable="false"
+      show-icon
+      class="assistant-config__analytics"
+    >
+      <template #title>
+        <div class="assistant-config__cost-row">
+          <span class="assistant-config__cost-title">{{ t('assistant.config.analytics.title') }}</span>
+          <span>{{ t('assistant.config.analytics.total') }}: {{ analytics.total }}</span>
+          <span>{{ t('assistant.config.analytics.hitRate') }}: {{ analytics.hitRate }}%</span>
+          <span>{{ t('assistant.config.analytics.guardrailRate') }}: {{ analytics.guardrailRate }}%</span>
+          <span>{{ t('assistant.config.analytics.firstTokenP95') }}: {{ analytics.firstTokenP95Ms ?? '—' }} ms</span>
+        </div>
+        <div v-if="analytics.topNoHitQuestions.length" class="assistant-config__cost-hint">
+          {{ t('assistant.config.analytics.topNoHit') }}:
+          <span v-for="item in analytics.topNoHitQuestions" :key="item.label" class="assistant-config__top-item">
+            {{ item.label }} ({{ item.count }})
+          </span>
+        </div>
       </template>
     </el-alert>
 

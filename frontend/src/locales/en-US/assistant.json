@@ -19,12 +19,29 @@
       "thinking": "Searching and generating…",
       "emptyAnswer": "AI returned no content this time. Please try again.",
       "regenerate": "Regenerate",
+      "copy": "Copy answer",
+      "copied": "Copied",
+      "goToPage": "Go to page",
+      "candidateTitle": "You might be looking for",
       "clear": "Clear conversation",
       "sourceLabel": "Sources",
+      "pathLabel": "Menu path",
       "sourceKey": "Config key",
       "sourceEntry": "Knowledge entry",
       "guardrailHint": "Some content was hidden because it failed source validation",
-      "answerBadge": "AI-assisted answer — verify against the sources"
+      "answerBadge": "AI-assisted answer — verify against the sources",
+      "imageButton": "Upload screenshot",
+      "imageRecognizing": "Recognizing…",
+      "imagePreview": "Uploaded error screenshot",
+      "imageTooLarge": "Image must be under 2MB",
+      "imageRecognized": "Text recognized. Review and send.",
+      "imageNoText": "No text recognized. Please type the error manually.",
+      "imageFailed": "Recognition failed. Please type the error manually.",
+      "speechButton": "Voice input",
+      "speechListening": "Listening…",
+      "speechRecognized": "Speech recognized. Review and send.",
+      "speechFailed": "Voice recognition failed. Please type manually.",
+      "messageLog": "Assistant answers"
     },
     "errors": {
       "timeout": "AI response timed out. Please try again.",
@@ -140,7 +157,21 @@
         "amount": "Estimated cost",
         "unpriced": "Unpriced",
         "estimatedHint": "Estimated at the model's input unit price, for internal cost accounting only; assistant usage is kept separate from regular bills."
+      },
+      "analytics": {
+        "title": "Usage analytics (last 30 days)",
+        "total": "Total questions",
+        "hitRate": "Hit rate",
+        "guardrailRate": "Guardrail rate",
+        "firstTokenP95": "First token P95",
+        "topNoHit": "Top no-hit"
       }
+    },
+    "hint": {
+      "label": "Ask AI assistant",
+      "keys": "How do I request and manage my API keys?",
+      "quota": "How is my quota calculated?",
+      "bills": "How is the amount on my bill calculated?"
     }
   }
 }

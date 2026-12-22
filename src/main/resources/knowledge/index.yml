@@ -18,6 +18,7 @@ units:
   - id: FU-providers
     file: units/FU-providers.md
     title: 接入管理
+    summary: 添加厂商、配置模型价格与额度，管理已接入实例
     menuPath: 团队 → 接入管理
     url: /providers
     roles: [ops, admin]
@@ -34,6 +35,7 @@ units:
   - id: FU-model-pools
     file: units/FU-model-pools.md
     title: 虚拟模型
+    summary: 把多个模型组合成统一对外的虚拟模型
     menuPath: 团队 → 虚拟模型
     url: /model-pools
     roles: [ops, admin]
@@ -50,6 +52,7 @@ units:
   - id: FU-model-capabilities
     file: units/FU-model-capabilities.md
     title: 模型能力档案
+    summary: 查看与维护模型能力标签和适用场景
     menuPath: 团队 → 模型能力档案
     url: /model-capabilities
     roles: [ops, admin]
@@ -66,6 +69,7 @@ units:
   - id: FU-model-categories
     file: units/FU-model-categories.md
     title: 模型分类
+    summary: 按用途给模型分组，方便浏览与选择
     menuPath: 系统 → 模型配置 → 模型分类
     url: /model-categories
     roles: [ops, admin]
@@ -82,6 +86,7 @@ units:
   - id: FU-protocol-adapters
     file: units/FU-protocol-adapters.md
     title: 模型适配器
+    summary: 管理自定义接入协议与厂商模板
     menuPath: 系统 → 模型配置 → 模型适配器
     url: /protocol-adapters
     roles: [ops, admin]
@@ -98,6 +103,7 @@ units:
   - id: FU-quick-start
     file: units/FU-quick-start.md
     title: 快速接入向导
+    summary: 按步骤引导完成厂商与模型的首次接入
     menuPath: （非菜单：接入管理/接入指南 CTA）
     url: /quick-start
     roles: [ops, admin]
@@ -113,6 +119,7 @@ units:
   - id: FU-guide
     file: units/FU-guide.md
     title: 接入指南
+    summary: 查看接入流程与配置说明
     menuPath: 顶栏帮助图标
     url: /guide
     roles: [user, ops, admin]
@@ -128,6 +135,7 @@ units:
   - id: FU-strategy
     file: units/FU-strategy.md
     title: 路由规则
+    summary: 配置请求按什么顺序分发到哪些模型
     menuPath: 团队 → 路由规则
     url: /strategy
     roles: [ops, admin]
@@ -144,6 +152,7 @@ units:
   - id: FU-settings-global
     file: units/FU-settings-global.md
     title: 全局配置
+    summary: 调整网关级默认参数与各功能分区设置
     menuPath: 系统 → 全局配置
     url: /settings/global
     roles: [admin]
@@ -160,6 +169,7 @@ units:
   - id: FU-savings-keys
     file: units/FU-savings-keys.md
     title: 节降成本配置键说明（46 键语义表）
+    summary: 解释节降成本各配置键的含义与影响
     menuPath: 全局配置 → 节降成本
     url: /settings/global?tab=savings
     roles: [admin]
@@ -176,6 +186,7 @@ units:
   - id: FU-assistant-keys
     file: units/FU-assistant-keys.md
     title: AI 助手配置键说明（9 键语义表）
+    summary: 解释 AI 助手各配置项的含义与影响
     menuPath: 全局配置 → AI 助手
     url: /settings/global?tab=assistant
     roles: [admin]
@@ -192,6 +203,7 @@ units:
   - id: FU-all-keys
     file: units/FU-all-keys.md
     title: 全部密钥
+    summary: 查看与管理全平台 API 密钥及授权范围
     menuPath: 团队 → 全部密钥
     url: /all-keys
     roles: [ops, admin]
@@ -208,6 +220,7 @@ units:
   - id: FU-keys
     file: units/FU-keys.md
     title: 密钥管理
+    summary: 全部密钥页面的兼容入口
     menuPath: （/keys 兼容路由，同全部密钥）
     url: /keys
     roles: [ops, admin]
@@ -224,6 +237,7 @@ units:
   - id: FU-observability
     file: units/FU-observability.md
     title: 调用观测
+    summary: 查看请求链路、耗时与调用明细
     menuPath: 团队 → 调用观测
     url: /observability
     roles: [ops, admin]
@@ -240,6 +254,7 @@ units:
   - id: FU-observe
     file: units/FU-observe.md
     title: 观测中心
+    summary: 旧版观测台的兼容入口
     menuPath: （/observe 旧台兼容入口）
     url: /observe
     roles: [ops, admin]
@@ -256,6 +271,7 @@ units:
   - id: FU-status-monitoring
     file: units/FU-status-monitoring.md
     title: 状态监控
+    summary: 查看厂商连通性与服务运行状态
     menuPath: 团队 → 状态监控
     url: /settings/monitoring
     roles: [ops, admin]
@@ -272,6 +288,7 @@ units:
   - id: FU-team
     file: units/FU-team.md
     title: 团队用量
+    summary: 按成员与部门查看用量与排行
     menuPath: 团队 → 团队用量
     url: /team
     roles: [ops, admin]
@@ -288,6 +305,7 @@ units:
   - id: FU-overview
     file: units/FU-overview.md
     title: 平台总览
+    summary: 一屏掌握平台健康、用量费用与异常提醒
     menuPath: 平台 → 平台总览
     url: /overview
     roles: [admin]
@@ -305,6 +323,7 @@ units:
   - id: FU-settings-enterprise-usage
     file: units/FU-settings-enterprise-usage.md
     title: 企业用量总览
+    summary: 查看企业维度的用量汇总与费用
     menuPath: 企业管理 → 用量 tab
     url: /settings/enterprise/usage
     roles: [auditor]
@@ -321,6 +340,7 @@ units:
   - id: FU-quota
     file: units/FU-quota.md
     title: 用量配额
+    summary: 全局用量配额的兼容入口
     menuPath: （/quota 兼容入口 → 全局配置 → 用量配额）
     url: /quota
     roles: [ops, admin]
@@ -337,6 +357,7 @@ units:
   - id: FU-my-quota
     file: units/FU-my-quota.md
     title: 我的额度
+    summary: 查看个人可用额度、已用量与月度花费
     menuPath: 我的 → 我的额度
     url: /my-quota
     roles: [user, ops, admin]
@@ -352,6 +373,7 @@ units:
   - id: FU-my-keys
     file: units/FU-my-keys.md
     title: 我的密钥
+    summary: 申请、查看与管理自己的 API 密钥
     menuPath: 我的 → 我的密钥
     url: /my-keys
     roles: [user, ops, admin]
@@ -367,6 +389,7 @@ units:
   - id: FU-my-bills
     file: units/FU-my-bills.md
     title: 我的账单
+    summary: 查看个人按模型与用途的用量和金额明细
     menuPath: 我的 → 我的账单
     url: /my-bills
     roles: [user, ops, admin]
@@ -382,6 +405,7 @@ units:
   - id: FU-quickstart
     file: units/FU-quickstart.md
     title: 快速上手
+    summary: 按引导完成从登录到首次调用
     menuPath: 我的 → 快速上手
     url: /quickstart
     roles: [user, ops, admin]
@@ -398,6 +422,7 @@ units:
   - id: FU-playground
     file: units/FU-playground.md
     title: 测试场
+    summary: 在线调试模型对话与流式输出效果
     menuPath: 我的 → 测试场
     url: /playground
     roles: [user, ops, admin]
@@ -414,6 +439,7 @@ units:
   - id: FU-settings-accounts
     file: units/FU-settings-accounts.md
     title: 账号管理
+    summary: 查看与管理用户账号及其状态
     menuPath: 系统 → 账号管理
     url: /settings/accounts
     roles: [admin]
@@ -430,6 +456,7 @@ units:
   - id: FU-settings-model-config
     file: units/FU-settings-model-config.md
     title: 模型配置
+    summary: 集中管理模型分类、协议与供应商模板
     menuPath: 系统 → 模型配置
     url: /settings/model-config
     roles: [admin]
@@ -446,6 +473,7 @@ units:
   - id: FU-settings-audit-versions
     file: units/FU-settings-audit-versions.md
     title: 审计合规
+    summary: 查阅审计日志与版本合规信息
     menuPath: 系统 → 审计合规
     url: /settings/audit-versions
     roles: [admin]
@@ -462,6 +490,7 @@ units:
   - id: FU-settings-tenants
     file: units/FU-settings-tenants.md
     title: 租户管理
+    summary: 查看与管理租户及其绑定关系
     menuPath: 系统 → 租户管理
     url: /settings/tenants
     roles: [admin]
@@ -479,6 +508,7 @@ units:
   - id: FU-settings-enterprise
     file: units/FU-settings-enterprise.md
     title: 企业管理
+    summary: 查看企业用量与相关管理入口
     menuPath: 系统 → 企业管理
     url: /settings/enterprise
     roles: [admin]
@@ -495,6 +525,7 @@ units:
   - id: FU-docs
     file: units/FU-docs.md
     title: 帮助文档
+    summary: 按菜单组织查阅平台使用说明
     menuPath: （非菜单，各页 help-link；仅 ops/admin）
     url: /docs
     roles: [ops, admin]
@@ -510,6 +541,7 @@ units:
   - id: FU-setup
     file: units/FU-setup.md
     title: 首启初始化向导
+    summary: 部署后首次启动时的初始化引导
     menuPath: （/init，部署首启自动引导）
     url: /init
     roles: [public]
@@ -525,6 +557,7 @@ units:
   - id: FU-login
     file: units/FU-login.md
     title: 登录
+    summary: 输入账号密码进入平台
     menuPath: （/login，公开页）
     url: /login
     roles: [public]
@@ -540,6 +573,7 @@ units:
   - id: FU-forbidden
     file: units/FU-forbidden.md
     title: 无权访问页
+    summary: 访问受限时的提示与后续处理入口
     menuPath: （/403，守卫拦截后落地）
     url: /403?from=<被拦路径>&missing=<权限码>&role=<角色>
     roles: [user, ops, admin]
@@ -557,6 +591,7 @@ scenarios:
   - id: SC-first-steps
     file: scenarios/SC-first-steps.md
     title: 登录后第一步做什么（按角色分叉）
+    summary: 按不同身份给出登录后的操作顺序
     relatedUnits: [FU-login, FU-setup, FU-overview, FU-team, FU-my-quota, FU-quickstart]
     anchors:
       asks: [登录后先做什么, 进系统第一件事, 刚拿到账号怎么开始, 部署完怎么开始, 登录进来第一步该干啥, 登录后第一步做什么, 我登录进来第一步该干啥, 系统怎么用, 这系统怎么用, 系统如何使用, 怎么用这个系统, 系统使用指南, 上手指南]
@@ -564,6 +599,7 @@ scenarios:
   - id: SC-cost-saving
     file: scenarios/SC-cost-saving.md
     title: 如何配置省成本（按收益排序的四步）
+    summary: 按收益从高到低给出省成本配置步骤
     relatedUnits: [FU-observability, FU-strategy, FU-settings-global, FU-model-pools, FU-all-keys, FU-my-quota]
     anchors:
       asks: [如何配置省成本, 省成本怎么配, 怎么省钱, 怎么降低成本, 如何节省成本, 怎么省成本, 降低成本怎么配, 成本优化怎么配, 怎么控制成本, 节省token, 省钱配置, 如何降低费用, 怎么少花钱]
@@ -571,6 +607,7 @@ scenarios:
   - id: SC-onboard-provider
     file: scenarios/SC-onboard-provider.md
     title: 接入新厂商全流程
+    summary: 从选模板到配模型的完整接入步骤
     relatedUnits: [FU-providers, FU-model-pools, FU-all-keys, FU-quick-start]
     anchors:
       asks: [怎么接一家新厂商, 接入新模型全流程, 从零接入供应商, 新增厂商步骤, 怎么添加一家厂商的模型, 添加一家厂商, 怎么添加厂商]

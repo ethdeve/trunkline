@@ -118,11 +118,14 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
     type="button"
     class="ai-fab"
     :title="t('assistant.open')"
+    :aria-label="t('assistant.open')"
     :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerEnd"
     @pointercancel="onPointerEnd"
+    @keydown.enter.prevent="open({ taskType: 'config-qa' })"
+    @keydown.space.prevent="open({ taskType: 'config-qa' })"
   >
     <el-icon :size="24"><ChatDotRound /></el-icon>
     <span class="ai-fab__pulse" />
@@ -157,6 +160,19 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 .ai-fab:active {
   cursor: grabbing;
   transform: scale(0.96);
+}
+
+/* 无障碍：键盘焦点可见 + 高对比度模式边界 */
+.ai-fab:focus-visible {
+  outline: 3px solid var(--el-color-primary);
+  outline-offset: 3px;
+}
+
+@media (prefers-contrast: more) {
+  .ai-fab {
+    border: 2px solid var(--el-text-color-primary);
+    box-shadow: none;
+  }
 }
 
 /* 呼吸光圈：提示这是可交互的 AI 入口 */

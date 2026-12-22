@@ -40,6 +40,7 @@ import { menuSubtitle } from '@/config/menu'
 import { useTableMaxHeight } from '@/composables/useTableMaxHeight'
 import { useEnterpriseStore } from '@/stores/enterprise'
 import { useTenantStore } from '@/stores/tenant'
+import AssistantContextHint from '@/components/AssistantContextHint.vue'
 
 const { t } = useI18n()
 const enterpriseStore = useEnterpriseStore()
@@ -253,7 +254,10 @@ onMounted(() => {
             <!-- P0-I：页面目标说明统一取自 menu.ts（单一文案源），与侧边栏 tooltip 同源 -->
             <div class="card-head__sub">{{ t(menuSubtitle('/my-keys')) }}</div>
           </div>
-          <el-button type="primary" size="small" @click="applyVisible = true">{{ t('myKeys.applyNewKey') }}</el-button>
+          <div class="card-head__actions">
+            <AssistantContextHint :question="t('assistant.hint.keys')" />
+            <el-button type="primary" size="small" @click="applyVisible = true">{{ t('myKeys.applyNewKey') }}</el-button>
+          </div>
         </div>
       </template>
       <el-table ref="keysTableRef" :data="keys" :max-height="keysMaxHeight" v-loading="loading" stripe>
@@ -361,6 +365,12 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.card-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .card-head__title {
   font-size: 15px;

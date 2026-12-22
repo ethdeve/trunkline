@@ -122,4 +122,13 @@ class AssistantLlmClientTest {
         assertEquals("甲乙",
                 feedAll(s, "<think>一</think>甲<think>二</think>乙"));
     }
+
+    @Test
+    @DisplayName("截图识别：空图或超限图片直接返回空串，不发 LLM 请求")
+    void recognizeImageRejectsInvalidInput() {
+        assertEquals("", client.recognizeImage("", "admin").block());
+        assertEquals("", client.recognizeImage(null, "admin").block());
+        assertEquals("", client.recognizeImage("data:image/png;base64," + "x".repeat(2_800_001), "admin")
+                .block());
+    }
 }

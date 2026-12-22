@@ -10,7 +10,8 @@ import java.util.List;
  * 检索命中单元/场景的运行时快照——由 index.yml 元数据 + 单元正文片段组装。
  *
  * @param id           FU-* / SC-* 单元 ID（出处 chip 用）
- * @param title        人话标题（chip 悬浮摘要用）
+ * @param title        人话标题（出处 chip 显示用）
+ * @param summary      人工撰写的一句话用户向摘要（来自 index.yml，严禁从 body 截取）
  * @param menuPath     完整菜单路径（L3 路径解释用，AI 不得编造）
  * @param roles        可见逻辑角色码
  * @param scope        作用域（globalAdmin / null）
@@ -24,6 +25,7 @@ import java.util.List;
 public record KnowledgeHit(
         String id,
         String title,
+        String summary,
         String menuPath,
         List<String> roles,
         String scope,
@@ -35,7 +37,7 @@ public record KnowledgeHit(
 
     /** 越界命中：只保留 L3 路径解释所需字段，正文清空。 */
     KnowledgeHit pathOnlyView() {
-        return new KnowledgeHit(id, title, menuPath, roles, scope, denyPolicy, denyMessage,
+        return new KnowledgeHit(id, title, summary, menuPath, roles, scope, denyPolicy, denyMessage,
                 "", aliasScore, true);
     }
 }
